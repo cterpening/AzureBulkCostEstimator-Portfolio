@@ -62,6 +62,7 @@
       <label class="inline"><input type="checkbox" id="again">${original&&!copy?'Review the next incomplete row':'Add another resource after saving'}</label>`,
       original&&!copy?'Save changes':'Add to estimate',()=>{
         const updated=PlanModel.validateRow(get());
+        if (original?.origin && !copy) updated.origin=original.origin;
         const rows=original&&!copy?project.rows.map(item=>item.id===updated.id?updated:item):[...project.rows,updated];
         const again=$('again').checked;
         commitRows(rows,!original||copy);

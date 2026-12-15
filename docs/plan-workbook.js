@@ -1,4 +1,4 @@
-// Offline XLSX snapshot. All calculations come from the same model as the planner.
+// Offline XLSX reports and editable inventory sheets.
 (function () {
   "use strict";
   const model = globalThis.PlanModel || require("./plan-model.js");
@@ -61,7 +61,8 @@
     amount: format(0, 0, 164, "right"), rate: format(0, 0, 165, "right"),
     total: format(4, 4, 164, "right"), count: format(0, 0, 3, "right"),
     warning: format(5, 5, 164, "right"), empty: format(2, 0, 0, "right"),
-    label: format(0, 0, 0, "left", 0, 1)
+    label: format(0, 0, 0, "left", 0, 1),
+    text: format(0, 0, 49, "left", 0, 1) // Excel text format preserves leading zeros on edit
   };
   const styleIds = Object.fromEntries(Object.keys(formats).map((key, i) => [key, i]));
   const styles = `<styleSheet xmlns="${main}">
@@ -75,6 +76,10 @@
     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
     <cellXfs count="${Object.keys(formats).length}">${Object.values(formats).join("")}</cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+    <dxfs count="2">
+      <dxf><fill><patternFill><bgColor rgb="FFFFE4A3"/></patternFill></fill></dxf>
+      <dxf><fill><patternFill><bgColor rgb="FFEAF0FF"/></patternFill></fill></dxf>
+    </dxfs>
   </styleSheet>`;
 
   // Only actual numbers use <v>. Even formula-like input is literal inline
@@ -92,15 +97,17 @@
     if (Number.isFinite(value)) return `<c ${attrs}><v>${value}</v></c>`;
     return `<c ${attrs} t="inlineStr"><is><t xml:space="preserve">${literal(value)}</t></is></c>`;
   }
-  function sheet(name, title, note, widths, rows, filter = false) {
+  function sheet(name, title, note, widths, rows, filter = false, rules = "") {
     const last = column(widths.length - 1);
     const data = [widths.map((_, i) => [i ? null : title, "title"]), [name, [note, "note"]], [], ...rows];
     const pane = filter ? '<pane xSplit="2" ySplit="5" topLeftCell="C6" activePane="bottomRight" state="frozen"/>' : "";
     const cols = [2.83203125, ...widths].map((w, i) =>
       `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`);
     const body = data.map((row, i) => {
-      const lines = Math.max(1, ...row.map((v, j) =>
-        typeof v === "string" ? Math.ceil(v.length / (widths[j] - 3)) : 1));
+      const lines = Math.max(1, ...row.map((entry, j) => {
+        const v = Array.isArray(entry) && entry[1] === "text" ? entry[0] : entry;
+        return typeof v === "string" ? Math.ceil(v.length / (widths[j] - 3)) : 1;
+      }));
       return `<row r="${i + 2}" ht="${i ? lines * 14 : 24}" customHeight="1">` +
         row.map((v, j) => cell(column(j) + (i + 2), v)).join("") + "</row>";
     });
@@ -108,6 +115,7 @@
       <sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews>
       <cols>${cols.join("")}</cols><sheetData>${body.join("")}</sheetData>
       ${filter && rows.length > 1 ? `<autoFilter ref="B5:${last}${rows.length + 4}"/>` : ""}
+      ${rules}
       <pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>
       <pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   }
@@ -186,6 +194,70 @@
     });
   }
 
+  function inventoryRules(count) {
+    if (!count) return "";
+    const last = count + 5;
+    const required = ["B", "C", "F", "G", "H", "J", "L"].map(c => `${c}6:${c}${last}`).join(" ");
+    // Blank checks are relative to the first cell. Zero usage and free rates are valid answers.
+    return `<conditionalFormatting sqref="${required}">
+        <cfRule type="containsBlanks" dxfId="0" priority="1"><formula>LEN(TRIM(B6))=0</formula></cfRule>
+      </conditionalFormatting>
+      <conditionalFormatting sqref="B6:L${last}">
+        <cfRule type="expression" dxfId="1" priority="2"><formula>$K6="sample"</formula></cfRule>
+      </conditionalFormatting>
+      <dataValidations count="3">
+        <dataValidation type="whole" operator="between" allowBlank="1" showErrorMessage="1" sqref="F6:F${last}">
+          <formula1>1</formula1><formula2>1000000</formula2></dataValidation>
+        <dataValidation type="decimal" operator="between" allowBlank="1" showErrorMessage="1" sqref="H6:I${last}">
+          <formula1>0</formula1><formula2>1000000000</formula2></dataValidation>
+        <dataValidation type="decimal" operator="between" allowBlank="1" showErrorMessage="1" sqref="J6:J${last}">
+          <formula1>0</formula1><formula2>1000000</formula2></dataValidation>
+      </dataValidations>`;
+  }
+
+  // The CSV writer, preview and workbook share the same rate-redacted inputs.
+  function inventory({ headers, records }, services, guides) {
+    const input = [headings(headers)], names = new Set();
+    const columnStyles = ["text", "text", "text", "text", "count", "text", "body", "body", "rate", "text", "text"];
+    for (const record of records) {
+      input.push(record.map((value, i) => [value === "" ? null : value, columnStyles[i]]));
+      const service = record[1], unit = record[5];
+      // Custom names and nonstandard billing units need the generic prompts.
+      names.add(Object.hasOwn(services, service) && services[service][0] === unit ? service : "Custom meter");
+    }
+    const fields = [
+      ["Name the resource or group.", "Group only resources with the same billing details and usage."],
+      ["Enter the service that incurs the charge.", "See the counting and usage prompts below."],
+      ["Enter the Azure region if known.", "Check the region on the quote."],
+      ["Enter the size, tier or product code if known.", "Use a separate row for each SKU."],
+      ["Count matching resources.", "Enter a whole number from 1 to 1,000,000."],
+      ["Copy the billing unit from the quote.", "Use the same unit for usage, allowance and price."],
+      ["Enter monthly usage for one resource.", "The planner multiplies this by quantity. Enter 0 for no usage."],
+      ["Enter the monthly allowance for the whole row.", "Apply a shared allowance only once."],
+      ["Enter the price in USD for one billing unit.", "Leave unknown or withheld rates blank. Enter 0 only for a confirmed free rate."],
+      ["Use manual for a new price. Keep lookup for a retrieved price.", "Sample rates are omitted. Verify all other sample values before using them."],
+      ["Keep existing IDs unchanged. Give each new row a distinct ID.", "Use 1 to 64 letters, digits, underscores or hyphens."]
+    ];
+    const help = [
+      headings(["Field", "What to enter", "Checks"]),
+      ...fields.map((details, i) => [headers[i], ...details]),
+      [],
+      headings(["Service", "What to count", "Monthly usage per resource"], "subhead")
+    ];
+    for (const name of names) {
+      const guide = guides[name];
+      help.push([name, guide.quantity + ". " + guide.hint, guide.usage + ". " + services[name][3]]);
+    }
+    return assemble({
+      Inventory: sheet("Inventory", "Monthly plan inputs",
+        "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance.",
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42], input, true, inventoryRules(records.length)),
+      Guidance: sheet("Guidance", "How to update the plan",
+        "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimal places.",
+        [32, 56, 70], help)
+    });
+  }
+
   function assemble(sheets) {
     const parts = {}, tabs = [], relationships = [], types = [];
     function part(path, type, content) {
@@ -212,6 +284,6 @@
     return zip(parts);
   }
 
-  globalThis.PlanWorkbook = Object.freeze({ build, template });
+  globalThis.PlanWorkbook = Object.freeze({ build, template, inventory });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanWorkbook;
 })();

@@ -9,6 +9,29 @@ const { validateRow } = require("./docs/plan-model.js");
 const guide = require("./docs/plan-guide.js");
 const { guides, compute } = guide;
 
+test("open questions point to missing fields and never treat zero as unanswered", () => {
+  const vm = { id: "vm", name: "Blue", origin: "Excel Inventory row 7", service: "Virtual Machines",
+    region: "", sku: "", unit: "hour", quantity: 4, usage: null, rate: null };
+  const item = { ...vm, id: "other", origin: undefined, service: "constructor", unit: "GB", quantity: null, usage: 0, rate: 0 };
+  const list = guide.questions([vm, item], services);
+  assert.deepEqual(list.map(q => [q.id, q.field, q.origin]), [
+    ["vm", "usage", vm.origin], ["vm", "rate", vm.origin], ["other", "quantity", "Plan row 2"]
+  ]);
+  assert.match(list[0].hint, /runtime/);
+  assert.match(list[1].question, /USD price per hour/);
+  assert.match(list[2].question, /items/);
+  assert.deepEqual(guide.questions([{ ...vm, usage: 0, rate: 0 }], services), []);
+});
+
+test("a plan with 10,000 completely unknown charges has 30,000 open questions", () => {
+  const rows = Array.from({ length: 10000 }, (_, i) => ({
+    id: String(i), quantity: null, usage: null, rate: null, unit: "GB", service: "Bandwidth"
+  }));
+  const list = guide.questions(rows, services);
+  assert.equal(list.length, 30000);
+  assert.equal(list.at(-1).origin, "Plan row 10000");
+});
+
 test("the usage helper works offline in Node and a plain browser script", () => {
   assert.equal(globalThis.PlanGuide, guide);
   const browser = {};

@@ -15,6 +15,7 @@
   <script defer src="plan-services.js"></script>
   <script defer src="plan-guide.js"></script>
   <script defer src="plan-import.js"></script>
+  <script defer src="plan-answers.js"></script>
   <script defer src="read-xlsx.js"></script>
   <script defer src="planner.js"></script>
   <script defer src="plan-entry.js"></script>
@@ -43,25 +44,31 @@
     <div>
       <p class="kicker">Cloud engineering <span>/</span> Cost planning</p>
       <h1 id="title">Azure Bulk Cost Estimator</h1>
-      <p class="lead">Start with a single resource or bring a spreadsheet. Enter what you know and get help filling in missing usage and prices.</p>
+      <p class="lead">Turn a rough list into an Excel input sheet, price one resource, or review an inventory of up to 10,000 rows.</p>
     </div>
     <img class="art" src="fleet.svg" alt="" width="318" height="168">
   </section>
   <noscript>Enable JavaScript for the planner. Your calculations run in this browser.</noscript>
   <section id="start" aria-label="Start an estimate">
     <div class="start-grid">
+      <article class="panel builder">
+        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H4v16h16v-8M8 9h2M8 13h2M8 17h5M14 12l-2 .5.5-2L19 4l2 2z"/></svg></span><h2>Build an import sheet</h2></div>
+        <p>Paste what you know. Check the matches and download a sheet with missing fields marked.</p>
+        <div class="list-sample"><span>4 VMs</span><span>4 managed disks</span><span>Blob Storage</span></div>
+        <button class="btn primary" id="paste">Start with a list <span>→</span></button>
+      </article>
       <article class="panel">
-        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24"><path d="m3 7 9-5 9 5-9 5zM3 7v10l9 5 9-5V7M12 12v10"/></svg></span><h2>Enter resources</h2></div>
-        <p>Pick a service for step-by-step help with quantities, billing units and monthly usage. Add more as you go.</p>
-        <div class="bar list-actions"><label for="first-service">Start with a service</label><button class="text-button" id="paste">Paste a list</button></div>
+        <div class="row"><span class="symbol violet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5-9 5zM3 7v10l9 5 9-5V7M12 12v10"/></svg></span><h2>Enter resources</h2></div>
+        <p>Pick a service for help with quantities, billing units and monthly usage. Add more as you go.</p>
+        <label for="first-service">Start with a service</label>
         <select id="first-service"></select>
-        <button class="btn primary" id="first-add">Add first resource <span>→</span></button>
+        <button class="btn" id="first-add">Add first resource <span>→</span></button>
       </article>
       <article class="panel">
         <div class="row"><span class="symbol green"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 9h18M3 15h18M10 9v12"/></svg></span><h2>Import an inventory</h2></div>
-        <p>Use a CSV or Excel workbook with up to 10,000 rows. Match your columns and review missing values in bulk.</p>
+        <p>Bring an Excel or CSV file. Match your columns or review answers from a returned input sheet.</p>
         <button id="drop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Choose a file <small>or drop it here</small></span></button>
-        <div class="bar template-bar"><button class="text-button" id="excel-template">Build Excel template</button><button class="text-button" id="template">Sample CSV ↓</button></div>
+        <div class="bar template-bar"><button class="text-button" id="excel-template">Blank Excel template</button><button class="text-button" id="template">Sample CSV ↓</button></div>
       </article>
     </div>
     <div class="bar example-bar">
@@ -79,7 +86,8 @@
       <span class="tag" id="source"></span>
     </div>
     <div class="row">
-        <button class="btn" id="paste-more">Paste list</button>
+      <button class="btn sheet-action" id="input-sheet">Download input sheet ↓</button>
+      <button class="btn" id="paste-more">Paste list</button>
       <button class="btn" id="new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>New plan</button>
       <button class="btn" id="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16l-4-4m4 16H4l4 4M4 11h5m6 2h5"/></svg><span>Set baseline</span></button>
     </div>
@@ -147,6 +155,11 @@
   </div>
   <section id="notes" aria-label="Help">
     <h2>Using the planner</h2>
+    <details><summary>How do I build a sheet and bring answers back?</summary>
+      <p>Choose <strong>Start with a list</strong>. Paste one service per line, with a count if known. Check ambiguous matches, then choose <strong>Add to plan</strong>. You can also start from an existing inventory.</p>
+      <p>Use <strong>Download input sheet</strong> to create an Excel or CSV file with all your rows. Excel highlights unanswered fields and includes a Guidance tab. Prices are optional. Save your plan separately before closing the tab.</p>
+      <p>Keep the planner row IDs intact. Reopen your saved plan, then choose <strong>Import file</strong>. Review changes before applying them. Blank cells keep the answers in your plan. Edit a row directly to clear a value.</p>
+    </details>
     <details><summary>What if I only know the service names and quantities?</summary>
       <p>Leave uncertain usage and rates blank. Save each row as a draft, then choose <strong>Needs input</strong> to work through the gaps. The subtotal includes only priced rows. An incomplete estimate has no final total. The suggested quantities are planning examples. Replace them with your own measurements.</p>
       <p>In a file, one row can represent a resource or a group of matching resources. Usage means the monthly amount for <strong>one</strong> resource. If your file already contains the total for a group, use quantity 1. Review the column mapping before importing. Formulas are never executed. Use a values-only workbook.</p>

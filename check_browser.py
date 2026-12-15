@@ -1,8 +1,9 @@
 """Run the local planner through Chromium using fictional data and temporary files."""
 
+import csv
 import json
 from datetime import UTC, datetime
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 import openpyxl
@@ -39,7 +40,14 @@ with sync_playwright() as p:
     def submit(pg):
         pg.click("#submit")
         if pg.is_visible("#error"):
-            raise Exception(pg.inner_text("#error"))
+            raise RuntimeError(pg.inner_text("#error"))
+
+    def returned_csv(rows):
+        buffer = StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+        return buffer.getvalue().encode()
 
     pg = new()
     pg.click("#first-add")
@@ -99,6 +107,17 @@ with sync_playwright() as p:
     pg.select_option("#format", "csv")
     export = download(pg, "#submit")
     assert "MonthlyDeltaUSD" in export.decode("utf-8-sig")
+    pg.click("#export")
+    pg.click("#edit-inputs")
+    assert pg.is_visible("#sheet-table")
+    assert not pg.is_checked("#share-rates")
+    pg.check("#share-rates")
+    assert "2 prices included" in pg.inner_text("#rate-note")
+    pg.select_option("#input-format", "csv")
+    inputs = download(pg, "#submit")
+    priced = list(csv.DictReader(StringIO(inputs.decode("utf-8-sig"))))
+    assert [r["USD per unit"] for r in priced] == ["0.5", "0.1"]
+    assert priced[0]["SKU"] == "Standard_D2s_v5"
     pg.close()
     print(
         "Guided VM, usage helper, draft, lookup, costs, budget, comparison and Excel/CSV exports passed."
@@ -111,6 +130,23 @@ with sync_playwright() as p:
     assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth")
     pg.click("#lines button[data-do=edit]")
     pg.click("#cancel")
+    changed = dict(priced[0], Quantity="3")
+    changed["USD per unit"] = ""
+    upload(pg, "answers.csv", returned_csv([changed]), "#import")
+    pg.wait_for_selector("#return-list")
+    assert pg.inner_text('[data-group="absent"] strong') == "1"
+    assert pg.inner_text('[data-group="conflicts"] strong') == "1"
+    assert "No changes" in pg.inner_text("#apply-summary")
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    pg.check("[data-choice]")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$230.00"
+    assert pg.inner_text("#delta") == "+$110.00"
+    upload(pg, "duplicates.csv", returned_csv([changed, changed]), "#import")
+    pg.locator("#dialog-title", has_text="Check the returned sheet").wait_for()
+    assert "Duplicate Planner row ID" in pg.inner_text("#body")
+    pg.click("#cancel")
+    assert pg.inner_text("#monthly") == "$230.00"
     pg.close()
     pg = new()
     pg.click("#excel-template")
@@ -160,6 +196,19 @@ with sync_playwright() as p:
     assert "10,000 incomplete" in pg.inner_text("#import-review")
     submit(pg)
     assert pg.locator("#lines tr").count() == 25
+    pg.click("#input-sheet")
+    workbook = download(pg, "#submit")
+    upload(pg, "bulk-answers.xlsx", workbook, "#import")
+    pg.wait_for_selector("#return-list", timeout=30000)
+    assert pg.inner_text('[data-group="unchanged"] strong') == "10,000"
+    submit(pg)
+    pg.click("#questions")
+    assert "10,000 of 10,000" == pg.inner_text("#question-count")
+    pg.fill("#question-search", "Web-9876")
+    q = list(csv.DictReader(StringIO(download(pg, "#questions-csv").decode("utf-8-sig"))))
+    assert len(q) == 1 and q[0]["Source location"] == "CSV row 9878"
+    assert q[0]["Missing field"] == "Price"
+    pg.click("#cancel")
     pg.click("#next")
     assert "Web-25" in pg.inner_text("#lines")
     pg.click("#bulk")
@@ -168,6 +217,17 @@ with sync_playwright() as p:
     assert pg.inner_text("#monthly") == "$50,000.00", pg.inner_text("#monthly")
     pg.fill("#search", "Web-9876")
     assert pg.locator("#lines tr").count() == 1
+    pg.click("#input-sheet")
+    assert "10,000 rows" in pg.inner_text("#body")
+    pg.click("#input-next")
+    assert "Web-10" in pg.inner_text("#sheet-table")
+    pg.select_option("#input-format", "csv")
+    bulk_draft = download(pg, "#submit")
+    upload(pg, "answers.csv", bulk_draft, "#import")
+    pg.wait_for_selector("#return-list", timeout=30000)
+    assert pg.inner_text('[data-group="unchanged"] strong') == "10,000"
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$50,000.00"
     pg.click("#export")
     blob = download(pg, "#submit")
     upload(pg, "report.xlsx", blob, "#import")
@@ -185,6 +245,123 @@ with sync_playwright() as p:
     assert not errors, errors[:4]
     assert not network, network[:4]
     pg.close()
+    pg = new(390)
+    pg.click("#paste")
+    pg.click("#try-list")
+    assert pg.is_disabled("#submit")
+    assert "1 unresolved" in pg.inner_text("#match-count")
+    pg.locator("#unmatched").focus()
+    pg.keyboard.press("Space")
+    assert pg.locator(".match-line").count() == 1
+    pg.select_option('[data-index="2"]', "SQL Database")
+    assert pg.locator(".match-line").count() == 5
+    assert "database-hour" in pg.inner_text("#match-list")
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    submit(pg)
+    assert pg.locator("#lines tr").count() == 5
+    pg.click("#input-sheet")
+    assert pg.is_disabled("#share-rates")
+    pg.select_option("#input-format", "csv")
+    data = download(pg, "#submit")
+    sheet_rows = list(csv.DictReader(StringIO(data.decode("utf-8-sig"))))
+    assert [r["Quantity"] for r in sheet_rows] == ["4", "4", "", "", "1"]
+    assert all(not r["USD per unit"] and not r["Usage each"] for r in sheet_rows)
+    pg.click("#input-sheet")
+    book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
+    ws = book["Inventory"]
+    assert "Guidance" in book and ws.max_row == 10
+    assert [ws[f"F{i}"].value for i in range(6, 11)] == [4, 4, None, None, 1]
+    assert [ws[f"L{i}"].value for i in range(6, 11)] == [r["Planner row ID"] for r in sheet_rows]
+    assert all(ws[f"{col}{i}"].value is None for col in "HJ" for i in range(6, 11))
+    ws["F8"] = 2
+    # The repeated VM labels must follow their IDs even after reordering.
+    for a, b in zip(ws[6], ws[10]):
+        a.value, b.value = b.value, a.value
+    answers = BytesIO()
+    book.save(answers)
+    for updates in [1, 0]:
+        upload(pg, "completed.xlsx", answers.getvalue(), "#import")
+        pg.wait_for_selector("#return-list")
+        assert pg.inner_text('[data-group="updates"] strong') == str(updates)
+        assert pg.inner_text('[data-group="additions"] strong') == "0"
+        assert pg.inner_text('[data-group="unchanged"] strong') == str(5 - updates)
+        submit(pg)
+        assert pg.locator("#lines tr").count() == 5
+    draft = json.loads(download(pg, "#save"))
+    assert [r["quantity"] for r in draft["project"]["rows"]] == [4, 4, 2, None, 1]
+    assert draft["project"]["rows"][2]["origin"] == "List line 3"
+    pg.click("#questions")
+    assert "11 of 11" == pg.inner_text("#question-count")
+    pg.select_option("#question-kind", "usage")
+    assert "5 of 11" == pg.inner_text("#question-count")
+    pg.fill("#question-search", "SQL")
+    single = list(csv.DictReader(StringIO(download(pg, "#questions-csv").decode("utf-8-sig"))))
+    assert len(single) == 1
+    assert single[0]["Row ID"] == sheet_rows[2]["Planner row ID"]
+    assert single[0]["Source location"] == "List line 3"
+    pg.locator(".question").first.focus()
+    pg.keyboard.press("Enter")
+    assert pg.evaluate("document.activeElement.id") == "usage"
+    assert pg.input_value("#quantity") == "2"
+    pg.fill("#usage", "0")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "—"
+    assert "Final totals pending" in pg.inner_text("#daily")
+    pg.click("#questions")
+    assert "10 of 10" == pg.inner_text("#question-count")
+    pg.fill("#question-search", "List line 3")
+    assert "1 of 10" == pg.inner_text("#question-count")
+    pg.click(".question")
+    assert pg.evaluate("document.activeElement.id") == "rate"
+    assert pg.input_value("#usage") == "0"
+    pg.click("#cancel")
+    after = json.loads(download(pg, "#save"))
+    draft["project"]["rows"][2]["usage"] = 0
+    assert draft == after
+    pg.click("#paste-more")
+
+    def paste_large(count):
+        pg.locator("#pasted").evaluate(
+            r"""(el,n) => {
+              const data = new DataTransfer();
+              data.setData('text/plain', 'VM\n'.repeat(n) + '2 Unlisted\nUnlisted');
+              el.select();
+              el.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, cancelable:true}));
+            }""",
+            count,
+        )
+
+    paste_large(9998)
+    assert "10,000" in pg.inner_text("#error")
+    paste_large(9993)
+    pg.check("#unmatched")
+    assert pg.locator(".match-line").count() == 2
+    pg.check("#repeat-9993")
+    pg.select_option('[data-index="9993"]', "Custom meter")
+    assert pg.is_enabled("#submit")
+    pg.keyboard.press("Escape")
+    assert pg.locator("#lines tr").count() == 5
+    pg.close()
+    print(
+        "List review, ambiguous names, duplicate groups and cancellation at the row limit passed."
+    )
+    pg = new()
+    pg.click("#examples")
+    submit(pg)
+    pg.click("#input-sheet")
+    assert pg.is_disabled("#share-rates")
+    pg.select_option("#input-format", "csv")
+    sample = download(pg, "#submit")
+    pg.close()
+    pg = new()
+    upload(pg, "sample.csv", sample)
+    pg.wait_for_selector("#confirm-samples")
+    assert pg.is_disabled("#submit") and "Sample inputs" in pg.inner_text("#return-list")
+    pg.check("#confirm-samples")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "—"
+    pg.close()
+    print("Reordered answers, repeat imports, baseline, sample and question checks passed.")
     pg = new(390)
     pg.click("#paste")
     pg.fill("#pasted", "4 VMs\n4 managed disks\nSQL Database\nBlob Storage")

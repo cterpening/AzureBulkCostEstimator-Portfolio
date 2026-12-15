@@ -241,8 +241,9 @@
   }
 
   function roughList(text) {
+    const lines = text.split(/\r\n|\r|\n/);
     const records = [];
-    for (const [i, raw] of text.split(/\r\n|\r|\n/).entries()) {
+    for (const [i, raw] of lines.entries()) {
       const line = raw.trim().replace(/^[-*•]\s+/, "");
       if (!line) continue;
       const match = /^(\d+)(?:\s*[x×]\s+|\s+)(.+)$/i.exec(line);
@@ -250,11 +251,24 @@
       if (/[\t,;]/.test(line) || /^\d/.test(service)) {
         throw Error("Line " + (i+1) + ". Use a service name with an optional count, or switch to spreadsheet mode.");
       }
-      records.push({number:i+1, cells:[service, match ? match[1] : ""]});
+      records.push({ number: i + 1, cells: [service, match ? match[1] : ""] });
     }
-    return convert(records, {service:0, quantity:1});
+    const { rows, issues } = convert(records, { service: 0, quantity: 1 });
+    // Check the canonical services after alias matching. Keep preview metadata
+    // separate so only validated plan fields make it into a saved row.
+    const matches = records.map(({ number }, i) => ({
+      number, original: lines[number - 1], unresolved: !Object.hasOwn(services, rows[i].service)
+    }));
+    return { rows, issues, matches };
   }
 
-  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList });
+  function resolveMatch(row, service) {
+    if (typeof service !== "string" || !Object.hasOwn(services, service)) {
+      throw new Error("Choose a listed service or Custom meter.");
+    }
+    return model.validateRow({ ...row, service, unit: services[service][0] });
+  }
+
+  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList, resolveMatch });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanImport;
 })();

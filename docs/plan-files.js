@@ -27,7 +27,14 @@
     const { name, budget, rows } = model.calculate(project);
     return {
       name, budget,
-      rows: rows.map(row => Object.fromEntries(KEYS.map(key => [key, row[key]])))
+      rows: rows.map((row, index) => {
+        const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
+        const origin = project.rows[index].origin;
+        // Optional in version 1. File paths and raw pasted text never belong here.
+        if (typeof origin === "string" && /^(?:(?:List line|CSV row|Clipboard row|Returned row) [1-9]\d{0,7}|Excel .{1,40} row [1-9]\d{0,7})$/u.test(origin)
+            && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(origin)) saved.origin = origin;
+        return saved;
+      })
     };
   }
 
@@ -242,6 +249,24 @@
     return "\uFEFF" + lines.join("\r\n") + "\r\n";
   }
 
-  globalThis.PlanFiles = Object.freeze({ parseCSV, template, exportCSV, save, open });
+  // Input sheets have no calculated columns, project metadata or baseline.
+  // The preview, CSV and workbook all use the same redacted records.
+  function inventory(project, includeRates = false) {
+    const headers = ["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit",
+      "Usage each", "Included units", "USD per unit", "Rate source", "Planner row ID"];
+    const records = inputs(project).rows.map(row => {
+      const sample = row.source === "sample";
+      const rate = includeRates === true && !sample ? row.rate : null;
+      return [row.name, row.service, row.region, row.sku, row.quantity, row.unit, row.usage,
+        row.included, rate, sample ? "sample" : rate === null ? null : row.source, row.id];
+    });
+    return { headers, records };
+  }
+
+  function csvTable(headers, records) {
+    return "\uFEFF" + [headers, ...records].map(line => line.map(cell).join(",")).join("\r\n") + "\r\n";
+  }
+
+  globalThis.PlanFiles = Object.freeze({ parseCSV, template, exportCSV, save, open, inventory, csvTable });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanFiles;
 })();

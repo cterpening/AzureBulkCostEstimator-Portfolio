@@ -1,18 +1,25 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { crc32 } = require("node:zlib");
-const { build } = require("./docs/plan-workbook.js");
+const { build, inventory, template } = require("./docs/plan-workbook.js");
+const { services } = require("./docs/plan-services.js");
+const { guides } = require("./docs/plan-guide.js");
 
 const row = {
   id: "worker", name: "Batch", service: "Compute", sku: "001", region: "Test",
   unit: "hour", quantity: 2, usage: 10.5, included: 1, source: "manual", rate: 0.123456
 };
 const plan = { name: "Test plan", budget: 10, rows: [row] };
+const headers = ["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit",
+  "Usage each", "Included units", "USD per unit", "Rate source", "Planner row ID"];
+
+function report(project, baseline) {
+  return worksheets(build(project, baseline));
+}
 
 // Read the ZIP directory independently of the writer, including offsets,
 // checksums (Node 22+) and byte lengths for non-ASCII data.
-function report(project, baseline) {
-  const bytes = build(project, baseline);
+function worksheets(bytes) {
   assert.ok(bytes instanceof Uint8Array);
   const buf = Buffer.from(bytes), end = buf.length - 22;
   assert.equal(buf.readUInt32LE(end), 0x06054b50);
@@ -40,10 +47,69 @@ function report(project, baseline) {
 }
 
 function value(xml, ref) {
-  const cell = xml.match(new RegExp(`<c r="${ref}" [^>]*>(.*?)</c>`));
+  const cell = xml.match(new RegExp(`<c r="${ref}" [^>]*?(?:/>|>(.*?)</c>)`));
   assert.ok(cell, ref);
-  return cell[1].replace(/<[^>]*>/g, "");
+  return cell[1] == null ? null : cell[1].replace(/<[^>]*>/g, "");
 }
+
+test("editable inventory carries both VM rows and every blank without injecting example data", () => {
+  const records = [
+    ["VMs", "Virtual Machines", "", "", 4, "hour", null, 0, null, null, "vm-a"],
+    ["managed disks", "Managed Disks", null, null, 4, "disk-month", null, 0, null, null, "disks"],
+    ["SQL", "SQL Database", null, null, null, "database-hour", null, 0, null, null, "sql"],
+    ["Blob Storage", "Blob Storage", null, null, null, "GB-month", null, 0, null, null, "blob"],
+    ["VM", "Virtual Machines", null, null, 1, "hour", null, 0, null, null, "vm-b"]
+  ];
+  const [inputs, guidance, extra] = worksheets(inventory({ headers, records }, services, guides));
+  assert.equal(extra, undefined);
+  assert.equal(value(inputs, "B3"), "Inventory");
+  assert.equal(value(guidance, "B3"), "Guidance");
+  for (const [i, row] of [headers, ...records].entries()) {
+    assert.deepEqual([..."BCDEFGHIJKL"].map(c => value(inputs, c + (5 + i))),
+      row.map(v => v == null || v === "" ? null : String(v)));
+  }
+  assert.match(inputs, /autoFilter ref="B5:L10"/);
+  assert.match(inputs, /topLeftCell="C6"/);
+  assert.doesNotMatch(inputs, /<row r="11"|<f[ >]|Total|730|Standard_D2s_v5/);
+  assert.deepEqual(headers.map((_, i) => value(guidance, "B" + (6 + i))), headers);
+  assert.equal(guidance.match(/Hours per VM/g).length, 1);
+  assert.match(guidance, /Keep existing IDs unchanged/);
+  assert.match(guidance, /distinct ID/);
+  assert.match(guidance, /start and stop schedule/);
+  assert.match(guidance, /Blanks preserve existing answers/);
+});
+
+test("editable cells preserve tiny prices and zeros as numbers, and sample labels and IDs as text", () => {
+  const records = [
+    ["Retail", "Virtual Machines", "westus", "001", 1, "hour", 0, 0.5, 0.000001, "lookup", "00012"],
+    ["Free", "constructor", "", "", 2, "item", 0.000001, 0, 0, "manual", "free"],
+    ["Example", "Virtual Machines", "", "", null, "GB", null, 0, null, "sample", "sample-row"]
+  ];
+  const [inputs, guidance] = worksheets(inventory({ headers, records }, services, guides));
+  assert.match(inputs, /<c r="J6" s="\d+"><v>0\.000001<\/v>/);
+  assert.match(inputs, /<c r="H7" s="\d+"><v>0\.000001<\/v>/);
+  assert.match(inputs, /<c r="H6" s="\d+"><v>0<\/v>/);
+  assert.match(inputs, /<c r="J7" s="\d+"><v>0<\/v>/);
+  assert.deepEqual(["D6", "E6", "I6", "K6", "L6", "J8", "K8"].map(c => value(inputs, c)),
+    ["westus", "001", "0.5", "lookup", "00012", null, "sample"]);
+  assert.match(inputs, /may contain fictional data/);
+  assert.match(inputs, /type="containsBlanks"/);
+  assert.match(inputs, /\$K6="sample"/);
+  assert.match(inputs, /type="whole"[^>]+sqref="F6:F8"/);
+  assert.match(inputs, /type="decimal"[^>]+sqref="H6:I8"/);
+  assert.match(inputs, /type="decimal"[^>]+sqref="J6:J8"/);
+  assert.match(guidance, /Sample rates are omitted/);
+  assert.match(guidance, /Custom meter/);
+});
+
+test("the blank starter template still has nine columns and only the selected services", () => {
+  const [inputs, guidance] = worksheets(template(["Virtual Machines"], services, guides));
+  assert.match(inputs, /autoFilter ref="B5:J6"/);
+  assert.doesNotMatch(inputs, /Planner row ID|dataValidations/);
+  assert.equal(value(inputs, "C6"), "Virtual Machines");
+  assert.equal(value(inputs, "G6"), "hour");
+  assert.equal(value(guidance, "D6"), "Hours per VM");
+});
 
 test("XLSX preserves raw rates, rounded costs, allowance and monthly budget headroom", () => {
   const [summary, charges, comparison] = report(plan);

@@ -67,6 +67,7 @@
   function setPlan(next, prior=baseline, reset=false, unsaved=true) {
     const priced=PlanModel.calculate(next);
     const changes=prior ? PlanModel.compare(prior,next) : null;
+    priced.rows.forEach((row,i)=>{row.origin=next.rows[i].origin;});
     project=next; baseline=prior; result=priced; comparison=changes;
     active=true; dirty=unsaved;
     if (reset) clearSearch();
@@ -80,7 +81,7 @@
     $('workspace').hidden=!active;
     $('start').hidden=active;
     $('save').disabled=!active;
-    $('export').disabled=!active || !result.rows.length;
+    $('input-sheet').disabled=$('export').disabled=!active || !result.rows.length;
     document.body.classList.toggle('planning',active);
     if (!active) return;
     const {rows,known,total,annual,missing,samples,budget,budgetDelta,services}=result;
@@ -119,9 +120,14 @@
       const gaps=fields.map(k=>[k,rows.reduce((n,r)=>n+Number(r[k]===null),0)]).filter(([,n])=>n);
       $('warning').innerHTML=`<div><strong>${qty(missing)} ${missing===1?'row needs':'rows need'} input</strong>
         <span>${gaps.map(([k,n])=>qty(n)+' missing '+k).join(' · ')}</span></div>
-        <button class="text-button" id="show-gaps">Filter incomplete</button><button id="fix-next" class="btn">Review next →</button>`;
+        <button class="text-button" id="show-gaps">Filter incomplete</button>
+        <button class="text-button" id="questions">Open questions (${qty(gaps.reduce((sum,[,n])=>sum+n,0))})</button><button id="fix-next" class="btn">Review next →</button>`;
       click('show-gaps',()=>{clearSearch();$('filter').value='missing';table();});
-      click('fix-next',()=>PlanEntry.show(rows.find(r=>r.cost===null).id));
+      click('questions',showQuestions);
+      click('fix-next',()=>{
+        const row=rows.find(r=>r.cost===null);
+        answer({id:row.id,field:issues(row)[0]});
+      });
     }
     $('add').disabled=rows.length>=10000;
     $('compare').disabled=!baseline && total===null;
@@ -162,10 +168,10 @@
     const ordering=order();
     $('lines').innerHTML=matched.slice(offset,offset+limit).map(r=>{
       const action=(key,label)=>`<button data-do="${key}" title="${label}" aria-label="${label} ${esc(r.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[key]}"/></svg></button>`;
-      const label=r.id.match(/(?:^|-)row-(\d+)$/)?.[1];
+      const label=r.origin;
       return `<tr data-id="${r.id}">
         <td><div class="resource"><i class="c${ordering.indexOf(r.service)%7}"></i><div><button data-do="edit">${esc(r.name)}</button>
-        <small>${esc(r.service)}${label?' · Row '+label:''}</small></div></div></td>
+        <small>${esc(r.service)}${label?' · '+esc(label):''}</small></div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
         <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${qty(r.quantity)} × ${qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
         <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${esc(r.source)}</small></td>
@@ -215,14 +221,122 @@
     };
     $('preset').onchange();
   }
+  function answer({id,field}) {
+    PlanEntry.show(id);
+    $(field).focus();
+    $(field).scrollIntoView({block:'center'});
+  }
+  function showQuestions() {
+    const items=PlanGuide.questions(project.rows,PlanServices.services);
+    const labels={quantity:'Quantity',usage:'Usage',rate:'Price'};
+    let offset=0,list=items;
+    const size=7;
+    dialog('Open questions',`<p>Each question points to one blank field. Choose a question to edit that value, or download the filtered list for follow-up.</p>
+      <div class="form-grid">
+        <label>Find a resource<input type="search" id="question-search" placeholder="Name, SKU, service or location"></label>
+        <label>Missing field<select id="question-kind"><option value="">All fields</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+      </div>
+      <div class="bar"><strong id="question-count" role="status"></strong>
+        <button type="button" class="text-button" id="questions-csv">Download questions ↓</button></div>
+      <div id="question-items"></div>
+      <div class="bar table-end" id="question-pages">
+        <span id="question-range"></span><div class="row">
+          <button type="button" id="question-prev" aria-label="Previous questions">‹</button>
+          <button type="button" id="question-next" aria-label="Next questions">›</button>
+        </div>
+      </div>
+      <small>This checklist omits prices and completed answers. For a sheet you can fill in and import, use Download input sheet.</small>`,null,null,true);
+    function renderQuestions() {
+      text('question-count',`${qty(list.length)} of ${qty(items.length)}`);
+      $('questions-csv').disabled=!list.length;
+      $('question-pages').hidden=list.length<=size;
+      $('question-prev').disabled=!offset;
+      $('question-next').disabled=offset+size>=list.length;
+      text('question-range',`${qty(offset+1)}–${qty(Math.min(list.length,offset+size))} of ${qty(list.length)}`);
+      $('question-items').innerHTML=list.slice(offset,offset+size).map((item,i)=>`
+        <button type="button" class="question" data-question="${offset+i}">
+          <small>${esc([item.origin,item.name,item.service,item.region,item.sku,item.unit].filter(Boolean).join(' · '))}</small>
+          <strong>${esc(item.question)} →</strong><small>${esc(item.hint)}</small>
+        </button>`).join('') || '<p>No matching questions. Try a different name or field.</p>';
+    }
+    $('question-items').onclick=e=>{
+      const btn=e.target.closest('button');
+      if(btn) answer(list[Number(btn.dataset.question)]);
+    };
+    click('questions-csv',()=>{
+      const headers=['Row ID','Source location','Resource name','Service','Region','SKU','Billing unit','Missing field','Question','Where to look'];
+      const records=list.map(q=>[q.id,q.origin,q.name,q.service,q.region,q.sku,q.unit,labels[q.field],q.question,q.hint]);
+      download('open-questions.csv',PlanFiles.csvTable(headers,records));
+    });
+    $('question-search').oninput=$('question-kind').onchange=()=>{
+      const term=$('question-search').value.trim().toLowerCase(), kind=$('question-kind').value;
+      list=items.filter(item=>(!kind||item.field===kind) && (!term||[item.name,item.origin,item.service,item.sku,item.region,item.id].some(s=>s.toLowerCase().includes(term))));
+      offset=0;
+      renderQuestions();
+    };
+    click('question-prev',()=>{offset-=size;renderQuestions();$('question-count').scrollIntoView({block:'nearest'});});
+    click('question-next',()=>{offset+=size;renderQuestions();$('question-count').scrollIntoView({block:'nearest'});});
+    renderQuestions();
+  }
+  function inputSheet() {
+    const available=project.rows.filter(r=>r.rate!==null && r.source!=='sample').length;
+    dialog('Download input sheet',`<p>Fill in missing values in Excel or send the sheet to a teammate. Keep each row ID intact. Use <strong>Import file</strong> to review returned answers.</p>
+      <label>File format<select id="input-format"><option value="xlsx">Excel with field instructions (.xlsx)</option><option value="csv">CSV (.csv)</option></select></label>
+      <label class="inline"><input type="checkbox" id="share-rates" ${available?'':'disabled'}>Include ${qty(available)} non-sample unit ${available===1?'price':'prices'}</label>
+      ${result.samples?`<div class="issues">${qty(result.samples)} sample rows contain example inputs. Fictional prices are always removed.</div>`:''}
+      <div class="bar review-bar"><strong>All ${qty(project.rows.length)} rows</strong><span id="rate-note" role="status"></span></div>
+      <div class="scroll" tabindex="0" aria-label="Input sheet preview"><table id="sheet-table"></table></div>
+      <div class="bar table-end" id="input-pages"><span id="input-range"></span><div class="row">
+        <button type="button" id="input-prev" aria-label="Previous input rows">‹</button>
+        <button type="button" id="input-next" aria-label="Next input rows">›</button></div></div>
+      <p class="small-note">Scroll across to review all columns. A dash marks a blank cell. Share only with authorized people. Save your plan separately to keep the budget and baseline.</p>`,
+      'Download',()=>{
+        if ($('input-format').value==='xlsx') {
+          const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides);
+          if(data.length>25*1024*1024) throw Error('This workbook exceeds the import limit. Choose CSV.');
+          download('estimate-inputs.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } else {
+          const data=PlanFiles.csvTable(sheet.headers,sheet.records);
+          if(new TextEncoder().encode(data).length>16*1024*1024) throw Error('This file exceeds the 16 MiB CSV import limit.');
+          download('estimate-inputs.csv',data);
+        }
+        modal.close();
+      },true);
+    let sheet,offset=0;
+    const size=10;
+    function preview() {
+      const {headers,records}=sheet;
+      // Keep the price decision visible even in the narrow preview.
+      const columns=[0,8,9,4,6,5,7,1,2,3,10];
+      const cell=v=>v==null||v===''?'—':esc(v);
+      $('sheet-table').innerHTML=`<thead><tr>${columns.map(i=>`<th>${esc(headers[i])}</th>`).join('')}</tr></thead>
+        <tbody>${records.slice(offset,offset+size).map(line=>`<tr>${columns.map(i=>`<td>${cell(line[i])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+      $('input-pages').hidden=records.length<=size;
+      $('input-prev').disabled=offset===0;
+      $('input-next').disabled=offset+size>=records.length;
+      text('input-range',`${qty(offset+1)}–${qty(Math.min(offset+size,records.length))} of ${qty(records.length)}`);
+    }
+    function refresh() {
+      const prices=$('share-rates').checked;
+      sheet=PlanFiles.inventory(project,prices);
+      text('rate-note',prices?`${qty(available)} prices included`:'Prices left blank');
+      preview();
+    }
+    $('share-rates').onchange=refresh;
+    click('input-prev',()=>{offset-=size;preview();});
+    click('input-next',()=>{offset+=size;preview();});
+    refresh();
+  }
+  click('input-sheet',inputSheet);
   function exportPlan() {
     dialog('Export estimate',`<p>${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':' '}${result.samples?'Sample rates are fictional. ':''}Keep reports private.</p>
       <label>Report format<select id="format"><option value="excel">Excel workbook (.xlsx)</option><option value="csv">CSV report</option></select></label>
-      <p>Use Save plan for a file you can reopen and edit.</p>`,'Download',()=>{
+      <p>Need a file to fill in? <button type="button" class="text-button" id="edit-inputs">Download an editable input sheet</button></p>`,'Download',()=>{
         if ($('format').value==='excel') download('estimate.xlsx',PlanWorkbook.build(project,baseline),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         else download('estimate-report.csv',PlanFiles.exportCSV(project,baseline));
         modal.close();
       });
+    click('edit-inputs',inputSheet);
   }
   click('save',()=>{
     try {

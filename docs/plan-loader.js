@@ -33,38 +33,121 @@
   click('drop',()=>choose());
   click('import',()=>choose());
   function paste() {
-    dialog('Paste a list',`<label>Format<select id="paste-kind"><option value="list">Service names with optional counts</option><option value="table">Spreadsheet rows with a header</option></select></label>
+    let draft, page=0, choices=new Map();
+    const size=12;
+    dialog('Build an import sheet',`<label>Start with<select id="paste-kind"><option value="list">A list of services and counts</option><option value="table">Spreadsheet rows with a header</option></select></label>
       <p id="paste-help"></p>
       <textarea id="pasted" aria-label="Resources to paste" maxlength="2000000"></textarea>
-      <div id="paste-preview"></div>`,'Add rows',async()=>{
+      <button type="button" class="text-button" id="try-list">Try an example list</button>
+      <div id="paste-preview" hidden>
+        <div class="bar review-bar"><strong id="match-count" role="status"></strong>
+          <label class="inline"><input id="unmatched" type="checkbox">Only unresolved</label></div>
+        <small id="match-guide">Choose a service for each unclear line. Pick Custom meter if none fits. A dash means the count will stay blank.</small>
+        <div id="match-list"></div>
+        <div class="bar table-end" id="match-pages">
+          <span id="match-range"></span><div class="row">
+            <button type="button" id="match-prev" aria-label="Previous matches">‹</button>
+            <button type="button" id="match-next" aria-label="Next matches">›</button>
+          </div>
+        </div>
+      </div>`,'Add to plan',async()=>{
         if ($('paste-kind').value==='table') {
           const records=PlanImport.csv($('pasted').value);
           return mapSheet({sheets:['Clipboard'],read:async()=>records},'Clipboard',++serial);
         }
-        const {rows}=PlanImport.roughList($('pasted').value);
         const plan=current();
-        const prefix=plan.rows.length?'list-'+id().slice(0,8)+'-':'';
-        setPlan({...plan,rows:plan.rows.concat(rows.map(r=>({...r,id:prefix+r.id})))},undefined,true);
+        const rows=draft.matches.map(({number},i)=>({...resolved(i),id:id(),origin:`List line ${number}`}));
+        setPlan({...plan,rows:plan.rows.concat(rows)},undefined,true);
       },true);
+    function resolved(i) {
+      const service=choices.get(draft.matches[i].number)?.service;
+      return service ? PlanImport.resolveMatch(draft.rows[i],service) : draft.rows[i];
+    }
+    function showMatches() {
+      const {matches,rows}=draft;
+      const pending=i=>matches[i].unresolved && !choices.has(matches[i].number);
+      const indexes=rows.map((_,i)=>i);
+      const unknown=indexes.filter(pending);
+      const filter=$('unmatched');
+      if (!unknown.length) filter.checked=false;
+      filter.disabled=!unknown.length;
+      $('submit').disabled=!!unknown.length;
+      text('match-count',`${qty(rows.length)} rows · ${unknown.length?qty(unknown.length)+' unresolved':'All matched'}`);
+      const visible=filter.checked?unknown:indexes;
+      page=Math.min(page,Math.ceil(visible.length/size)-1);
+      const first=page*size;
+      $('match-pages').hidden=visible.length<=size;
+      text('match-range',`${qty(first+1)}–${qty(Math.min(first+size,visible.length))} of ${qty(visible.length)}`);
+      $('match-prev').disabled=!page;
+      $('match-next').disabled=first+size>=visible.length;
+      $('match-list').innerHTML=visible.slice(first,first+size).map(i=>{
+        const {original,number}=matches[i], row=resolved(i);
+        const repeated=pending(i) && unknown.some(j=>i!==j && rows[j].service===rows[i].service);
+        return `<div class="match-line${pending(i)?' needs-choice':''}">
+          <div><small>Line ${number}</small>${esc(original)}</div>
+          <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(services,pending(i)?'':row.service)}</select>
+          <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${pending(i)?'—':esc(row.unit)}</div>
+          ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(row.service)}” lines</label>`:''}
+        </div>`;
+      }).join('');
+    }
+    $('match-list').onchange=e=>{
+      if (!e.target.matches('select')) return;
+      const i=Number(e.target.dataset.index);
+      const all=$('repeat-'+i)?.checked;
+      draft.matches.forEach(({number,original,unresolved},j)=>{
+        if (j===i || (all && unresolved && !choices.has(number) && draft.rows[j].service===draft.rows[i].service))
+          choices.set(number,{original,service:e.target.value});
+      });
+      showMatches();
+      const list=$('match-list');
+      (list.querySelector(`[data-index="${i}"]`) || list.querySelector('select')).focus({preventScroll:true});
+    };
+    $('unmatched').onchange=()=>{page=0;showMatches();};
+    click('match-prev',()=>{page--;showMatches();$('match-count').scrollIntoView({block:'nearest'});});
+    click('match-next',()=>{page++;showMatches();$('match-count').scrollIntoView({block:'nearest'});});
     function review() {
       const table=$('paste-kind').value==='table';
       error();
       $('submit').disabled=!$('pasted').value.trim();
-      text('submit',table?'Match columns':'Add rows');
+      text('submit',table?'Match columns':'Add to plan');
       text('paste-help',table?'Copy your column headings and data together. Match your columns next.':
-        'Enter one service per line, for example “4 VMs”. If the count is unknown, enter just the service. Usage and prices stay blank for review.');
+        'Paste one service per line. Counts are optional. Review your matches, then download the inputs from your plan.');
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs\n4 managed disks\nSQL Database\nBlob Storage';
-      $('paste-preview').replaceChildren();
+      $('paste-preview').hidden=true;
+      $('try-list').hidden=table || !!$('pasted').value.trim();
+      if(!$('pasted').value.trim()) choices.clear();
       if(table || $('submit').disabled) return;
       try {
-        const {rows,issues}=PlanImport.roughList($('pasted').value);
-        if(issues.length) throw Error('Check the count on line '+issues[0].number+'. Use whole numbers starting at 1.');
-        if (current().rows.length+rows.length>10000) throw Error('A plan supports 10,000 rows.');
-        const summary=rows.slice(0,5).map(r=>esc(r.service)+' × '+(r.quantity??'unknown')).join(' · ');
-        $('paste-preview').innerHTML=`<div class="preview-box">${qty(rows.length)} rows · ${summary}${rows.length>5?' …':''}</div>`;
+        draft=PlanImport.roughList($('pasted').value);
+        if(draft.issues.length) throw Error('Check the count on line '+draft.issues[0].number+'. Use whole numbers starting at 1.');
+        if(current().rows.length+draft.rows.length>10000) throw Error('A plan supports 10,000 rows.');
+        const unchanged=draft.matches.filter(m=>choices.get(m.number)?.original===m.original);
+        choices=new Map(unchanged.map(m=>[m.number,choices.get(m.number)]));
+        page=0;
+        $('paste-preview').hidden=false;
+        showMatches();
       } catch(e) { $('submit').disabled=true;error(e.message); }
     }
-    $('paste-kind').onchange=$('pasted').oninput=review;
+    click('try-list',()=>{$('pasted').value='4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM';review();$('pasted').focus();});
+    // Insert a long paste at once and reject oversize input instead of silently
+    // keeping only the first two million characters of a spreadsheet.
+    const input=$('pasted');
+    input.onpaste=e=>{
+      const content=e.clipboardData?.getData('text/plain');
+      if(!content) return;
+      const space=input.maxLength-input.value.length+input.selectionEnd-input.selectionStart;
+      if(content.length>space) {
+        e.preventDefault();
+        $('submit').disabled=true;
+        error('Paste up to 2 million characters or import the file instead. Nothing was pasted.');
+      } else if(content.length>10000) {
+        e.preventDefault();
+        input.setRangeText(content,input.selectionStart,input.selectionEnd,'end');
+        review();
+      }
+    };
+    $('paste-kind').onchange=input.oninput=review;
     review();$('pasted').focus();
   }
   click('paste',paste);
@@ -91,7 +174,7 @@
       if (!valid()) return;
       if (ext==='xlsx') {
         const book=await ReadXlsx.open(buffer);
-        if (valid()) await mapSheet(book,book.sheets.includes('Charges')?'Charges':book.sheets[0],job);
+        if (valid()) await mapSheet({kind:'xlsx',sheets:book.sheets,read:name=>book.read(name)},book.sheets.includes('Inventory')?'Inventory':book.sheets.includes('Charges')?'Charges':book.sheets[0],job);
         return;
       }
       const content=new TextDecoder('utf-8',{fatal:true}).decode(buffer);
@@ -117,6 +200,89 @@
     }
     return best;
   }
+  function previewAnswers(header, records) {
+    const plan=current();
+    const before=new Map(plan.rows.map(row=>[row.id,row]));
+    const result=PlanAnswers.review(plan.rows,header,records);
+    const selected=new Set();
+    const groups={
+      conflicts:'Conflicting fields', updates:'Updated rows', additions:'New rows',
+      absent:'Absent rows', unchanged:'Unchanged rows'
+    };
+    const first=Object.keys(groups).find(k=>result[k].length);
+    const size=10;
+    let offset=0;
+    dialog('Review returned answers',`<p>Matched by planner row ID. Blank cells keep your answers, and absent rows stay in the plan. Clear an answer in the row editor. Your baseline stays in place.</p>
+      <div class="return-summary">${Object.entries(groups).map(([k,label])=>
+        `<button type="button" data-group="${k}" ${result[k].length?'':'disabled'}>${esc(label)}<strong>${qty(result[k].length)}</strong></button>`).join('')}</div>
+      <div id="return-rule" class="issues" hidden>Choose which values to replace. Unchecked fields keep their current answers. A row can also have new answers to blank fields.</div>
+      <div id="return-list"></div>
+      <div class="bar table-end" id="return-pages">
+        <span id="return-range"></span><div class="row">
+          <button type="button" id="return-prev" aria-label="Previous results">‹</button>
+          <button type="button" id="return-next" aria-label="Next results">›</button>
+        </div>
+      </div>
+      <small>New prices are marked manual unless labeled sample. Changing a lookup’s service, region, SKU or unit keeps the price as manual. Confirm it still applies.</small>
+      ${result.sampleInputs.size?`<label class="inline issues"><input type="checkbox" id="confirm-samples">I verified the example inputs in ${qty(result.sampleInputs.size)} sample rows. Blank prices remove the sample label on new rows.</label>`:''}
+      <div class="preview-box" id="apply-summary" role="status"></div>`,
+      'Apply answers',()=>{
+        if(!changes()) {modal.close();return;}
+        const rows=PlanAnswers.apply(result,selected);
+        for(const row of rows) {
+          const old=before.get(row.id);
+          if(old?.origin) row.origin=old.origin;
+          else if(!old) row.origin='Returned row '+result.locations.get(row.id);
+        }
+        setPlan({...plan,rows},undefined,true);
+        toast(`Answers applied · ${qty(rows.length)} rows in plan`);
+      },true);
+    if($('confirm-samples')) $('confirm-samples').onchange=summary;
+    function changes() {return result.updates.length+result.additions.length+selected.size;}
+    function summary() {
+      const parts=[`${qty(result.updates.length)} updated`,`${qty(result.additions.length)} added`,`${qty(selected.size)} replacements`];
+      text('apply-summary',changes()?parts.join(' · '):'No changes selected');
+      text('submit',changes()?'Apply answers':'Done');
+      $('submit').disabled=!!changes() && !!$('confirm-samples') && !$('confirm-samples').checked;
+    }
+    const value=v=>v==null||v===''?'Blank':typeof v==='number'?qty(v):esc(v);
+    const label=k=>esc(PlanImport.fields[k]||k);
+    const groupButtons=document.querySelectorAll('.return-summary button');
+    let group=first;
+    function render() {
+      groupButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.group===group)));
+      const conflict=group==='conflicts';
+      $('return-rule').hidden=!conflict;
+      const items=result[group];
+      $('return-list').innerHTML=items.slice(offset,offset+size).map((row,i)=>{
+        const index=i+offset;
+        const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
+        if (conflict) return `<div class="answer-line">${name}<label class="inline">
+          <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
+          <span>Replace ${label(row.field)} · ${value(row.before)} → <strong>${value(row.after)}</strong>${row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+        const old=before.get(row.id);
+        const detail=group==='updates'?
+          fields.filter(k=>old[k]!==row[k]).map(k=>`${label(k)} · ${value(old[k])} → ${value(row[k])}`).join('<br>'):
+          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} each · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included`;
+        return `<div class="answer-line">${name}<div>${detail}</div></div>`;
+      }).join('');
+      $('return-pages').hidden=items.length<=size;
+      $('return-prev').disabled=offset===0;
+      $('return-next').disabled=offset+size>=items.length;
+      text('return-range',`${qty(offset+1)}–${qty(Math.min(offset+size,items.length))} of ${qty(items.length)}`);
+      summary();
+    }
+    groupButtons.forEach(b=>b.onclick=()=>{group=b.dataset.group;offset=0;render();});
+    $('return-list').onchange=e=>{
+      const index=Number(e.target.dataset.choice);
+      if(e.target.checked) selected.add(index);else selected.delete(index);
+      summary();
+    };
+    click('return-prev',()=>{offset-=size;render();});
+    click('return-next',()=>{offset+=size;render();});
+    render();
+    $('dialog-title').scrollIntoView({block:'nearest'});
+  }
   async function mapSheet(book,sheet,job) {
     dialog('Match your columns',`<div class="form-grid">
         <label ${book.sheets.length===1?'hidden':''}>Worksheet<select id="sheet">${options(book.sheets,sheet)}</select></label>
@@ -135,8 +301,7 @@
         if (!pending) return;
         const append=$('mode')?.value==='append';
         const project=append?current():{name:'Imported inventory',budget:null,rows:[]};
-        const prefix=append && project.rows.length?'file-'+id().slice(0,8)+'-':'';
-        const rows=project.rows.concat(pending.rows.map(r=>({...r,id:prefix+r.id})));
+        const rows=project.rows.concat(pending.rows.map((r,i)=>({...r,id:id(),origin:pending.origins[i]})));
         setPlan({...project,rows},append?undefined:null,true);
         toast(`Imported ${qty(pending.rows.length)} ${pending.rows.length===1?'row':'rows'} from ${sheet}`);
       },true);
@@ -149,9 +314,17 @@
       const records=await book.read(sheet);
       if (!valid()) return;
       if (records.length<2) throw Error('Choose a sheet with a header and at least one data row.');
+      const best=bestHeader(records);
+      if(PlanAnswers.recognizes(records[best].cells)) {
+        try {
+          previewAnswers(records[best].cells,records.slice(best+1));
+        } catch(e) {
+          dialog('Check the returned sheet',`<p>${esc(e.message)}</p><p>Correct the input file and try again. Keep the original column headers and a unique planner row ID on each row. Your plan is unchanged.</p>`);
+        }
+        return;
+      }
       $('reading').hidden=true;
       $('mapped').hidden=false;
-      const best=bestHeader(records);
       heading.innerHTML=records.slice(0,50).map(({number,cells},i)=>
         `<option value="${i}" ${i===best?'selected':''}>${number} · ${esc(cells.filter(Boolean).slice(0,3).join(' / ').slice(0,65))}</option>`).join('');
       function map() {
@@ -191,7 +364,8 @@
             <div class="scroll"><table><thead><tr><th>First ${list.length} rows</th><th>Qty</th><th>Usage each</th><th>USD/unit</th></tr></thead>
             <tbody>${list.map(r=>`<tr><td>${esc(r.name)}<small>${esc(r.service)}</small></td><td>${qty(r.quantity)}</td><td>${qty(r.usage)} ${esc(r.unit)}</td><td>${qty(r.rate)}</td></tr>`).join('')}</tbody></table></div>`;
           if (problems.length) click('issue-list',()=>download('import-issues.csv','Row,Field,Issue\r\n'+problems.map(i=>`${i.number},${i.field},"${i.message.replaceAll('"','""')}"`).join('\r\n')));
-          pending=parsed;
+          const source=book.kind==='xlsx'?'Excel '+sheet.slice(0,40):sheet;
+          pending={...parsed,origins:data.map(record=>source+' row '+record.number)};
           $('submit').disabled=false;
           text('submit','Import '+qty(parsed.rows.length)+(parsed.rows.length===1?' row':' rows'));
         } catch(e) {error(e.message);}

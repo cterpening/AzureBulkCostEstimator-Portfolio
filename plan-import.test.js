@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { csv, guess, convert, fields } = require("./docs/plan-import.js");
+const { csv, guess, convert, fields, roughList, resolveMatch } = require("./docs/plan-import.js");
 const files = require("./docs/plan-files.js");
 const model = require("./docs/plan-model.js");
 const catalog = require("./docs/plan-services.js");
@@ -29,7 +29,7 @@ test("standalone browser scripts and CommonJS expose the same mapping API", () =
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;
-  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "fields", "guess", "roughList"]);
+  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "fields", "guess", "resolveMatch", "roughList"]);
   const [header, ...records] = api.csv(files.template());
   const imported = api.convert(records, api.guess(header.cells));
   assert.equal(JSON.stringify(imported), JSON.stringify(read(files.template())));
@@ -210,7 +210,6 @@ test("data conversion accepts 1 through 10000 rows after header selection", () =
 });
 
 test("a rough list becomes editable drafts with unknown quantities preserved", () => {
-  const {roughList} = require("./docs/plan-import.js");
   const {rows, issues} = roughList("4 VMs\n\n- 4 x managed disks\nSQL Databases\nBlob Storage");
   assert.deepEqual(issues, []);
   assert.deepEqual(rows.map(r => [r.service,r.quantity]), [
@@ -220,4 +219,53 @@ test("a rough list becomes editable drafts with unknown quantities preserved", (
   assert.equal(rows[1].id, "row-3");
   assert.throws(() => roughList("name,service,quantity"), /spreadsheet/);
   assert.throws(() => roughList("2 =bad"), /formula/);
+});
+
+test("rough list preview keeps both VM lines and asks for clarification only on SQL", () => {
+  const lines = ["4 VMs", "4 managed disks", "SQL", "Blob Storage", "1 VM"];
+  const { rows, issues, matches } = roughList(lines.join("\n"));
+  assert.deepEqual(issues, []);
+  assert.deepEqual(matches, lines.map((original, i) => ({ number: i + 1, original, unresolved: i === 2 })));
+  assert.deepEqual(rows.map(r => [r.id, r.service, r.quantity, r.unit]), [
+    ["row-1", "Virtual Machines", 4, "hour"],
+    ["row-2", "Managed Disks", 4, "disk-month"],
+    ["row-3", "SQL", null, "unit"],
+    ["row-4", "Blob Storage", null, "GB-month"],
+    ["row-5", "Virtual Machines", 1, "hour"]
+  ]);
+  const sql = Object.freeze(rows[2]);
+  const database = resolveMatch(sql, "SQL Database");
+  assert.deepEqual(database, { ...sql, service: "SQL Database", unit: "database-hour" });
+  assert.deepEqual(resolveMatch(sql, "Custom meter"), { ...sql, name: "SQL 3", service: "Custom meter" });
+  assert.ok([...rows, database].every(row => row.usage === null && row.rate === null && row.source === "missing"));
+});
+
+test("rough list matches retain physical lines and recognize only catalog names or aliases", () => {
+  const text = "sql_db\r\n\nAzure SQL Database\rAKS\nCustom meter\nVM\n  • 2 × Other service  \nSQL\nconstructor";
+  const { rows, matches } = roughList(text);
+  assert.deepEqual(matches.filter(m => m.unresolved), [
+    { number: 7, original: "  • 2 × Other service  ", unresolved: true },
+    { number: 8, original: "SQL", unresolved: true },
+    { number: 9, original: "constructor", unresolved: true }
+  ]);
+  const other = rows[5];
+  assert.deepEqual(resolveMatch(other, "Custom meter"), {
+    ...other, id: "row-7", name: "Other service 7", service: "Custom meter", quantity: 2, unit: "unit"
+  });
+  for (const invalid of ["", "SQL", "constructor", "__proto__", null]) {
+    assert.throws(() => resolveMatch(other, invalid), /Choose a listed service/);
+  }
+});
+
+test("rough list keeps count errors separate from unresolved services through the 10000th row", () => {
+  const text = "VM\n".repeat(9998) + "0 VMs\n1000001 SQL";
+  const { rows, matches, issues } = roughList(text);
+  assert.equal(rows.length, 10_000);
+  assert.equal(matches.length, 10_000);
+  assert.deepEqual(matches.filter(m => m.unresolved), [
+    { number: 10_000, original: "1000001 SQL", unresolved: true }
+  ]);
+  assert.deepEqual(issues.map(i => [i.number, i.field]), [[9999, "quantity"], [10_000, "quantity"]]);
+  assert.equal(resolveMatch(rows.at(-1), "SQL Database").quantity, null);
+  assert.throws(() => roughList(text + "\nVM"), /10000/);
 });

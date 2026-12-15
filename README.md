@@ -1,29 +1,46 @@
 # Azure Bulk Cost Estimator
 
-[**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Local VM prices](#local-vm-prices)
+[**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Local VM prices](#local-vm-prices) · [Website backlog](BACKLOG.md)
 
-Estimate one resource or review up to 10,000 rows from a spreadsheet. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a quantity, monthly usage and a unit rate.
+The v0.2 prototype helps you build an input sheet, estimate one resource or review up to 10,000 rows from a spreadsheet. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a quantity, monthly usage and a unit rate.
 
 ## Start with a rough list
 
-Choose **Paste a list** on the home page and try these lines.
+Choose **Start with a list** on the home page and paste your own lines or choose **Try an example list**.
 
 ```text
 4 VMs
 4 managed disks
-SQL Database
+SQL
 Blob Storage
+1 VM
 ```
 
-This creates four editable rows. The last two have unknown counts. Select **Review next** and use the guidance for each service. You can also pick a service and choose **Add first resource** to start with a single charge.
+Check the matched services and units. **Only unresolved** finds ambiguous lines anywhere in a large list. For this example choose **SQL Database** on line 3. Choose **Custom meter** when the service is unlisted, then edit the billing unit in the plan. Choose **Add to plan**. The two VM groups stay separate, and both SQL Database and Blob Storage have blank counts. You can also start with **Add first resource** for a single charge.
 
 For example, suppose four identical VMs run eight hours a day for 22 days. Choose **8 h × 22 days** for 176 hours per VM. At a fictional $0.25 per VM-hour, compute costs 4 × 176 × $0.25 = **$176 per month**. Disks and outbound traffic are separate charges. Use **Save plan** to keep your work and **Open** to continue later.
 
 The 16 named services and the custom meter provide prompts, examples and units. They share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
 
+## Complete a sheet with a teammate
+
+1. **Save plan** downloads the original JSON file with your budget and baseline. Keep it private and reopen it before importing answers if you close the tab.
+2. Choose **Download input sheet**. Preview the whole plan, including rows hidden by a filter. Unit prices stay blank unless you opt in. Sample prices are always omitted and those rows are labeled **sample**. Check names, SKUs and usage for sensitive data before sharing.
+3. In Excel, fill in the amber cells on **Inventory**. **Guidance** explains the fields and relevant services. The CSV has the same editable columns. Use values only. Leave unknowns blank. For the example, enter 2 for SQL Database quantity.
+4. Keep **Planner row ID** unchanged, including when you sort. Give each new resource a unique ID of 1–64 letters, digits, underscores or hyphens. Keep the header. When working in a spreadsheet editor, use XLSX to preserve text such as a SKU with leading zeroes.
+5. Choose **Import file** in the original plan. Review new answers, additions, absent rows and conflicting fields. Check only the replacements you accept. Blank cells preserve existing answers, and absent rows stay in the plan. Use the row editor to clear a value. Apply the answers. The example updates one row the first time and none the second time.
+
+An input sheet opened in an empty planner creates a new plan without the old budget, baseline or withheld prices. Cost reports are separate snapshots. Use **Export** for those.
+
+## Track unanswered questions
+
+Choose **Open questions** above the resource table. Search by resource, SKU or source location, then filter by quantity, usage or price. Select a question to focus the field in the editor. **Download questions** creates a follow-up CSV with only the filtered questions, row IDs, source locations, units and collection guidance. Enter answers in the plan or the editable input sheet. A question list is for reference.
+
+When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Recheck any existing price after a change in billing details. New imported prices are manual unless marked sample. Verify example inputs before accepting redacted sample rows.
+
 ## Bring an existing spreadsheet
 
-1. Drop a UTF-8 CSV or a values-only Excel workbook on **Import an inventory**. For copied cells choose **Paste a list → Spreadsheet rows with a header**. For a new workbook, choose **Build Excel template** and select the services you need. The second sheet explains each input.
+1. Drop a UTF-8 CSV or a values-only Excel workbook on **Import an inventory**. For copied cells choose **Start with a list → Spreadsheet rows with a header**. For a new workbook, choose **Blank Excel template** and select the services you need. The second sheet explains each input.
 2. Select a worksheet and header row. Match existing columns such as **Resource type**, **Location**, **Size**, **Count** or **Monthly hours**. You can leave fields unmapped. Use one resource per row if your inventory lists individual resources.
 3. Check the preview. Unreadable quantities, usage and rates become missing values, with a downloadable issue list. Invalid labels, unsafe spreadsheet text or malformed included amounts need correction before import.
 4. Choose **Needs input** to see unfinished rows. Use **Bulk edit** to fill matching service, region, SKU and unit combinations across filtered pages. By default it fills blanks only. Check the affected row count and subtotal before applying.
@@ -85,6 +102,6 @@ node --test
 python -m unittest -q test_setup_prices
 ```
 
-For the optional end-to-end check, use a test environment with Playwright and openpyxl. Run `python -m playwright install chromium` once, then `python check_browser.py`. It uses a fictional VM price and exercises both guided entry and a 10,000-row Excel round trip.
+For the optional end-to-end check, use a test environment with Playwright and openpyxl. Run `python -m playwright install chromium` once, then `python check_browser.py`. It uses fictional data and covers guided entry, keyboard navigation, the five-line return example, conflict review, open questions and 10,000-row CSV and Excel imports.
 
 Only the reviewed static files in `docs/` belong on the website. Check `git diff --cached` before pushing. Ignore patterns have no effect on tracked files.

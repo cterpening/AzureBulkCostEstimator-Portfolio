@@ -1,0 +1,159 @@
+# Website backlog
+
+The v0.2 prototype supports the workflow below. Next up is **WEB-05**.
+Work on one item at a time and record the tests that passed beside each
+completed item. Later version numbers are suggestions.
+
+## v0.2 · Turn a rough list into a usable input file
+
+**Release check** — Someone who only knows the service names and counts can
+paste the following list, download a partially filled workbook, ask a teammate
+to complete it and bring the answers back into the same plan.
+
+```text
+4 VMs
+4 managed disks
+SQL
+Blob Storage
+1 VM
+```
+
+- [x] **WEB-01 · Preview the matches before adding rows.**
+  Extend [Paste a list](docs/plan-loader.js) and [service matching](docs/plan-import.js).
+  Show the original line, matched service, count and unit. Make unresolved
+  names easy to filter even after the first five lines. Ask the user to
+  clarify SQL or explicitly keep a custom meter. Preserve both VM rows and
+  leave both missing counts blank. Cancel must leave the plan unchanged.
+
+  Passed in `plan-import.test.js` and `check_browser.py` with a keyboard,
+  a narrow viewport, repeated labels and a list reaching the 10,000-row limit.
+
+- [x] **WEB-02 · Download editable inputs from the current plan.**
+  Extend the [Excel template](docs/plan-workbook.js) and [CSV writer](docs/plan-files.js).
+  Offer an input file alongside the existing report. Carry over confirmed
+  names, counts, regions, SKUs, units and usage. Offer a preview before
+  including rates. Keep sample data visibly separate. After resolving SQL
+  above, both formats must contain five editable rows with no invented rates,
+  totals or example usage. Include field instructions in Excel.
+
+  Passed in `plan-files.test.js`, `plan-workbook.test.js` and `check_browser.py`.
+  CSV and Excel agreed on all five IDs and both unknown counts. Tests covered
+  opt-in prices, sample redaction, zero and six-decimal rates.
+
+- [x] **WEB-03 · Reimport answers without duplicating resources.**
+  Give exported input rows stable IDs. Preview updates, additions, conflicts
+  and absent rows before applying. Reorder the five rows, fill one unknown,
+  and reimport the file twice. Expect one change the first time and none the
+  second. Reject duplicate IDs. Keep existing answers when a returning cell
+  is blank unless the user explicitly clears it. Preserve the baseline.
+
+  Passed in `plan-answers.test.js` and `check_browser.py`. The reordered
+  workbook updated one row on first import and zero on the second. Tests
+  covered conflicting billing details, missing IDs and baseline preservation.
+
+- [x] **WEB-04 · Show exactly what is still missing.**
+  Extend [Needs input and Review next](docs/planner.js) with a field-level
+  checklist. Each entry opens the right row and focuses the field. Show the
+  unit and where to find the value. Let users download just the open questions
+  with IDs and source locations. Fixing one issue must preserve unrelated
+  answers. Confirm that zero usage clears its question and a blank rate
+  still withholds the total.
+
+  Passed in `plan-guide.test.js`, `plan-files.test.js` and `check_browser.py`.
+  Filtered questions retained the source row and ID after reimport. Entering
+  zero usage cleared only that question. The missing price kept the total open.
+
+## v0.3 · Prevent common estimate errors
+
+- [ ] **WEB-05 · Distinguish combined usage from usage per resource.**
+  In [entry](docs/plan-entry.js) and import preview, ask which basis applies
+  when a quantity exceeds one and the usage column is ambiguous. Show the
+  arithmetic before applying it. Four VMs at 176 hours each and four VMs
+  with 704 combined hours must both cost $176 at a fictional $0.25 per hour.
+  Preserve the count and selected basis when saving and reopening.
+
+- [ ] **WEB-06 · Review related charges once.**
+  Start with VM disks, licenses, backups and outbound traffic. Allow each
+  related cost to link to an existing row, be added as a draft, or be marked
+  inapplicable with a reason. Keep unresolved items visible in exports.
+  Linking the four existing disks above must add no charge rows. Show the
+  priced subtotal separately from the status of the dependency review.
+
+- [ ] **WEB-07 · Recheck a price when its billing details change.**
+  Keep the source and date of a rate with the saved plan. Mark a manual or
+  imported rate for confirmation after a change of region, SKU or billing
+  unit. Preserve a price when only a display label changes. Cover a confirmed
+  free rate, a stale VM lookup, a fictional rate and reopening an older plan.
+
+- [ ] **WEB-08 · Detect a shared allowance entered twice.**
+  Add explicit grouping by service, billing scope, month and compatible
+  meter. Show the gross quantity, allowance used and billed balance.
+  Use a fictional allowance of 5 GB and two 4 GB rows. Exactly 3 GB must
+  remain billable regardless of row order. Separate months must reset the
+  allowance. Flag inconsistent groups before producing a full estimate.
+
+## Later · Local scripts and optional chat
+
+- [ ] **WEB-09 · Exchange drafts with a local estimator.**
+  Document a versioned, user-initiated export and result import. Keep draft
+  files distinct from pricing requests. Test two VMs with different SKUs,
+  one unsupported meter and one unknown count. Preserve resource IDs, units,
+  source and missing values. For a destination expecting raw operations,
+  export 2.5 groups of 10,000 Key Vault operations as 25,000 operations.
+  At a fictional $2 per group, both results must be $5. Reject an unknown
+  unit or a returned quote if the relevant input changed. Keep the existing
+  offline workflow usable without a server.
+
+- [ ] **WEB-10 · Prototype a guided conversation using the same questions.**
+  Start with a scripted offline conversation for the five-line example.
+  Ask only unresolved questions, accept “I don't know” and show proposed
+  edits for confirmation. A changed SKU must trigger the same rate review
+  as manual entry. Use the existing calculation path. Never invent a price.
+
+## Large public examples for WEB-01 through WEB-09
+
+Use these as offline test cases. Keep downloads outside the published site.
+Start with the first two cases when testing the input sheets. No Azure
+deployment is needed. Keep imported usage separate from a monthly forecast.
+
+- [ ] **WEB-11 · Keep the original inventory when resolving service names.**
+  Filter the [FOCUS 1.0 sample](https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data/blob/adbdd17a132984d6e8583c149c236d2199c3f5bc/FOCUS-1.0/README.md)
+  (`focus_sample_100000.csv.gz`) to Microsoft. Test the 45 resource-type
+  counts, then 546 distinct resource IDs. Reimport a corrected sheet twice
+  and preserve all 546. Keep three conflicting regions open. In a separate
+  meter review, 207 of 330 lines labeled Virtual Machines describe disks
+  and 48 of 62 Key Vault lines describe Defender. Require meter confirmation
+  before assigning rates. Preserve all 1,770 resource and price ID pairs.
+
+- [ ] **WEB-12 · Test real names that break the paste preview.**
+  Use [Microsoft FinOps v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15)
+  `Services.csv` and `ResourceTypes.csv`. Check all 160 distinct service
+  strings and 2,013 singular display labels. On d655d9a, 126 labels exceed
+  64 characters and three begin with 1ES. Preserve the original text for
+  correction, including adjacent valid rows. Never turn 1ES into a count.
+  Ask which of three resource types “Workspace” means.
+
+- [ ] **WEB-13 · Test a multi-service deployment with autoscaling.**
+  In the [AKS quickstart](https://github.com/Azure/azure-quickstart-templates/blob/13af6b46004dfca37140cea25fd12fb4677f176e/quickstarts/microsoft.network/aks-application-gateway-ingress-controller/azuredeploy.json)
+  keep two initial three-node pools separate. Ask for runtime per pool,
+  preserve the test VM and check gateway capacity separately. Repeat with
+  [FinOps hub](https://github.com/Azure/azure-quickstart-templates/blob/13af6b46004dfca37140cea25fd12fb4677f176e/quickstarts/microsoft.costmanagement/finops-hub/azuredeploy.json).
+  Its 586 declarations include 105 deployment wrappers. Resolve conditions
+  and loops before proposing quantities. Never bill the wrappers.
+
+- [ ] **WEB-14 · Verify a complete and an incomplete large estimate.**
+  Take the first 10,000 [Azure VM trace](https://github.com/Azure/AzurePublicDataset/blob/master/AzurePublicDatasetV2.md)
+  records in file order. Leave real billing inputs unknown. For an explicit
+  fictional test, use positive elapsed seconds divided by 3,600, rounded
+  half up to six decimals, and $0.25 per hour. Round each row to cents.
+  Expect a $149,339.50 subtotal and no final total while 578 equal-timestamp
+  rows are unanswered. A separate 9,422-row subset must give that same total.
+  Verify a 10,001st row is rejected without replacing the current plan.
+
+## Checks for every change
+
+Use fictional data. Run `node --test` and `python -m unittest -q test_setup_prices`.
+For browser changes extend [check_browser.py](check_browser.py) and run it
+with the [documented dependencies](README.md#run-the-checks). Exercise keyboard
+navigation, a narrow screen and the 10,000-row case. Keep ordinary file
+creation offline. No customer files, keys or cached prices belong in the site.

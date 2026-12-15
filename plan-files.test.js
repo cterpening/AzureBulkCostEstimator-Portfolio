@@ -14,6 +14,45 @@ const row = parseOne(record)[0];
 const missing = { ...row, id: "unknown", rate: null, source: "missing" };
 const plan = { name: "Shop", budget: 5, rows: [row] };
 
+test("source locations survive a private save without exposing them in input sheets", () => {
+  for (const origin of ["List line 5", "Excel VM nodes row 64", "CSV row 2", "Clipboard row 8", "Returned row 6"]) {
+    const project = { ...plan, rows: [{ ...row, origin }] };
+    assert.deepEqual(files.open(files.save(project)).project, project);
+    assert.ok(!files.inventory(project).records[0].includes(origin));
+  }
+  const other = { ...plan, rows: [{ ...row, origin: "/private/inventory.csv" }] };
+  assert.deepEqual(files.open(files.save(other)).project, plan);
+});
+
+test("editable inventories preserve the reviewed five lines without inventing answers", () => {
+  const importer = require("./docs/plan-import.js");
+  const { rows } = importer.roughList("4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM");
+  rows[2] = importer.resolveMatch(rows[2], "SQL Database");
+  const { headers, records } = files.inventory({ ...plan, rows });
+  assert.deepEqual(records.map(r => r[4]), [4, 4, null, null, 1]);
+  assert.ok(records.every(r => r[6] === null && r[8] === null && r[9] === null));
+  assert.deepEqual(records.map(r => r[10]), rows.map(r => r.id));
+  const csv = files.csvTable(headers, records);
+  const [head, ...data] = importer.csv(csv);
+  assert.doesNotMatch(csv, /Shop|budget|total|sample/i);
+  const parsed = importer.convert(data, importer.guess(head.cells));
+  assert.deepEqual(parsed.rows, rows.map((r, i) => ({ ...r, id: "row-" + (i + 2) })));
+});
+
+test("rates are opt-in, sample prices never leave in editable files, zero and commas survive", () => {
+  const rows = [row, { ...row, id: "ex", source: "sample", rate: 55.99 },
+    { ...row, id: "free", source: "lookup", rate: 0, usage: 0, name: 'Unit, "west"' }, missing];
+  const project = { ...plan, rows };
+  const hidden = files.inventory(project);
+  assert.ok(hidden.records.every(r => r[8] === null));
+  const { headers, records } = files.inventory(project, true);
+  assert.deepEqual(records.map(r => r.slice(8, 10)), [[0.125, "manual"], [null, "sample"], [0, "lookup"], [null, null]]);
+  const csv = files.csvTable(headers, records);
+  assert.doesNotMatch(csv, /55\.99/);
+  assert.equal(require("./docs/plan-import.js").csv(csv)[3].cells[0], 'Unit, "west"');
+  assert.equal(rows[1].rate, 55.99);
+});
+
 // Reports used with this helper contain no commas in input labels.
 // Quoted values are checked separately against the raw CSV.
 function report(project, baseline) {
