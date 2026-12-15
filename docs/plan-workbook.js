@@ -1,0 +1,217 @@
+// Offline XLSX snapshot. All calculations come from the same model as the planner.
+(function () {
+  "use strict";
+  const model = globalThis.PlanModel || require("./plan-model.js");
+
+  const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+    for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
+    return value;
+  });
+
+  // ZIP "store" mode. The small, fixed set of ASCII part names and the planner's
+  // row cap keep every size and offset comfortably inside the ZIP32 limits.
+  function zip(parts) {
+    const utf8 = new TextEncoder();
+    const entries = Object.entries(parts).map(([path, xml]) => {
+      const name = utf8.encode(path), data = utf8.encode(xml);
+      let crc = -1;
+      for (const byte of data) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+      return { name, data, crc: ~crc };
+    });
+    const size = entries.reduce((n, e) => n + 76 + 2 * e.name.length + e.data.length, 22);
+    const out = new Uint8Array(size), view = new DataView(out.buffer);
+    let pos = 0;
+    function u16(n) { view.setUint16(pos, n, true); pos += 2; }
+    function u32(n) { view.setUint32(pos, n, true); pos += 4; }
+    function write(bytes) { out.set(bytes, pos); pos += bytes.length; }
+    function header(e) {
+      u16(20); u16(0); u16(0); u16(0); u16(33); // v2, flags, store, 1980-01-01
+      u32(e.crc); u32(e.data.length); u32(e.data.length); u16(e.name.length); u16(0);
+    }
+    for (const e of entries) {
+      e.offset = pos;
+      u32(0x04034b50); header(e); write(e.name); write(e.data);
+    }
+    const directory = pos;
+    for (const e of entries) {
+      u32(0x02014b50); u16(20); header(e);
+      u16(0); u16(0); u16(0); u32(0); u32(e.offset); write(e.name);
+    }
+    const length = pos - directory;
+    u32(0x06054b50); u16(0); u16(0); u16(entries.length); u16(entries.length);
+    u32(length); u32(directory); u16(0);
+    return out;
+  }
+
+  const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const pkg = "http://schemas.openxmlformats.org/package/2006";
+  const navy = "10213D", blue = "254CD5";
+  function font(rgb, bold = false, size = 10) {
+    return `<font>${bold ? "<b/>" : ""}<sz val="${size}"/><color rgb="FF${rgb}"/><name val="Helvetica Neue"/></font>`;
+  }
+  function format(fontId, fillId = 0, numFmtId = 0, align = "general", borderId = 0, wrap = 0) {
+    return `<xf xfId="0" fontId="${fontId}" fillId="${fillId}" numFmtId="${numFmtId}" borderId="${borderId}"
+      applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment vertical="center" horizontal="${align}" wrapText="${wrap}"/></xf>`;
+  }
+  const formats = {
+    body: format(0), title: format(1, 0, 0, "left", 1), note: format(2),
+    header: format(3, 2, 0, "center", 2), subhead: format(3, 3, 0, "center", 2),
+    amount: format(0, 0, 164, "right"), rate: format(0, 0, 165, "right"),
+    total: format(4, 4, 164, "right"), count: format(0, 0, 3, "right"),
+    warning: format(5, 5, 164, "right"), empty: format(2, 0, 0, "right"),
+    label: format(0, 0, 0, "left", 0, 1)
+  };
+  const styleIds = Object.fromEntries(Object.keys(formats).map((key, i) => [key, i]));
+  const styles = `<styleSheet xmlns="${main}">
+    <numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00;(&quot;$&quot;#,##0.00)"/>
+      <numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.000000"/></numFmts>
+    <fonts count="6">${font(navy)}${font(navy, true, 14)}${font("49617C")}${font("FFFFFF", true)}${font(navy, true)}${font("993408", true)}</fonts>
+    <fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+      ${[navy, blue, "EAF0FF", "FFF1DF"].map(rgb => `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/></patternFill></fill>`).join("")}</fills>
+    <borders count="3"><border/><border><bottom style="thin"><color rgb="FF${blue}"/></bottom></border>
+      <border><right style="thin"><color rgb="FFFFFFFF"/></right></border></borders>
+    <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+    <cellXfs count="${Object.keys(formats).length}">${Object.values(formats).join("")}</cellXfs>
+    <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+  </styleSheet>`;
+
+  // Only actual numbers use <v>. Even formula-like input is literal inline
+  // text. Escape Excel's own _xNNNN_ notation before escaping XML.
+  function literal(value) {
+    return String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
+      .replace(/_(?=x[0-9a-f]{4}_)/gi, "_x005F_")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  const column = index => String.fromCharCode(66 + index); // first data column is B
+  function cell(ref, entry) {
+    const [value, style] = Array.isArray(entry) ? entry : [entry, typeof entry === "string" ? "label" : "body"];
+    const attrs = `r="${ref}" s="${styleIds[style]}"`;
+    if (value == null) return `<c ${attrs}/>`;
+    if (Number.isFinite(value)) return `<c ${attrs}><v>${value}</v></c>`;
+    return `<c ${attrs} t="inlineStr"><is><t xml:space="preserve">${literal(value)}</t></is></c>`;
+  }
+  function sheet(name, title, note, widths, rows, filter = false) {
+    const last = column(widths.length - 1);
+    const data = [widths.map((_, i) => [i ? null : title, "title"]), [name, [note, "note"]], [], ...rows];
+    const pane = filter ? '<pane xSplit="2" ySplit="5" topLeftCell="C6" activePane="bottomRight" state="frozen"/>' : "";
+    const cols = [2.83203125, ...widths].map((w, i) =>
+      `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`);
+    const body = data.map((row, i) => {
+      const lines = Math.max(1, ...row.map((v, j) =>
+        typeof v === "string" ? Math.ceil(v.length / (widths[j] - 3)) : 1));
+      return `<row r="${i + 2}" ht="${i ? lines * 14 : 24}" customHeight="1">` +
+        row.map((v, j) => cell(column(j) + (i + 2), v)).join("") + "</row>";
+    });
+    return `<worksheet xmlns="${main}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+      <sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews>
+      <cols>${cols.join("")}</cols><sheetData>${body.join("")}</sheetData>
+      ${filter && rows.length > 1 ? `<autoFilter ref="B5:${last}${rows.length + 4}"/>` : ""}
+      <pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>
+      <pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  }
+
+  const headings = (labels, style = "header") => labels.map(label => [label, style]);
+  const money = (cents, style = "amount") => cents == null ? ["Incomplete", "warning"] : [cents / 100, style];
+  function summary(plan, comparison) {
+    const noBudget = ["Not set", "empty"];
+    const rows = [
+      headings(["Monthly cost", "Annual cost", "Monthly budget", "Monthly headroom"]),
+      [money(plan.total, "total"), money(plan.annual, "total"),
+        plan.budget == null ? noBudget : [plan.budget, "total"],
+        plan.budget == null ? noBudget : money(plan.budgetDelta, plan.budgetDelta < 0 ? "warning" : "total")],
+      [],
+      headings(["Charges", "Sample rates", "Incomplete charges", "Known monthly cost"], "subhead"),
+      [plan.rows.length, plan.samples, plan.missing, money(plan.known)]
+    ];
+    if (plan.missing) rows.push([["Fill in missing quantities, usage or rates to complete the estimate.", "note"]]);
+    if (plan.samples || comparison?.before.samples) {
+      rows.push([["Sample rates are fictional. Replace them before budgeting.", "note"]]);
+    }
+    if (comparison) {
+      rows.push([], headings(["Baseline monthly cost", "Monthly change", "Baseline annual cost", "Annual change"]),
+        [money(comparison.before.total), money(comparison.delta), money(comparison.before.annual), money(comparison.annualDelta)]);
+    }
+    rows.push([], headings(["Service", "Known monthly cost", "Incomplete charges", "Annual cost"], "subhead"));
+    for (const s of plan.services) rows.push([s.service, money(s.known), s.missing, money(s.missing ? null : s.known * 12)]);
+    return sheet("Summary", plan.name, "USD snapshot. Update the plan and export again to recalculate.", [36, 24, 24, 24], rows);
+  }
+  function charges(plan) {
+    const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
+      "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID"])];
+    for (const r of plan.rows) {
+      rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
+        r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
+        r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
+        r.cost == null ? ["Incomplete", "warning"] : "Priced", r.id]);
+    }
+    return sheet("Charges", "Monthly usage and costs", "Each charge receives its included units once per month.",
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42], rows, true);
+  }
+  function changes(comparison) {
+    const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
+    const before = new Set(comparison.before.rows.map(row => row.id));
+    const after = new Set(comparison.after.rows.map(row => row.id));
+    for (const c of comparison.changes) {
+      const status = !before.has(c.id) ? "Added" : !after.has(c.id) ? "Removed" :
+        c.delta == null ? "Incomplete" : c.delta === 0 ? "Same cost" : c.delta > 0 ? "Higher" : "Lower";
+      rows.push([c.name, status, money(c.before), money(c.after), money(c.delta), c.id]);
+    }
+    return sheet("Comparison", "Monthly change from baseline", `Baseline plan “${comparison.before.name}”`,
+      [38, 20, 24, 24, 24, 42], rows, true);
+  }
+
+  function build(project, baseline = null) {
+    const comparison = baseline == null ? null : model.compare(baseline, project);
+    const plan = comparison ? comparison.after : model.calculate(project);
+    const sheets = { Summary: summary(plan, comparison), Charges: charges(plan) };
+    if (comparison) sheets.Comparison = changes(comparison);
+    return assemble(sheets);
+  }
+
+  function template(names, services, guides) {
+    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", "Usage each", "Included units", "USD per unit"])];
+    const help = [headings(["Service", "What to count", "Usage per resource", "How to estimate it", "Checks"])];
+    for (const name of names) {
+      const guide = guides[name];
+      input.push([null, name, null, null, null, services[name][0], null, null, null]);
+      help.push([name, guide.quantity, guide.usage, guide.hint, services[name][3]]);
+    }
+    return assemble({
+      Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
+        [33, 29, 18, 26, 14, 24, 18, 18, 18], input, true),
+      Guidance: sheet("Guidance", "How to fill in your inventory", "Use monthly usage for one resource. Leave unknown amounts or rates blank.",
+        [29, 26, 30, 56, 55], help, true)
+    });
+  }
+
+  function assemble(sheets) {
+    const parts = {}, tabs = [], relationships = [], types = [];
+    function part(path, type, content) {
+      const id = "rId" + (relationships.length + 1);
+      relationships.push(`<Relationship Id="${id}" Type="${rel}/${type}" Target="${path}"/>`);
+      types.push(`<Override PartName="/xl/${path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${type}+xml"/>`);
+      parts["xl/" + path] = content;
+      return id;
+    }
+    for (const [name, xml] of Object.entries(sheets)) {
+      const number = tabs.length + 1;
+      const id = part(`worksheets/sheet${number}.xml`, "worksheet", xml);
+      tabs.push(`<sheet name="${name}" sheetId="${number}" r:id="${id}"/>`);
+    }
+    part("styles.xml", "styles", styles);
+    parts["xl/workbook.xml"] = `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets>${tabs.join("")}</sheets></workbook>`;
+    parts["xl/_rels/workbook.xml.rels"] = `<Relationships xmlns="${pkg}/relationships">${relationships.join("")}</Relationships>`;
+    parts["_rels/.rels"] = `<Relationships xmlns="${pkg}/relationships">
+      <Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+    parts["[Content_Types].xml"] = `<Types xmlns="${pkg}/content-types">
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+      <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+      ${types.join("")}</Types>`;
+    return zip(parts);
+  }
+
+  globalThis.PlanWorkbook = Object.freeze({ build, template });
+  if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanWorkbook;
+})();

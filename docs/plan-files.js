@@ -1,0 +1,247 @@
+// Local project files and CSV interchange. All totals come from the planning model.
+(() => {
+  "use strict";
+
+  const model = globalThis.PlanModel || require("./plan-model.js");
+  const MAX_BYTES = 32 * 1024 * 1024;
+  const MAX_ROWS = 10000;
+  const VERSION = 1;
+  const INPUTS = {
+    Name: "name", Service: "service", Region: "region", SKU: "sku", Unit: "unit",
+    Quantity: "quantity", Usage: "usage", Included: "included", RateUSD: "rate", Source: "source"
+  };
+  const COLUMNS = Object.keys(INPUTS);
+  const KEYS = ["id", ...Object.values(INPUTS)];
+
+  function readText(text, kind) {
+    if (typeof text !== "string") throw new TypeError("Expected " + kind + " text.");
+    if (text.length > MAX_BYTES || new TextEncoder().encode(text).length > MAX_BYTES) {
+      throw new RangeError(kind + " files must be at most 32 MiB.");
+    }
+    return text.replace(/^\uFEFF/, "");
+  }
+
+  // Recalculate on both save and load. Persist only the canonical inputs,
+  // even if the caller passes a calculated result or a file contains extra keys.
+  function inputs(project) {
+    const { name, budget, rows } = model.calculate(project);
+    return {
+      name, budget,
+      rows: rows.map(row => Object.fromEntries(KEYS.map(key => [key, row[key]])))
+    };
+  }
+
+  function save(project, baseline = null) {
+    const data = { version: VERSION, project: inputs(project), baseline: baseline === null ? null : inputs(baseline) };
+    return readText(JSON.stringify(data), "Plan");
+  }
+
+  function open(text) {
+    const json = readText(text, "Plan");
+    let data;
+    try {
+      data = JSON.parse(json);
+    } catch {
+      throw new Error("Invalid JSON. Open a plan saved by the planner.");
+    }
+    if (data?.version !== VERSION) throw new Error("Unsupported plan version. Expected version " + VERSION + ".");
+    const project = inputs(data.project);
+    if (data.baseline === null) return { project, baseline: null };
+    try {
+      return { project, baseline: inputs(data.baseline) };
+    } catch (error) {
+      throw new Error("Invalid baseline. " + error.message);
+    }
+  }
+
+  // A CSV record occupies one physical line. Scan quoted cells without
+  // backtracking, allowing commas and doubled quotes inside them.
+  function fields(line, number) {
+    if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(line)) {
+      throw new Error("Line " + number + " contains a control character.");
+    }
+    const invalid = () => new Error("Line " + number + " has invalid CSV quoting. Keep each item on one line.");
+    const values = [];
+    let pos = 0;
+    while (true) {
+      const start = pos;
+      if (line[pos] === '"') {
+        do {
+          pos = line.indexOf('"', pos + 1);
+          if (pos < 0) throw invalid();
+          pos++;
+        } while (line[pos] === '"');
+        values.push(line.slice(start + 1, pos - 1).replace(/""/g, '"').trim());
+      } else {
+        while (pos < line.length && line[pos] !== ",") {
+          if (line[pos] === '"') throw invalid();
+          pos++;
+        }
+        values.push(line.slice(start, pos).trim());
+      }
+      if (pos === line.length) return values;
+      if (line[pos] !== ",") throw invalid();
+      if (values.length === COLUMNS.length) throw new Error("Line " + number + " has too many columns.");
+      pos++;
+    }
+  }
+
+  function parseCSV(text) {
+    const lines = readText(text, "CSV").split(/\r\n|\n|\r/, MAX_ROWS + 3);
+    if (lines.at(-1) === "") lines.pop();
+    if (!lines.length) throw new Error("The CSV file is empty.");
+    if (lines.length > MAX_ROWS + 1) throw new RangeError("Import at most " + MAX_ROWS + " rows.");
+    const header = fields(lines[0], 1).map(name => name.toLowerCase());
+    if (new Set(header).size !== header.length) throw new Error("Duplicate CSV column names.");
+    const positions = COLUMNS.map(name => {
+      const index = header.indexOf(name.toLowerCase());
+      if (index < 0 && name !== "Source") throw new Error("Missing CSV column " + name + ".");
+      return index;
+    });
+    if (header.length !== positions.filter(index => index >= 0).length) {
+      throw new Error("Unexpected CSV column. Use the columns in the sample CSV.");
+    }
+    if (lines.length === 1) throw new Error("Add at least one item below the CSV header.");
+
+    const rows = lines.slice(1).map((line, i) => {
+      const label = "Line " + (i + 2);
+      const cells = fields(line, i + 2);
+      if (cells.length !== header.length) throw new Error(label + " needs " + header.length + " columns.");
+      const row = { id: "csv-" + (i + 1) };
+      COLUMNS.forEach((column, index) => {
+        row[INPUTS[column]] = cells[positions[index]] ?? "";
+      });
+      if (row.quantity && !/^\d+$/.test(row.quantity)) throw new Error(label + " needs a whole number for Quantity.");
+      row.quantity = row.quantity === "" ? null : Number(row.quantity);
+      for (const column of ["Usage", "Included", "RateUSD"]) {
+        const field = INPUTS[column];
+        if (field !== "included" && row[field] === "") {
+          row[field] = null;
+        } else {
+          if (!/^(?:\d+|\d*\.\d{1,6})$/.test(row[field])) {
+            throw new Error(label + " needs a nonnegative number with up to six decimal places for " + column + ".");
+          }
+          row[field] = Number(row[field]);
+        }
+      }
+      row.source = row.source.toLowerCase() || "manual";
+      if (!["sample", "manual", "lookup", "missing"].includes(row.source)) {
+        throw new Error(label + " needs sample, manual, lookup or missing for Source.");
+      }
+      if (row.rate === null) row.source = "missing";
+      return row;
+    });
+    return inputs({ name: "CSV import", budget: null, rows }).rows;
+  }
+
+  function template() {
+    return [
+      COLUMNS.join(","),
+      "Web servers,Virtual Machines,eastus,Example VM,hour,3,730,0,0.24,sample",
+      "Daily exports,Blob Storage,eastus,Example Hot,GB-month,1,850,0,0.025,sample",
+      "Public traffic,Bandwidth,eastus,Example outbound,GB,1,500,100,0.06,sample",
+      ""
+    ].join("\r\n");
+  }
+
+  function cell(value) {
+    if (value == null) return "";
+    const text = String(value).replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " ");
+    const safe = /^[=+@-]/.test(text.normalize("NFKC").trimStart()) ? "'" + text : text;
+    return /[",]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+  }
+
+  // Format only model-generated integer cents here. Signed deltas must remain
+  // numbers in spreadsheets, and large values must retain their last cent.
+  function usd(cents) {
+    if (cents == null) return "";
+    const digits = String(cents).replace(/^-/, "").padStart(3, "0");
+    return (cents < 0 ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
+  }
+
+  function budgetCents(dollars) {
+    if (dollars === null) return null;
+    const [whole, fraction = ""] = String(dollars).split(".");
+    return BigInt(whole + fraction.padEnd(2, "0"));
+  }
+
+  // Incomplete plans have no annual total, but a priced line can still be
+  // projected individually, including beyond Number.MAX_SAFE_INTEGER.
+  function annual(cents) {
+    return cents === null ? null : BigInt(cents) * 12n;
+  }
+
+  function exportCSV(project, baseline = null) {
+    const comparison = baseline === null ? null : model.compare(baseline, project);
+    const current = comparison ? comparison.after : model.calculate(project);
+    const columns = [
+      "Project", "Record", "ID", ...COLUMNS, "GrossUnits", "BilledUnits", "Status",
+      "IncompleteRows", "MissingRates", "SampleRates"
+    ];
+    const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
+    if (comparison) {
+      columns.push("CostChange");
+      amounts.push("BaselineMonthlyUSD", "MonthlyDeltaUSD", "AnnualDeltaUSD");
+    }
+    const lines = [[...columns, ...amounts].join(",")];
+
+    function append(record) {
+      const fields = columns.map(column => cell(record[column]));
+      const prices = amounts.map(column => usd(record[column]));
+      lines.push([...fields, ...prices].join(","));
+    }
+
+    function item(plan, row, change, kind) {
+      const monthly = change ? change.after : row.cost;
+      const missing = ["quantity", "usage", "rate"].filter(field => row[field] === null);
+      const record = {
+        Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
+        GrossUnits: row.gross, BilledUnits: row.billed,
+        Status: missing.length ? "Missing " + missing.join(" and ") : "Priced",
+        MonthlyUSD: monthly, AnnualUSD: annual(monthly)
+      };
+      for (const column of COLUMNS) record[column] = row[INPUTS[column]];
+      if (change) {
+        record.CostChange = kind;
+        record.BaselineMonthlyUSD = change.before;
+        record.MonthlyDeltaUSD = change.delta;
+        record.AnnualDeltaUSD = annual(change.delta);
+      }
+      append(record);
+    }
+
+    function total(plan, record, deltas) {
+      append({
+        Project: plan.name, Record: record, Status: !plan.rows.length ? "Empty" : plan.missing ? "Incomplete" : "Complete",
+        IncompleteRows: plan.missing, MissingRates: plan.rows.filter(row => row.rate === null).length,
+        SampleRates: plan.samples,
+        MonthlyUSD: plan.total, AnnualUSD: plan.annual, KnownMonthlyUSD: plan.known,
+        BudgetUSD: budgetCents(plan.budget),
+        BudgetRemainingUSD: plan.budgetDelta, BaselineMonthlyUSD: deltas?.before.total,
+        MonthlyDeltaUSD: deltas?.delta, AnnualDeltaUSD: deltas?.annualDelta
+      });
+    }
+
+    if (comparison) {
+      const prior = new Map(comparison.before.rows.map(row => [row.id, row]));
+      const changes = new Map(comparison.changes.map(change => [change.id, change]));
+      for (const row of current.rows) {
+        const change = changes.get(row.id);
+        const kind = !prior.has(row.id) ? "Added" : change.delta === null ? "Unknown"
+          : change.delta > 0 ? "Increased" : change.delta < 0 ? "Decreased" : "Same cost";
+        item(current, row, change, kind);
+        prior.delete(row.id);
+      }
+      // A removed item's inputs are from the baseline. Its current cost is zero.
+      for (const row of prior.values()) item(comparison.before, row, changes.get(row.id), "Removed");
+      total(comparison.before, "Baseline total");
+    } else {
+      for (const row of current.rows) item(current, row);
+    }
+    total(current, "Total", comparison);
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+
+  globalThis.PlanFiles = Object.freeze({ parseCSV, template, exportCSV, save, open });
+  if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanFiles;
+})();

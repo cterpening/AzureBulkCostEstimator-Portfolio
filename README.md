@@ -1,78 +1,90 @@
 # Azure Bulk Cost Estimator
 
-[**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [How the calculation works](#how-the-calculation-works) · [Set up a local VM price](#set-up-a-local-vm-price)
+[**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Local VM prices](#local-vm-prices)
 
-Estimate the monthly and annual cost of a virtual machine fleet. Change the size or runtime of a group, see how much outbound traffic is billed and export the individual charges to CSV. The browser handles all calculations locally. No account, subscription, build step or server is required.
+Estimate one resource or review up to 10,000 rows from a spreadsheet. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a quantity, monthly usage and a unit rate.
 
-This independent planning tool works with one set of USD prices at a time. **The starting rates are fictional.** Use **Edit rates** to enter your actual terms. An optional local Python script can look up a standard Linux VM's compute price. Verify storage, transfer and allowance values separately.
+## Start with a rough list
 
-## Try it
+Choose **Paste a list** on the home page and try these lines.
 
-1. Open the [web app](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) or download the repository and open `docs/index.html` locally with its sibling files.
-2. Start with a preset, add groups manually or choose **Import CSV → Download a sample CSV**. Uploading a new CSV replaces the previous workload in your browser. Your current prices stay in place.
-3. Select a group to change its quantities. Check **Edit rates**, then inspect costs by group. The verification box records your own review.
-4. Choose **Export CSV** for the assumptions, prices, billable units, individual charges and totals. Keep the file private. Reloading the page clears the session.
-
-## Import format
-
-Use UTF-8 CSV up to 1 MiB, with exactly these five columns and one to 500 rows. Each group represents machines with the same size and runtime. Inputs are whole numbers. Group names must be unique, one to 80 characters, and free of spreadsheet formulas.
-
-```csv
-Name,Servers,Hours,DiskGB,OutboundGB
-Storefront web,6,730,128,1200
-Invoice workers,12,176,64,90
-Reporting database,2,730,1024,240
+```text
+4 VMs
+4 managed disks
+SQL Database
+Blob Storage
 ```
 
-| Input | Meaning | Range |
-| --- | --- | --- |
-| Servers | Number of VMs in the group | 1–10,000 |
-| Hours | Monthly running hours per VM | 0–744 |
-| DiskGB | Disk capacity per VM for the month | 0–100,000 |
-| OutboundGB | Total monthly outbound GB across this group | 0–1,000,000,000 |
+This creates four editable rows. The last two have unknown counts. Select **Review next** and use the guidance for each service. You can also pick a service and choose **Add first resource** to start with a single charge.
 
-With the sample rates the three groups total **$2,113.64 per month**. The 20 machines consume 7,952 VM-hours, 3,584 GB-months of storage and 1,530 GB of outbound traffic. After the 500 GB allowance, 1,030 GB incur transfer charges.
+For example, suppose four identical VMs run eight hours a day for 22 days. Choose **8 h × 22 days** for 176 hours per VM. At a fictional $0.25 per VM-hour, compute costs 4 × 176 × $0.25 = **$176 per month**. Disks and outbound traffic are separate charges. Use **Save plan** to keep your work and **Open** to continue later.
 
-## How the calculation works
+The 16 named services and the custom meter provide prompts, examples and units. They share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
 
-| Charge | Calculation |
+## Bring an existing spreadsheet
+
+1. Drop a UTF-8 CSV or a values-only Excel workbook on **Import an inventory**. For copied cells choose **Paste a list → Spreadsheet rows with a header**. For a new workbook, choose **Build Excel template** and select the services you need. The second sheet explains each input.
+2. Select a worksheet and header row. Match existing columns such as **Resource type**, **Location**, **Size**, **Count** or **Monthly hours**. You can leave fields unmapped. Use one resource per row if your inventory lists individual resources.
+3. Check the preview. Unreadable quantities, usage and rates become missing values, with a downloadable issue list. Invalid labels, unsafe spreadsheet text or malformed included amounts need correction before import.
+4. Choose **Needs input** to see unfinished rows. Use **Bulk edit** to fill matching service, region, SKU and unit combinations across filtered pages. By default it fills blanks only. Check the affected row count and subtotal before applying.
+5. Choose **Export** for Excel or CSV. The Excel report contains a summary, filterable charges and an optional comparison. It is a snapshot. To keep an editable plan including its baseline, choose **Save plan** for a private JSON file.
+
+| Limit | Supported input |
 | --- | --- |
-| Compute | Servers × runtime per VM × hourly price |
-| Storage | Servers × disk GB per VM × price per GB-month |
-| Data transfer | Outbound GB beyond the remaining fleet allowance × price per GB |
-| Annual forecast | Sum of monthly charges × 12 |
+| Plan | Up to 10,000 rows |
+| CSV | UTF-8, up to 16 MiB, comma, semicolon or tab delimiters |
+| Excel | Ordinary .xlsx up to 25 MiB, with limits on expanded size |
+| Header | First 50 nonempty rows, up to 150 columns |
+| Saved plan | Up to 32 MiB of JSON from Save plan |
 
-Each group consumes the remaining shared allowance in file order. This can change the allocation between groups. Rates accept six decimal places. The engine converts unit prices to integer microdollars and rounds each group charge half up to whole cents before summing. Exports flag fictional or unchecked rates.
+Use unencrypted workbooks without macros, external links or embedded content. Formulas are never executed. Paste their results as values before importing. Check inferred units, especially when your source uses a generic quantity or usage column.
 
-For different SKUs or rate agreements, run separate estimates. Account for shared allowances across those runs. Disks remain provisioned for the full month even when the VM runs fewer hours. This estimate assumes flat per-unit prices. It omits tier changes, fixed disk bands, taxes, software licensing, discounts, backup and other services. Verify the estimate against your agreement before budgeting.
+## Calculation and review
 
-## Set up a local VM price
+Each row represents one billable meter. Enter **usage per resource per month**. If your file already contains combined usage, set quantity to 1.
 
-With Python 3.11 or newer, run the following command in a downloaded copy of the project. The script uses the Python standard library.
+- Gross units = quantity × monthly usage per resource.
+- Billed units = gross units minus the included units for that row, with a minimum of zero. A blank allowance defaults to zero. Allocate any shared allowance only once.
+- Monthly cost = billed units × USD per unit. Usage and rates allow six decimal places. Each line rounds half up to the nearest cent before summing.
+- Annual estimate = monthly cost × 12. Average daily cost = annual estimate ÷ 365.
+
+A blank input is unknown. Zero usage or an explicit zero price represents a confirmed zero charge. The priced subtotal covers only complete rows. A fully priced inventory can still omit related costs such as licensing, backups, transfers, discounts and tax.
+
+Use the plan name or **Set budget** to add a monthly limit. Choose **Set baseline** after pricing all rows, then edit the current estimate to see the cost of the changes. The baseline stays separate. Compare different designs by duplicating, editing or removing charges.
+
+The [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) also supports the original five-column format `Name,Servers,Hours,DiskGB,OutboundGB`. It applies one set of rates and one shared data allowance across up to 500 matching groups. The deployment planner accepts different rates per row.
+
+## Local VM prices
+
+Examples use **fictional rates**. Enter verified rates manually or use **Get VM price** for a conventional Linux VM billed by the hour. Set a region such as `eastus` and size such as `Standard_D2s_v5`. Open the scoped query in a new tab, copy the complete JSON response from Microsoft, then check and apply it. The estimator checks for one active USD Consumption offer with matching dimensions. It rejects incomplete pages, ambiguous results, incompatible meters and mismatched regions.
+
+Alternatively, download this repository and use Python 3.11 or newer to fetch a single VM price locally.
 
 ```sh
 python setup_prices.py --region eastus --sku Standard_D2s_v5
 ```
 
-Choose **Edit rates → Load VM price**. Open `.price-cache/compute.json` from your project folder. If your file picker hides dot folders, enter the path directly. Check the SKU, region and timestamp. Only the hourly compute field changes. Edit the remaining fields before relying on the total.
+Select `.price-cache/compute.json` in the VM price section. In the fleet calculator choose **Edit rates → Load VM price**. Files must match the SKU and region in the planner and be less than 24 hours old. Add `--refresh` to request a fresh lookup. A failed request leaves the prior file intact. Recheck saved estimates before relying on historical rates.
 
-The script queries the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) for one regional VM size. It requires a single, current primary USD Consumption rate matching the ordinary Linux meter for a conventional Standard VM family. Windows, Spot, reservations and some specialized naming patterns are outside this lookup. Ambiguous or incomplete results fail. Use a verified manual price when your offer differs.
-
-The local file contains one price and its context. Matching entries can be reused for less than 24 hours. Add `--refresh` for a fresh lookup. A failed request leaves the prior file intact. Check its timestamp and SKU before use. Deleting `.price-cache` clears the local price. Neither Git nor the website needs this file.
+The [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) lookup covers compute only. Enter other authorized rates separately. Use distinct rows for tier bands, storage, licensing and similar charges. The estimator does not automatically discover a full bill.
 
 ## Privacy and use
 
-The browser reads your inputs locally. It uses no analytics, remote libraries, cookies set by the app or persistent browser storage. The host may process connection metadata when you open the page. The optional Python lookup sends the VM pricing filters to Microsoft. It never reads your inventory or contacts a billing account. Keep inputs, cache files and exports private. Remove them after use or when you stop using the tool. Check your applicable agreement and the [Microsoft API Terms](https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use) before saving or sharing price data. Review the [Microsoft](https://privacy.microsoft.com/en-us/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) privacy statements.
+Opening `docs/index.html` from a downloaded checkout also works locally in a modern browser. The planner reads files and calculates costs in your tab. No account, application telemetry or automatic browser storage is required. Closing or reloading clears unsaved work. Keep downloaded reports and saved plans private.
+
+The optional VM lookup sends pricing filters, including region and SKU, to Microsoft. The Python script saves only one matching rate and its context. Delete `.price-cache` and unneeded files after use. Review your agreement and the [Microsoft API Terms](https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use) before retaining or sharing pricing data. The website host and linked services may process connection metadata. Review [Microsoft](https://privacy.microsoft.com/en-us/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) privacy information.
 
 Microsoft and Azure are trademarks of the Microsoft group of companies. This independent project has no Microsoft affiliation, sponsorship or endorsement. Report security issues privately through the repository's **Security** tab. Use fictional examples for bug reports.
 
 ## Run the checks
 
-Use Node.js 22 or newer and Python 3.11 or newer. Tests use invented inputs and mock the price service.
+With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from the repository root.
 
 ```sh
 node --test
 python -m unittest -q test_setup_prices
 ```
 
-Only the seven static files in `docs/` belong on the website. The repository checks reject tracked local data and unexpected site files. Review `git diff --cached` before pushing. Ignore patterns have no effect on files already tracked.
+For the optional end-to-end check, use a test environment with Playwright and openpyxl. Run `python -m playwright install chromium` once, then `python check_browser.py`. It uses a fictional VM price and exercises both guided entry and a 10,000-row Excel round trip.
+
+Only the reviewed static files in `docs/` belong on the website. Check `git diff --cached` before pushing. Ignore patterns have no effect on tracked files.

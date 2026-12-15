@@ -15,14 +15,21 @@ test('the import template reconciles all three groups to the report', () => {
 });
 
 test('the website contains just the reviewed static files', () => {
-  const expected = ['.nojekyll','app.js','csv.js','fleet.svg','index.html','model.js','styles.css'];
+  const expected = [
+    '.nojekyll','app.js','csv.js','fleet.html','fleet.svg','index.html','model.js',
+    'plan-entry.js','plan-files.js','plan-guide.js','plan-import.js','plan-loader.js',
+    'plan-model.js','plan-services.js','plan-workbook.js','planner.css','planner.js',
+    'read-xlsx.js','styles.css'
+  ];
   assert.deepEqual(readdirSync('docs').sort(), expected);
-  const html = readFileSync('docs/index.html','utf8');
-  const assets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
-  for (const asset of assets) {
-    if (!/^(?:https:\/\/|data:|#)/.test(asset)) assert.ok(expected.includes(asset), asset);
+  for (const page of ['index.html','fleet.html']) {
+    const html = readFileSync('docs/'+page,'utf8');
+    const assets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+    for (const asset of assets) {
+      if (!/^(?:https:\/\/|data:|#)/.test(asset)) assert.ok(expected.includes(asset), asset);
+    }
+    assert.match(html, /connect-src 'none'/);
   }
-  assert.match(html, /connect-src 'none'/);
 });
 
 test('local data is ignored and absent from the Git index', t => {

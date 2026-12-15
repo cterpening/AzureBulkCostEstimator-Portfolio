@@ -4,193 +4,183 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Estimate virtual machine fleets, storage and outbound traffic from a CSV. Try sample rates or supply your own prices. Calculations run locally.">
-  <title>Azure Bulk Cost Estimator · Engineering portfolio</title>
+  <meta name="description" content="Build a multi-service Azure cost estimate in your browser. Model each SKU, compare alternatives, check a budget and export an Excel report.">
+  <title>Azure Bulk Cost Estimator · Deployment planner</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
-  <script src="model.js" defer></script>
-  <script src="csv.js" defer></script>
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="planner.css">
+  <script defer src="plan-model.js"></script>
+  <script defer src="plan-files.js"></script>
+  <script defer src="plan-workbook.js"></script>
+  <script defer src="plan-services.js"></script>
+  <script defer src="plan-guide.js"></script>
+  <script defer src="plan-import.js"></script>
+  <script defer src="read-xlsx.js"></script>
+  <script defer src="planner.js"></script>
+  <script defer src="plan-entry.js"></script>
+  <script defer src="plan-loader.js"></script>
 </head>
 <body>
-  <header>
-    <nav class="wrap" aria-label="Portfolio">
-      <div class="signature">
-        <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
-          <rect x="0" y="0" width="32" height="32" rx="9" fill="#234ad9"/>
-          <path d="m13 10-6 6 6 6m6-12 6 6-6 6" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-        </svg>
-        cterpening <span>Engineering portfolio</span>
-      </div>
-      <div class="links">
-        <a href="#notes">How it works</a>
-        <button type="button" class="outline" id="import">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
-          Import CSV
-        </button>
-        <button type="button" id="export">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-          Export CSV
-        </button>
-      </div>
-    </nav>
-  </header>
-  <main class="wrap">
-    <section class="intro" aria-labelledby="title">
-      <div>
-        <p class="kicker">Cloud engineering <span>/</span> Fleet planning</p>
-        <h1 id="title">Azure Bulk Cost Estimator</h1>
-        <p class="lead">Model a virtual machine fleet or import up to 500 groups. See how runtime, disk capacity and outbound traffic shape your monthly bill.</p>
-      </div>
-      <img class="art" src="fleet.svg" alt="" width="318" height="168">
-    </section>
-    <noscript>Enable JavaScript to adjust the workload. The example runs entirely in your browser.</noscript>
-    <div class="workspace">
-      <section class="controls" aria-labelledby="workload">
-        <div class="heading">
-          <h2 id="workload">Workload</h2>
-          <button id="reset" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
-            Reset
-          </button>
-        </div>
-        <div class="presets" id="presets" role="group" aria-label="Load a sample workload">
-          <button data-preset="pilot" aria-pressed="false">Pilot</button>
-          <button data-preset="production" aria-pressed="true">Production</button>
-          <button data-preset="peak" aria-pressed="false">Peak</button>
-        </div>
-        <div id="groups" hidden>
-          <select id="group" aria-label="Choose a group to edit"></select>
-          <button id="remove" type="button">Remove</button>
-        </div>
-        <div id="inputs"></div>
-        <div class="control-bottom">
-          <button id="add" type="button">+ Add group</button>
-          <span id="count"></span>
-        </div>
-        <p role="alert" id="error" hidden></p>
-      </section>
-      <section class="summary" aria-label="Estimate in US dollars">
-        <div class="heading">
-          <h2>Monthly estimate</h2>
-          <button class="badge" id="edit" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>
-            Edit rates
-          </button>
-        </div>
-        <div class="totals">
-          <div class="money" aria-live="polite" aria-atomic="true">
-            <strong id="monthly">$2,106.00</strong>
-            <p><span id="annual">$25,272.00</span> per year</p>
-            <small id="rate-label">Fictional rates · USD</small>
-          </div>
-          <div class="ring" aria-hidden="true">
-            <div><b id="share">82%</b><span id="driver">Compute</span></div>
-          </div>
-        </div>
-        <div class="charges">
-          <div class="charge">
-            <span class="swatch compute"></span>
-            <div>Compute<small id="compute-formula"></small></div>
-            <b id="compute"></b>
-          </div>
-          <div class="charge">
-            <span class="swatch storage"></span>
-            <div>Storage<small id="storage-formula"></small></div>
-            <b id="storage"></b>
-          </div>
-          <div class="charge">
-            <span class="swatch transfer"></span>
-            <div>Data transfer<small id="transfer-formula"></small></div>
-            <b id="transfer"></b>
-          </div>
-        </div>
-        <p class="allowance" id="allowance"></p>
-      </section>
+<header>
+  <nav class="wrap" aria-label="Estimator">
+    <div class="signature">
+      <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#234ad9"/>
+        <path d="m13 10-6 6 6 6m6-12 6 6-6 6" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>
+      cterpening
     </div>
-    <section id="items" hidden>
-      <h2>Costs by group</h2>
-      <div class="scroll">
-        <table>
-          <thead><tr><th>Group</th><th>Servers</th><th>Compute</th><th>Storage</th><th>Transfer</th><th>Monthly</th></tr></thead>
-          <tbody id="lines"></tbody>
-        </table>
-      </div>
-    </section>
-    <section id="notes" aria-labelledby="notes-heading">
-      <p class="kicker">Model notes</p>
-      <h2 id="notes-heading">What drives the bill?</h2>
-      <div class="notes-grid">
-        <article>
-          <h3>One more machine</h3>
-          <p id="marginal"></p>
-        </article>
-        <article>
-          <h3>One shared allowance</h3>
-          <p id="shared"></p>
-        </article>
-        <article>
-          <h3>Forecast limits</h3>
-          <p>One rate set applies to every group. Annual cost repeats this month 12 times. The estimate excludes taxes, licensing, backups, discounts and other charges.</p>
-        </article>
-      </div>
-      <details>
-        <summary>Use your own rates and a local Azure VM price</summary>
-        <p>Choose <strong>Edit rates</strong> to enter your prices. The initial prices are fictional. Switching workloads keeps your current rates. To look up one standard Linux VM price from the <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Azure Retail Prices API</a>, download the <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio">project</a> and run this optional command with Python 3.11 or newer in the project folder.</p>
-        <pre>python setup_prices.py --region eastus --sku Standard_D2s_v5</pre>
-        <p>Select <strong>Edit rates → Load VM price</strong> and open <code>.price-cache/compute.json</code>. Check the region, SKU and time. Enter your storage and transfer terms separately. Tiered rates, disk size bands and reservation terms may require a different model.</p>
-      </details>
-      <details>
-        <summary>Import a workload and check the calculation</summary>
-        <p>Download a <button class="text-button template">sample CSV</button> or use <strong>Import CSV</strong>. Each row represents identical machines with the same monthly runtime and disk size per machine. Enter total monthly outbound GB for each group. The estimator allocates the shared allowance in row order, rounds each group charge to cents and adds the results. Changing row order can shift charges between groups.</p>
-        <p>Example with fictional prices for 12 machines running 600 hours each, with 250 GB of disk each and 4,800 GB outbound for the group</p>
-        <pre>12 × 600 × $0.24  +  12 × 250 × $0.04  +  (4,800 − 500) × $0.06  =  $2,106.00</pre>
-      </details>
-      <details>
-        <summary>Where does my data go?</summary>
-        <p>Calculations and file reading happen in this browser. No inputs are uploaded. The page uses no analytics, account or persistent storage. Closing or reloading clears the current session. CSV downloads stay on your device. Keep them private.</p>
-        <p>The optional local Python script sends only pricing filters to Microsoft, including region and SKU. It saves one local VM price for reuse for less than 24 hours. Delete the <code>.price-cache</code> folder after use. The host may log page requests. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> and <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft</a> privacy statements.</p>
-      </details>
-    </section>
-  </main>
-  <footer>
-    <div class="wrap">
-      <p>Independent engineering project. Microsoft and Azure are trademarks of the Microsoft group of companies. This project has no Microsoft affiliation or endorsement.</p>
-      <a href="#title">Back to top ↑</a>
+    <div class="nav-tabs"><span aria-current="page">Deployment planner</span><a href="fleet.html">VM fleet</a></div>
+    <div class="links">
+      <button id="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l3 3h7v3M3 19h16l3-8H6z"/></svg>Open</button>
+      <button id="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3ZM8 3v6h8V3M7 21v-7h10v7"/></svg>Save plan</button>
+      <button id="export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Export</button>
     </div>
-  </footer>
-  <dialog id="upload" aria-labelledby="upload-title">
-    <h2 id="upload-title">Import a fleet</h2>
-    <p>Use a UTF-8 CSV up to 1 MB and 500 groups. Importing replaces the current workload and keeps your rates. Files stay in your browser.</p>
-    <button class="text-button template">Download a sample CSV ↓</button>
-    <p>Use unique names and whole numbers. Hours and disk capacity apply to each server. Outbound traffic covers the whole group.</p>
-    <input type="file" id="inventory" accept=".csv,text/csv" aria-label="Choose fleet CSV">
-    <p role="alert" id="import-error" hidden></p>
-    <div class="actions"><button data-close>Cancel</button><button id="load" class="primary">Import fleet</button></div>
-  </dialog>
-  <dialog id="pricing" aria-labelledby="pricing-title">
-    <h2 id="pricing-title">Edit rates</h2>
-    <p>The initial prices are fictional. Use one set of USD rates for the entire fleet. Verify all four values against your own offer.</p>
-    <form id="rate-form">
-      <label>Compute · USD per server-hour<input id="rate-compute" type="number" required min="0" max="1000" step="0.000001"></label>
-      <label>Storage · USD per GB-month<input id="rate-storage" type="number" required min="0" max="1000" step="0.000001"></label>
-      <label>Transfer · USD per billed GB<input id="rate-transfer" type="number" required min="0" max="1000" step="0.000001"></label>
-      <label>Included GB per month<input id="rate-included" type="number" required min="0" max="1000000000" step="1"></label>
-      <div class="price-tools">
-        <button type="button" id="choose" class="text-button">Load VM price</button>
-        <input type="file" hidden id="price-file" accept=".json,application/json">
-        <button type="button" id="sample" class="text-button">Use fictional rates</button>
+  </nav>
+</header>
+<main class="wrap">
+  <section class="intro" aria-labelledby="title">
+    <div>
+      <p class="kicker">Cloud engineering <span>/</span> Cost planning</p>
+      <h1 id="title">Azure Bulk Cost Estimator</h1>
+      <p class="lead">Start with a single resource or bring a spreadsheet. Enter what you know and get help filling in missing usage and prices.</p>
+    </div>
+    <img class="art" src="fleet.svg" alt="" width="318" height="168">
+  </section>
+  <noscript>Enable JavaScript for the planner. Your calculations run in this browser.</noscript>
+  <section id="start" aria-label="Start an estimate">
+    <div class="start-grid">
+      <article class="panel">
+        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24"><path d="m3 7 9-5 9 5-9 5zM3 7v10l9 5 9-5V7M12 12v10"/></svg></span><h2>Enter resources</h2></div>
+        <p>Pick a service for step-by-step help with quantities, billing units and monthly usage. Add more as you go.</p>
+        <div class="bar list-actions"><label for="first-service">Start with a service</label><button class="text-button" id="paste">Paste a list</button></div>
+        <select id="first-service"></select>
+        <button class="btn primary" id="first-add">Add first resource <span>→</span></button>
+      </article>
+      <article class="panel">
+        <div class="row"><span class="symbol green"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 9h18M3 15h18M10 9v12"/></svg></span><h2>Import an inventory</h2></div>
+        <p>Use a CSV or Excel workbook with up to 10,000 rows. Match your columns and review missing values in bulk.</p>
+        <button id="drop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Choose a file <small>or drop it here</small></span></button>
+        <div class="bar template-bar"><button class="text-button" id="excel-template">Build Excel template</button><button class="text-button" id="template">Sample CSV ↓</button></div>
+      </article>
+    </div>
+    <div class="bar example-bar">
+      <div><strong>Want to see a worked example?</strong><p>Explore a sample deployment with fictional rates.</p></div>
+      <button class="btn" id="examples">Explore examples →</button>
+    </div>
+    <p class="privacy-note">Files stay in this browser tab. Save a plan to pick up where you left off.</p>
+  </section>
+  <div id="workspace" hidden>
+  <div class="bar plan-bar">
+    <div class="row">
+      <button id="rename" aria-label="Edit plan name and budget"><span id="plan-name"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg>
+      </button>
+      <span class="tag" id="source"></span>
+    </div>
+    <div class="row">
+        <button class="btn" id="paste-more">Paste list</button>
+      <button class="btn" id="new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>New plan</button>
+      <button class="btn" id="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16l-4-4m4 16H4l4 4M4 11h5m6 2h5"/></svg><span>Set baseline</span></button>
+    </div>
+  </div>
+  <section class="insights" aria-label="Estimate summary">
+    <article class="panel key-card">
+      <div class="bar"><h2 id="sum-label">Monthly estimate</h2><span>USD</span></div>
+      <strong id="monthly" aria-live="polite"></strong>
+      <p id="annual"></p>
+      <p id="daily"></p>
+    </article>
+    <article class="panel" id="budget-card">
+      <div class="bar"><h2>Monthly budget</h2><button id="edit-budget" class="text-button">Edit</button></div>
+      <div class="bar budget-numbers"><strong id="budget-amount"></strong><span id="budget-percent"></span></div>
+      <div class="meter"><div id="budget-fill"></div></div>
+      <p id="headroom"></p>
+    </article>
+    <article class="panel" id="mix">
+      <div class="bar"><h2>Cost by service</h2><button id="breakdown" class="text-button">View all</button></div>
+      <div class="row">
+        <div id="pie" aria-hidden="true"><div><strong id="largest"></strong><small>top share</small></div></div>
+        <div id="legend"></div>
       </div>
-      <small id="vm-note">Optional · Use compute.json from the local setup script.</small>
-      <label class="confirm"><input type="checkbox" id="checked"> I verified all four inputs for this workload.</label>
-      <p role="alert" id="price-error" hidden></p>
-      <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Apply rates</button></div>
-    </form>
-  </dialog>
-  <dialog id="reset-dialog" aria-labelledby="reset-title">
-    <h2 id="reset-title">Reset the workload?</h2>
-    <p>Replace all groups with the production example. Your current rates will stay in place.</p>
-    <div class="actions"><button data-close>Cancel</button><button class="primary" id="reset-all">Reset workload</button></div>
-  </dialog>
+    </article>
+  </section>
+  <section class="panel" id="comparison" hidden aria-label="Scenario comparison">
+    <div class="bar"><h2>Scenario comparison</h2><button id="manage" class="text-button">Manage baseline</button></div>
+    <div class="versus">
+      <div><small id="before-label"></small><strong id="before"></strong></div>
+      <div><small>Current month</small><strong id="after"></strong></div>
+      <div><small>Monthly change</small><strong id="delta"></strong></div>
+      <div><small>Annual change</small><strong id="delta-year"></strong></div>
+    </div>
+    <details id="differences"><summary id="difference-count"></summary><div id="changes"></div></details>
+  </section>
+  <section class="panel" id="inventory-card" aria-labelledby="inventory-title">
+    <div class="bar toolbar">
+      <h2 id="inventory-title">Resources <span id="count"></span></h2>
+      <div class="row">
+        <input type="search" placeholder="Find a resource or SKU" aria-label="Search charges" id="search">
+        <select aria-label="Filter charges" id="filter"><option value="all">All charges</option><option value="missing">Needs input</option><option value="quantity">No quantity</option><option value="usage">No usage</option><option value="rate">No rate</option><option value="sample">Sample rates</option><option value="manual">Manual rates</option><option value="lookup">Lookups</option></select>
+        <button class="btn" id="bulk">Bulk edit</button>
+        <button class="btn" id="import">Import file</button>
+        <button class="btn primary" id="add">+ Add charge</button>
+      </div>
+    </div>
+    <div id="warning" hidden></div>
+    <div class="scroll">
+      <table id="resources">
+        <thead><tr>
+          <th><button data-sort="name">Resource</button></th>
+          <th><button data-sort="region">Region / SKU</button></th>
+          <th>Billable usage</th><th>Unit rate</th>
+          <th><button data-sort="cost">Monthly</button></th><th>Actions</th>
+        </tr></thead>
+        <tbody id="lines"></tbody>
+      </table>
+    </div>
+    <div id="empty" hidden></div>
+    <div class="bar table-end">
+      <div class="row"><span id="range"></span><button id="prev" aria-label="Previous page">‹</button><button id="next" aria-label="Next page">›</button></div>
+      <span id="total-note"></span>
+    </div>
+  </section>
+  </div>
+  <section id="notes" aria-label="Help">
+    <h2>Using the planner</h2>
+    <details><summary>What if I only know the service names and quantities?</summary>
+      <p>Leave uncertain usage and rates blank. Save each row as a draft, then choose <strong>Needs input</strong> to work through the gaps. The subtotal includes only priced rows. An incomplete estimate has no final total. The suggested quantities are planning examples. Replace them with your own measurements.</p>
+      <p>In a file, one row can represent a resource or a group of matching resources. Usage means the monthly amount for <strong>one</strong> resource. If your file already contains the total for a group, use quantity 1. Review the column mapping before importing. Formulas are never executed. Use a values-only workbook.</p>
+    </details>
+    <details><summary>How do I build an estimate?</summary>
+      <p>Choose <strong>New plan</strong> for a blank plan or a sample architecture. Each line represents one billable meter. Enter its unit price and monthly usage per resource. Choose the correct region and SKU. Add separate charges for companion services such as disks, backups and traffic.</p>
+      <p>For each row, multiply quantity by usage, subtract the included units once, and bill the remaining units at the specified rate. A blank rate leaves the estimate incomplete. An explicit zero means this charge is free. Rates and usage allow up to six decimals. Each monthly charge rounds to cents. Annual cost repeats a month 12 times and average daily cost divides the annual estimate by 365.</p>
+      <p>Allocate a shared allowance only once. Model tiered prices as separate lines for the quantity in each band. The <a href="fleet.html">VM fleet calculator</a> automatically pools one data allowance across groups. Review licensing, contract discounts, taxes and unlisted dependencies separately.</p>
+    </details>
+    <details><summary>Where do the prices come from?</summary>
+      <p>Examples use fictional prices. Each label identifies the service or offer you intend to price. Enter rates from your authorized price sheet or the <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Azure Pricing Calculator</a>. Verify the meter, quantity and currency. A source label identifies how a rate was entered, without confirming eligibility.</p>
+      <p>For an hourly Linux VM, open the charge and choose <strong>Get VM price</strong>. Open the exact regional query in a new tab, then paste the Microsoft response or select the private compute.json generated by the <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio#local-vm-prices">optional setup script</a>. Only the matching hourly price is used. A fresh lookup is required if you change the SKU or region.</p>
+    </details>
+    <details><summary>How can I compare two designs?</summary>
+      <p>Set the current plan as your baseline. Edit charges, remove them or add replacements. Open the changes list to see which lines raised or lowered the total. A baseline stays fixed until you explicitly replace, restore or clear it. Save a plan file to keep both scenarios.</p>
+    </details>
+    <details><summary>What stays on my computer?</summary>
+      <p>Files and calculations stay in this tab. Save a private plan before leaving. No automatic storage, telemetry or account is required. The optional VM query opens Microsoft’s pricing site with the public region and SKU. Review the <a href="https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use">API terms</a> before retaining price data. Delete private exports when no longer needed.</p>
+      <p>The website host and linked services may process connection information. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> and <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft</a> privacy statements.</p>
+    </details>
+  </section>
+</main>
+<footer><div class="wrap">
+  <p>Independent engineering project. Microsoft and Azure are trademarks of the Microsoft group of companies. This tool has no Microsoft affiliation or endorsement.</p>
+  <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio">GitHub ↗</a>
+</div></footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="modal" aria-labelledby="dialog-title">
+  <div class="bar"><h2 id="dialog-title"></h2><button id="close" aria-label="Close">×</button></div>
+  <form id="dialog-form">
+    <div id="body"></div>
+    <p role="alert" id="error" hidden></p>
+    <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" id="submit">Apply</button></div>
+  </form>
+</dialog>
 </body>
 </html>
