@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Estimate virtual machine fleets, storage and outbound traffic from a CSV. Try sample rates or supply your own prices. Calculations run locally.">
+  <title>Azure Bulk Cost Estimator · Engineering portfolio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script src="model.js" defer></script>
+  <script src="csv.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="Portfolio">
+      <div class="signature">
+        <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="0" y="0" width="32" height="32" rx="9" fill="#234ad9"/>
+          <path d="m13 10-6 6 6 6m6-12 6 6-6 6" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+        cterpening <span>Engineering portfolio</span>
+      </div>
+      <div class="links">
+        <a href="#notes">How it works</a>
+        <button type="button" class="outline" id="import">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
+          Import CSV
+        </button>
+        <button type="button" id="export">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          Export CSV
+        </button>
+      </div>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="kicker">Cloud engineering <span>/</span> Fleet planning</p>
+        <h1 id="title">Azure Bulk Cost Estimator</h1>
+        <p class="lead">Model a virtual machine fleet or import up to 500 groups. See how runtime, disk capacity and outbound traffic shape your monthly bill.</p>
+      </div>
+      <img class="art" src="fleet.svg" alt="" width="318" height="168">
+    </section>
+    <noscript>Enable JavaScript to adjust the workload. The example runs entirely in your browser.</noscript>
+    <div class="workspace">
+      <section class="controls" aria-labelledby="workload">
+        <div class="heading">
+          <h2 id="workload">Workload</h2>
+          <button id="reset" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
+            Reset
+          </button>
+        </div>
+        <div class="presets" id="presets" role="group" aria-label="Load a sample workload">
+          <button data-preset="pilot" aria-pressed="false">Pilot</button>
+          <button data-preset="production" aria-pressed="true">Production</button>
+          <button data-preset="peak" aria-pressed="false">Peak</button>
+        </div>
+        <div id="groups" hidden>
+          <select id="group" aria-label="Choose a group to edit"></select>
+          <button id="remove" type="button">Remove</button>
+        </div>
+        <div id="inputs"></div>
+        <div class="control-bottom">
+          <button id="add" type="button">+ Add group</button>
+          <span id="count"></span>
+        </div>
+        <p role="alert" id="error" hidden></p>
+      </section>
+      <section class="summary" aria-label="Estimate in US dollars">
+        <div class="heading">
+          <h2>Monthly estimate</h2>
+          <button class="badge" id="edit" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>
+            Edit rates
+          </button>
+        </div>
+        <div class="totals">
+          <div class="money" aria-live="polite" aria-atomic="true">
+            <strong id="monthly">$2,106.00</strong>
+            <p><span id="annual">$25,272.00</span> per year</p>
+            <small id="rate-label">Fictional rates · USD</small>
+          </div>
+          <div class="ring" aria-hidden="true">
+            <div><b id="share">82%</b><span id="driver">Compute</span></div>
+          </div>
+        </div>
+        <div class="charges">
+          <div class="charge">
+            <span class="swatch compute"></span>
+            <div>Compute<small id="compute-formula"></small></div>
+            <b id="compute"></b>
+          </div>
+          <div class="charge">
+            <span class="swatch storage"></span>
+            <div>Storage<small id="storage-formula"></small></div>
+            <b id="storage"></b>
+          </div>
+          <div class="charge">
+            <span class="swatch transfer"></span>
+            <div>Data transfer<small id="transfer-formula"></small></div>
+            <b id="transfer"></b>
+          </div>
+        </div>
+        <p class="allowance" id="allowance"></p>
+      </section>
+    </div>
+    <section id="items" hidden>
+      <h2>Costs by group</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Group</th><th>Servers</th><th>Compute</th><th>Storage</th><th>Transfer</th><th>Monthly</th></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="notes" aria-labelledby="notes-heading">
+      <p class="kicker">Model notes</p>
+      <h2 id="notes-heading">What drives the bill?</h2>
+      <div class="notes-grid">
+        <article>
+          <h3>One more machine</h3>
+          <p id="marginal"></p>
+        </article>
+        <article>
+          <h3>One shared allowance</h3>
+          <p id="shared"></p>
+        </article>
+        <article>
+          <h3>Forecast limits</h3>
+          <p>One rate set applies to every group. Annual cost repeats this month 12 times. The estimate excludes taxes, licensing, backups, discounts and other charges.</p>
+        </article>
+      </div>
+      <details>
+        <summary>Use your own rates and a local Azure VM price</summary>
+        <p>Choose <strong>Edit rates</strong> to enter your prices. The initial prices are fictional. Switching workloads keeps your current rates. To look up one standard Linux VM price from the <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Azure Retail Prices API</a>, download the <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio">project</a> and run this optional command with Python 3.11 or newer in the project folder.</p>
+        <pre>python setup_prices.py --region eastus --sku Standard_D2s_v5</pre>
+        <p>Select <strong>Edit rates → Load VM price</strong> and open <code>.price-cache/compute.json</code>. Check the region, SKU and time. Enter your storage and transfer terms separately. Tiered rates, disk size bands and reservation terms may require a different model.</p>
+      </details>
+      <details>
+        <summary>Import a workload and check the calculation</summary>
+        <p>Download a <button class="text-button template">sample CSV</button> or use <strong>Import CSV</strong>. Each row represents identical machines with the same monthly runtime and disk size per machine. Enter total monthly outbound GB for each group. The estimator allocates the shared allowance in row order, rounds each group charge to cents and adds the results. Changing row order can shift charges between groups.</p>
+        <p>Example with fictional prices for 12 machines running 600 hours each, with 250 GB of disk each and 4,800 GB outbound for the group</p>
+        <pre>12 × 600 × $0.24  +  12 × 250 × $0.04  +  (4,800 − 500) × $0.06  =  $2,106.00</pre>
+      </details>
+      <details>
+        <summary>Where does my data go?</summary>
+        <p>Calculations and file reading happen in this browser. No inputs are uploaded. The page uses no analytics, account or persistent storage. Closing or reloading clears the current session. CSV downloads stay on your device. Keep them private.</p>
+        <p>The optional local Python script sends only pricing filters to Microsoft, including region and SKU. It saves one local VM price for reuse for less than 24 hours. Delete the <code>.price-cache</code> folder after use. The host may log page requests. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> and <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft</a> privacy statements.</p>
+      </details>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p>Independent engineering project. Microsoft and Azure are trademarks of the Microsoft group of companies. This project has no Microsoft affiliation or endorsement.</p>
+      <a href="#title">Back to top ↑</a>
+    </div>
+  </footer>
+  <dialog id="upload" aria-labelledby="upload-title">
+    <h2 id="upload-title">Import a fleet</h2>
+    <p>Use a UTF-8 CSV up to 1 MB and 500 groups. Importing replaces the current workload and keeps your rates. Files stay in your browser.</p>
+    <button class="text-button template">Download a sample CSV ↓</button>
+    <p>Use unique names and whole numbers. Hours and disk capacity apply to each server. Outbound traffic covers the whole group.</p>
+    <input type="file" id="inventory" accept=".csv,text/csv" aria-label="Choose fleet CSV">
+    <p role="alert" id="import-error" hidden></p>
+    <div class="actions"><button data-close>Cancel</button><button id="load" class="primary">Import fleet</button></div>
+  </dialog>
+  <dialog id="pricing" aria-labelledby="pricing-title">
+    <h2 id="pricing-title">Edit rates</h2>
+    <p>The initial prices are fictional. Use one set of USD rates for the entire fleet. Verify all four values against your own offer.</p>
+    <form id="rate-form">
+      <label>Compute · USD per server-hour<input id="rate-compute" type="number" required min="0" max="1000" step="0.000001"></label>
+      <label>Storage · USD per GB-month<input id="rate-storage" type="number" required min="0" max="1000" step="0.000001"></label>
+      <label>Transfer · USD per billed GB<input id="rate-transfer" type="number" required min="0" max="1000" step="0.000001"></label>
+      <label>Included GB per month<input id="rate-included" type="number" required min="0" max="1000000000" step="1"></label>
+      <div class="price-tools">
+        <button type="button" id="choose" class="text-button">Load VM price</button>
+        <input type="file" hidden id="price-file" accept=".json,application/json">
+        <button type="button" id="sample" class="text-button">Use fictional rates</button>
+      </div>
+      <small id="vm-note">Optional · Use compute.json from the local setup script.</small>
+      <label class="confirm"><input type="checkbox" id="checked"> I verified all four inputs for this workload.</label>
+      <p role="alert" id="price-error" hidden></p>
+      <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Apply rates</button></div>
+    </form>
+  </dialog>
+  <dialog id="reset-dialog" aria-labelledby="reset-title">
+    <h2 id="reset-title">Reset the workload?</h2>
+    <p>Replace all groups with the production example. Your current rates will stay in place.</p>
+    <div class="actions"><button data-close>Cancel</button><button class="primary" id="reset-all">Reset workload</button></div>
+  </dialog>
+</body>
+</html>

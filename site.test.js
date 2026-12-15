@@ -1,0 +1,37 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
+const {readFileSync, readdirSync} = require('node:fs');
+const {calculateFleet, rates} = require('./docs/model.js');
+const {parse, template, exportReport} = require('./docs/csv.js');
+
+test('the import template reconciles all three groups to the report', () => {
+  const result = calculateFleet(parse(template()), rates);
+  assert.equal(result.total, 211364);
+  assert.equal(result.annual, 2536368);
+  assert.equal(result.billedGB, 1030);
+  const report = exportReport(result, rates, 'Fictional rates');
+  assert.match(report, /2113\.64,25363\.68,Fictional rates,/);
+});
+
+test('the website contains just the reviewed static files', () => {
+  const expected = ['.nojekyll','app.js','csv.js','fleet.svg','index.html','model.js','styles.css'];
+  assert.deepEqual(readdirSync('docs').sort(), expected);
+  const html = readFileSync('docs/index.html','utf8');
+  const assets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+  for (const asset of assets) {
+    if (!/^(?:https:\/\/|data:|#)/.test(asset)) assert.ok(expected.includes(asset), asset);
+  }
+  assert.match(html, /connect-src 'none'/);
+});
+
+test('local data is ignored and absent from the Git index', t => {
+  const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim();
+  if (!require('node:fs').existsSync('.git')) return t.skip('Downloaded source archive');
+  const local = ['.price-cache/compute.json','fleet.csv','prices.xlsx','report.json','.env'];
+  assert.deepEqual(git('check-ignore','--no-index',...local).split('\n'),local);
+  const tracked = git('ls-files','-z').split('\0').filter(Boolean);
+  for (const name of tracked) {
+    assert.doesNotMatch(name, /(^|\/)(?:\.price-cache|input|output|\.env[^/]*)(\/|$)|\.(?:jsonl?|xlsx?|xlsm|csv|tsv|sqlite\d*|zip|xz|pem|key|db|log)$/i);
+  }
+});
