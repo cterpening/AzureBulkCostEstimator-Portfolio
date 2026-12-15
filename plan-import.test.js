@@ -25,7 +25,7 @@ test("imports the public CSV template with its units, allowances and sample prov
 
 test("standalone browser scripts and CommonJS expose the same mapping API", () => {
   const context = vm.createContext({ TextEncoder });
-  for (const file of ["plan-model", "plan-services", "plan-import"]) {
+  for (const file of ["plan-model", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps", "plan-services", "plan-import"]) {
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;

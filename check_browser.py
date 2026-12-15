@@ -148,14 +148,96 @@ with sync_playwright() as p:
     pg.click("#cancel")
     assert pg.inner_text("#monthly") == "$230.00"
     pg.close()
+    pg = new(390)
+    pg.click("#first-add")
+    # Switch every guide in place to catch stale prices or units from the prior selection.
+    broken = pg.evaluate("""() => {
+        const byId = id => document.getElementById(id);
+        const invalid = [];
+        for (const [name, profile] of Object.entries(PlanServices.profiles)) {
+            byId('rate').value = '0.25';
+            const picker = byId('service');
+            picker.value = name;
+            picker.dispatchEvent(new Event('change', {bubbles: true}));
+            if (picker.value !== name || byId('rate').value || byId('usage').value ||
+                byId('sku').value || byId('unit').value !== profile.unit ||
+                byId('service-help').getAttribute('href') !== profile.url ||
+                byId('lookup').hidden === (name === 'Virtual Machines') ||
+                byId('modal').scrollWidth > byId('modal').clientWidth) invalid.push(name);
+            for (const button of document.querySelectorAll('#suggestions button')) {
+                button.click();
+                const field = byId('usage');
+                if (!(field.valueAsNumber > 0 && field.checkValidity())) invalid.push(name);
+            }
+        }
+        return invalid;
+    }""")
+    assert not broken, broken
+    pg.click("#cancel")
+    pg.click("#browse")
+    assert pg.inner_text("#catalog-count") == "135 results"
+    pg.fill("#catalog-search", "postgres")
+    pg.keyboard.press("Enter")
+    assert pg.input_value("#service") == "PostgreSQL Flexible Server"
+    assert pg.input_value("#unit") == "server-hour"
+    assert pg.input_value("#rate") == pg.input_value("#usage") == ""
+    assert "postgres" in pg.get_attribute("#service-help", "href")
+    pg.click("#cancel")
+    pg.locator("#quick-categories button", has_text="AI").click()
+    assert pg.input_value("#catalog-category") == "AI"
+    pg.click('[data-mode="plan"]')
+    pg.check('#catalog-items input[value="OpenAI"]')
+    pg.select_option("#catalog-category", "Networking")
+    pg.check('#catalog-items input[value="VPN Gateway"]')
+    pg.click("#catalog-chosen")
+    assert pg.inner_text("#catalog-count") == "2 results"
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    submit(pg)
+    assert pg.locator("#lines tr").count() == 2
+    assert pg.inner_text("#monthly") == "—"
+    pg.click("#browse-more")
+    pg.fill("#catalog-search", "Microsoft.App/containerApps")
+    pg.click('[data-service="Container Apps"]')
+    assert pg.input_value("#unit") == "vCPU-second"
+    pg.fill("#rate", "0.00001")
+    pg.fill("#usage", "100000")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$1.00"
+    pg.click("#input-sheet")
+    guided = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
+    assert {guided["Inventory"][f"C{i}"].value for i in range(6, 9)} == {
+        "OpenAI",
+        "VPN Gateway",
+        "Container Apps",
+    }
+    assert all(guided["Inventory"][f"J{i}"].value is None for i in range(6, 9))
+    assert "OpenAI" in [cell.value for cell in guided["Guidance"]["B"]]
+    guided.close()
+    pg.close()
     pg = new()
+    pg.click("#excel-template")
+    pg.select_option("#catalog-category", "AI")
+    pg.click("#check-all")
+    pg.select_option("#catalog-category", "Databases")
+    pg.fill("#catalog-search", "Postgres")
+    pg.click("#check-all")
+    assert pg.inner_text("#catalog-chosen") == "14 selected"
+    selection = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
+    assert selection["Inventory"].max_row == 19
+    assert selection["Guidance"].max_row == 19
+    selection.close()
+    print("Search by alias, category and ARM type, multi-select drafts and guided Excel passed.")
     pg.click("#excel-template")
     pg.click("#check-all")
     book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
     assert book.sheetnames == ["Inventory", "Guidance"]
     ws = book["Inventory"]
-    assert ws.max_row == 22
-    ws.delete_rows(8, 15)
+    assert ws.max_row == 5 + 136  # 135 service guides and one custom meter
+    assert ws["C6"].value == "Virtual Machines"
+    assert ws["C7"].value == "Managed Disks"
+    assert book["Guidance"].max_row == ws.max_row
+    assert all(ws[f"J{i}"].value is None for i in range(6, ws.max_row + 1))
+    ws.delete_rows(8, ws.max_row - 7)
     ws["B6"] = "web"
     ws["F6"] = 4
     ws["H6"] = 120

@@ -12,6 +12,11 @@
   const text = (id,value) => { $(id).textContent = value; };
   const click = (id,fn) => { $(id).onclick = fn; };
   const options = (list,selected) => list.map(v=>`<option ${selected===v?'selected':''} value="${esc(v)}">${esc(v)}</option>`).join('');
+  function serviceOptions(selected) {
+    return PlanServices.categories.map(category=>
+      `<optgroup label="${esc(category)}">${options(PlanServices.search('',category),selected)}</optgroup>`
+    ).join('')+options(['Custom meter'],selected);
+  }
   const id = () => crypto.randomUUID();
   const blank = () => ({name:'My estimate',budget:null,rows:[]});
   const fields = ['quantity','usage','rate'];
@@ -366,12 +371,12 @@
     if (b.dataset.do==='copy') PlanEntry.show(row.id,true);
     if (b.dataset.do==='remove') dialog('Remove charge',`<p>Remove ${esc(row.name)} from this estimate?</p>`,'Remove',()=>commitRows(project.rows.filter(r=>r.id!==row.id)));
   };
-  $('first-service').innerHTML=options(Object.keys(PlanServices.services));
+  $('first-service').innerHTML=serviceOptions('Virtual Machines');
   click('first-add',()=>PlanEntry.show(null,false,$('first-service').value));
   click('add',()=>PlanEntry.show());
   click('bulk',()=>PlanEntry.bulk(matched));
   window.addEventListener('beforeunload',e=>{if (dirty) {e.preventDefault();e.returnValue=true;}});
-  globalThis.PlannerUI={$,esc,qty,money,text,click,options,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,
+  globalThis.PlannerUI={$,esc,qty,money,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,
     current:()=>project,active:()=>active};
   render();
 })();

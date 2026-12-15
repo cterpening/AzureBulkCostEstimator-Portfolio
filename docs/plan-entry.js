@@ -18,14 +18,14 @@
     let source=row.source;
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
-        <label>Service<select id="service">${options(list,selected)}</select></label>
+        <label>Service<select id="service">${PlannerUI.serviceOptions(selected)}</select></label>
         <label>Resource name<input id="resource" maxlength="128" value="${esc(row.name)}" placeholder="Optional"></label>
         <label id="custom-wrap" class="full" ${custom?'':'hidden'}>Service label<input id="custom" maxlength="64" value="${custom?esc(row.service):''}" placeholder="Custom meter"></label>
         <label>Region<input id="region" maxlength="80" value="${esc(row.region)}" list="regions" placeholder="e.g. eastus"></label>
         <label>SKU or tier<input id="sku" maxlength="80" value="${esc(row.sku)}"></label>
         <datalist id="regions">${options(['eastus','eastus2','westus2','centralus','northeurope','westeurope','uksouth','canadacentral','australiaeast','southeastasia','Global'])}</datalist>
       </div>
-      <div class="help-box"><strong>What to enter</strong><p id="tip"></p><p id="caution"></p></div>
+      <div class="help-box"><strong>What to enter</strong><p id="tip"></p><p id="caution"></p><a id="service-help" target="_blank" rel="noopener noreferrer" hidden></a></div>
       <div class="form-grid">
         <label><span id="q-label">Quantity</span>${numericBox('quantity',row.quantity,1,1,1e6)}</label>
         <label><span id="u-label">Monthly usage each</span>${numericBox('usage',row.usage)}</label>
@@ -111,6 +111,13 @@
       const service=key('service');
       const standard=o(service,0)===key('unit');
       const guide=PlanGuide.guides[standard?service:'Custom meter'];
+      const profile=PlanServices.profiles[service];
+      const link=$('service-help');
+      link.hidden=!profile;
+      if(profile) {
+        link.href=profile.url;
+        link.textContent='Microsoft guidance for '+service+' ↗';
+      }
       $('custom-wrap').hidden=service!=='Custom meter';
       $('lookup').hidden=service!=='Virtual Machines' || key('unit')!=='hour';
       $('sku').placeholder=o(service,2)?'e.g. '+o(service,2):'Optional';
@@ -128,7 +135,9 @@
           $('suggestions').append(b);
         }
       }
-      const kind=key('unit').includes('hour')?'runtime':key('service')==='Bandwidth'?'transfer':'daily';
+      // A vCore-hour total for a pool needs the core count as well as time.
+      const runtime=key('unit')==='hour' || standard && /^Hours per /i.test(guide.usage);
+      const kind=runtime?'runtime':service==='Bandwidth'?'transfer':'daily';
       const applicable=['daily','sample'];
       if (kind!=='daily') applicable.unshift(kind);
       Array.from($('method').options).forEach(option=>option.disabled=!applicable.includes(option.value));

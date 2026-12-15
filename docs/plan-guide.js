@@ -11,6 +11,14 @@
   }
 
   // Imported service names can be arbitrary strings, including "constructor".
+  const { profiles } = globalThis.PlanServices || require("./plan-services.js");
+  const additional = Object.create(null);
+  for (const { name, quantity, usage, hint, examples, unit } of Object.values(profiles)) {
+    if (!hint) continue;
+    if (!examples && !/hour|month/i.test(unit)) throw Error("Missing usage examples for " + name);
+    const defaults = unit.includes("month") ? months : hours;
+    additional[name] = guide(quantity, usage, hint, examples || defaults);
+  }
   const guides = Object.freeze({
     __proto__: null,
     "Virtual Machines": guide("VMs", "Hours per VM",
@@ -53,6 +61,7 @@
       [["One week", 7], ["30 days", 30], ["31 days", 31]]),
     "Load Balancer": guide("Rules", "Hours per rule",
       "Match the rules in your configuration to the units in your quote. Group rules with the same active schedule."),
+    ...additional,
     "Custom meter": guide("Items", "Units per item",
       "Match the unit in your quote to the usage counter or invoice. Use one item if you have a combined usage total.",
       [["One unit", 1], ["1 unit × 30 days", 30]])

@@ -20,6 +20,74 @@
     'Load Balancer': ['rule-hour', 730, 'Standard', 'Add billable data processing separately and check rule bundles.'],
     'Custom meter': ['unit', 1, '', 'Copy the unit, usage and rate from your offer. Use one row per billable band.']
   };
+  // A profile describes a single starting meter. It never contains a price.
+  const core={
+    'Virtual Machines':['Compute','virtual-machines/linux','VM','VMs','Virtual Machine','Microsoft.Compute/virtualMachines'],
+    'Managed Disks':['Storage','managed-disks','Managed Disk','Disks','Microsoft.Compute/disks'],
+    'App Service':['Web & integration','app-service/linux','App Service Plan','App Service Plans','Microsoft.Web/serverfarms'],
+    'SQL Database':['Databases','azure-sql-database/single','SQL DB','SQL Databases','Microsoft.Sql/servers/databases'],
+    'Blob Storage':['Storage','storage/blobs','Storage Account','Storage Accounts','Microsoft.Storage/storageAccounts','Blobs'],
+    'Bandwidth':['Networking','bandwidth','Data transfer','Outbound traffic','Egress'],
+    'Log Analytics':['Management','monitor','Log Analytics Workspace','Log Analytics Workspaces','Microsoft.OperationalInsights/workspaces'],
+    'Functions':['Compute','functions','Function App','Function Apps'],
+    'Application Gateway':['Networking','application-gateway','App Gateway','AppGW','Microsoft.Network/applicationGateways'],
+    'Kubernetes Service':['Compute','kubernetes-service','AKS','Microsoft.ContainerService/managedClusters'],
+    'Cosmos DB':['Databases','cosmos-db','Microsoft.DocumentDB/databaseAccounts'],
+    'Key Vault':['Security','key-vault','Key Vaults','Microsoft.KeyVault/vaults'],
+    'Backup':['Management','backup','Backups'],
+    'Service Bus':['Web & integration','service-bus','Microsoft.ServiceBus/namespaces'],
+    'Container Registry':['Compute','container-registry','ACR','Microsoft.ContainerRegistry/registries'],
+    'Load Balancer':['Networking','load-balancer','Load Balancers','Microsoft.Network/loadBalancers']
+  };
+  const custom=services['Custom meter'];
+  delete services['Custom meter'];
+  const profiles=Object.create(null);
+  for(const [name,[category,path,...aliases]] of Object.entries(core)) {
+    const [unit,,sku,check]=services[name];
+    profiles[name]={name,category,aliases,unit,sku,check,url:`https://azure.microsoft.com/en-us/pricing/details/${path}/`};
+  }
+  const extended=[
+    ...(globalThis.ComputeCatalog || require('./catalog-compute.js')),
+    ...(globalThis.DataCatalog || require('./catalog-data.js')),
+    ...(globalThis.NetworkCatalog || require('./catalog-network.js')),
+    ...(globalThis.AppCatalog || require('./catalog-apps.js'))
+  ];
+  for(const profile of extended) {
+    const {name,unit,sku,check,examples}=profile;
+    if(Object.hasOwn(profiles,name)) throw Error('Duplicate service '+name);
+    profiles[name]=profile;
+    services[name]=[unit,examples?.[0][1]??(unit.includes('hour')?730:1),sku,check];
+  }
+  services['Custom meter']=custom;
+  const categories=[...new Set(Object.values(profiles).map(p=>p.category))].sort();
+  const key=value=>value.toLowerCase().replace(/[ _-]/g,'');
+  const exact=new Map();
+  const searchable=[];
+  for(const profile of Object.values(profiles)) {
+    const {name,aliases,category}=profile;
+    const labels=[name,...aliases];
+    for(const label of labels) {
+      const normalized=key(label);
+      if(exact.has(normalized) && exact.get(normalized)!==name) throw Error('Ambiguous service alias '+label);
+      exact.set(normalized,name);
+    }
+    searchable.push({name,category,terms:[...labels.map(key),key(category)]});
+  }
+  exact.set('custommeter','Custom meter');
+  function match(value) {
+    if (/^[=+@-]/.test(value.trim())) return undefined;
+    const normalized=key(value);
+    return exact.get(normalized) || (normalized.startsWith('azure')?
+      exact.get(normalized.slice(5)):exact.get('azure'+normalized));
+  }
+  function search(query='',category='') {
+    const words=key(query.trim()).replace(/^azure/,'');
+    const family=['aiservices','cognitiveservices','ai'].includes(words);
+    const top=match(query);
+    return searchable.filter(item=>(!category||item.category===category) &&
+      (top===item.name || (family?item.category==='AI':item.terms.some(t=>t.includes(words)))))
+      .map(item=>item.name).sort((a,b)=>Number(b===top)-Number(a===top)||a.localeCompare(b,'en'));
+  }
   function line(service, name, quantity, usage, rate, opts = {}) {
     const [unit,,sku] = services[service];
     return {service,name,quantity,usage,rate,source:'sample',sku,unit,region:'eastus',included:0,...opts};
@@ -122,6 +190,6 @@
     if (matches.length !== 1) throw Error('Expected one matching Linux on-demand rate. Check the offer or enter a manual price.');
     return matches[0];
   }
-  globalThis.PlanServices = Object.freeze({services, templates, query, readVM});
+  globalThis.PlanServices = Object.freeze({services, templates, query, readVM, profiles, categories, match, search});
   if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.PlanServices;
 })();

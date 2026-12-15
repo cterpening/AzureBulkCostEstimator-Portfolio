@@ -63,6 +63,23 @@ Blob Storage
   Filtered questions retained the source row and ID after reimport. Entering
   zero usage cleared only that question. The missing price kept the total open.
 
+## Catalog expansion
+
+- [x] **WEB-15 · Find services across the planner and input sheets.**
+  Expand the 16 original entries to 135 guided meters across 12 categories.
+  Support service names, abbreviations and unambiguous resource types. Add a
+  single charge, create several drafts or generate a selected Excel template.
+  Each guide includes an official reference, usage prompts and related checks.
+
+  Passed in `plan-services.test.js`, `plan-guide.test.js` and `check_browser.py`.
+  Tested every registered name and alias through paste and import, keyboard
+  search, multi-category selection, template creation and prices left blank.
+
+- [ ] **WEB-16 · Expand related meters within each service.**
+  Offer optional companion rows with their own units. Start with container
+  memory and requests, OpenAI cached and output tokens, and database storage.
+  Check for existing rows before adding charges and keep rates unfilled.
+
 ## v0.3 · Prevent common estimate errors
 
 - [ ] **WEB-05 · Distinguish combined usage from usage per resource.**

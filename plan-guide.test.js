@@ -34,7 +34,7 @@ test("a plan with 10,000 completely unknown charges has 30,000 open questions", 
 
 test("the usage helper works offline in Node and a plain browser script", () => {
   assert.equal(globalThis.PlanGuide, guide);
-  const browser = {};
+  const browser = { PlanServices: require("./docs/plan-services.js") };
   vm.runInNewContext(readFileSync(require.resolve("./docs/plan-guide.js"), "utf8"), browser);
   assert.equal(browser.PlanGuide.compute("runtime", 8, 22), 176);
   assert.equal(browser.PlanGuide.guides.Bandwidth.usage, guides.Bandwidth.usage);

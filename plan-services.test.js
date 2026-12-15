@@ -5,6 +5,53 @@ const {templates, query, readVM, services} = require('./docs/plan-services.js');
 const {guides} = require('./docs/plan-guide.js');
 const {template} = require('./docs/plan-workbook.js');
 
+test('each guide is searchable by name and aliases and creates a valid unpriced draft',()=>{
+  const {categories,profiles,search,match}=require('./docs/plan-services.js');
+  const {roughList,convert}=require('./docs/plan-import.js');
+  const names=Object.keys(profiles);
+  assert.ok(names.length>=135);
+  assert.equal(categories.length,12);
+  assert.deepEqual(new Set(categories.flatMap(c=>search('',c))),new Set(names));
+  assert.equal(search().length,names.length);
+  const labels=[];
+  for(const name of names) {
+    const {category,aliases,url,unit,sku,check}=profiles[name];
+    const link=new URL(url);
+    assert.equal(link.protocol,'https:');
+    assert.ok(['azure.microsoft.com','learn.microsoft.com','www.microsoft.com'].includes(link.hostname),name);
+    assert.ok(sku && sku.length<=80 && unit && check && guides[name].hint,name);
+    assert.equal(services[name][0],unit);
+    for (const label of [name, ...aliases]) {
+      assert.equal(match(label),name,label);
+      assert.equal(search(label,category)[0],name,label);
+      labels.push({label,name});
+    }
+  }
+  const {rows,matches}=roughList(labels.map(r=>r.label).join('\n'));
+  const imported=convert(labels.map(({label},i)=>({number:i+2,cells:[label]})),{service:0});
+  assert.ok(matches.every(m=>!m.unresolved));
+  for (const list of [rows,imported.rows]) {
+    assert.deepEqual(list.map(r=>r.service),labels.map(r=>r.name));
+    assert.ok(list.every(r=>r.quantity===null && r.usage===null && r.rate===null && !r.sku && r.source==='missing'));
+    assert.equal(calculate({name:'All',budget:null,rows:list}).missing,list.length);
+  }
+});
+
+test('search suggestions are broader than exact inventory matching',()=>{
+  const {match,search}=require('./docs/plan-services.js');
+  for (const term of ['SQL','Redis','Workspace','Microsoft.Web/sites','-VM','Nonexistent']) {
+    assert.equal(match(term),undefined,term);
+  }
+  assert.equal(match('Azure Database for PostgreSQL'), 'PostgreSQL Flexible Server');
+  assert.equal(match('Azure Firewall'), 'Firewall');
+  assert.equal(match('azure openai'), 'OpenAI');
+  assert.equal(match('Microsoft.App/containerApps'),'Container Apps');
+  assert.equal(match('AKS'),'Kubernetes Service');
+  assert.ok(search('redis').includes('Managed Redis'));
+  assert.ok(search('redis').includes('Cache for Redis'));
+  assert.deepEqual(search('postgres','Networking'),[]);
+});
+
 test('every example is complete, fictional and editable',()=>{
   for (const project of templates) {
     const result=calculate({...project,rows:project.rows.map((r,i)=>({...r,id:'row-'+i}))});

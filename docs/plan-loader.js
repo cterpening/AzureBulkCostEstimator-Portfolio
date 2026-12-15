@@ -2,27 +2,10 @@
   'use strict';
   const {$,esc,qty,money,text,click,options,id,modal,dialog,error,toast,download,setPlan,current,active} = PlannerUI;
   const fields=Object.keys(PlanImport.fields);
-  const services=Object.keys(PlanServices.services);
+  const services=[...PlanServices.search(),"Custom meter"];
   let serial=0;
   const template=()=>download('resource-template.csv','\uFEFF'+PlanFiles.template());
   click('template',template);
-  click('excel-template',()=>{
-    dialog('Build an Excel template',`<p>Pick the services you expect to use. The workbook includes input rows and a guidance sheet. Copy a row for each SKU or region.</p>
-      <button type="button" class="text-button" id="check-all">Select all</button>
-      <div class="choices">${services.map(name=>`<label class="inline"><input type="checkbox" value="${esc(name)}" ${name===$('first-service').value?'checked':''}>${esc(name)}</label>`).join('')}</div>`,
-      'Download Excel',()=>{
-        const names=Array.from(document.querySelectorAll('.choices input:checked'),n=>n.value);
-        if(!names.length) throw Error('Choose at least one service.');
-        download('inventory-template.xlsx',PlanWorkbook.template(names,PlanServices.services,PlanGuide.guides),
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        modal.close();
-      },true);
-    click('check-all',()=>{
-      const select=!!document.querySelector('.choices input:not(:checked)');
-      document.querySelectorAll('.choices input').forEach(n=>n.checked=select);
-      text('check-all',select?'Clear selection':'Select all');
-    });
-  });
   function choose(plan=false) {
     const picker=document.createElement('input');
     picker.type='file';picker.accept=plan?'.csv,.xlsx,.json':'.csv,.xlsx';

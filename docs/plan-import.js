@@ -4,7 +4,7 @@
   "use strict";
 
   const model = globalThis.PlanModel || require("./plan-model.js");
-  const { services } = globalThis.PlanServices || require("./plan-services.js");
+  const { services, match } = globalThis.PlanServices || require("./plan-services.js");
   const maxBytes = 16 * 1024 * 1024;
   const maxColumns = 150;
   const maxRecords = 10_050;
@@ -126,27 +126,6 @@
     return mapping;
   }
 
-  const aliases = new Map();
-  const serviceKey = value => value.toLowerCase().replace(/[ _]/g, "");
-  function register(service, ...names) {
-    for (const name of [service, ...names]) aliases.set(serviceKey(name), service);
-  }
-  for (const service of Object.keys(services)) register(service);
-  register("Virtual Machines", "VM", "VMs", "Virtual Machine", "Azure Virtual Machines", "Microsoft.Compute/virtualMachines");
-  register("Managed Disks", "Managed Disk", "Disks", "Microsoft.Compute/disks");
-  register("App Service", "App Service Plan", "Microsoft.Web/serverfarms");
-  register("SQL Database", "SQL DB", "SQL Databases", "Azure SQL Database", "Microsoft.Sql/servers/databases");
-  register("Blob Storage", "Storage Account", "Storage Accounts", "Microsoft.Storage/storageAccounts");
-  register("Log Analytics", "Log Analytics Workspace", "Microsoft.OperationalInsights/workspaces");
-  register("Functions", "Azure Functions", "Function App");
-  register("Application Gateway", "Microsoft.Network/applicationGateways");
-  register("Kubernetes Service", "AKS", "Azure Kubernetes Service", "Microsoft.ContainerService/managedClusters");
-  register("Cosmos DB", "Azure Cosmos DB", "Microsoft.DocumentDB/databaseAccounts");
-  register("Key Vault", "Microsoft.KeyVault/vaults");
-  register("Service Bus", "Microsoft.ServiceBus/namespaces");
-  register("Container Registry", "ACR", "Microsoft.ContainerRegistry/registries");
-  register("Load Balancer", "Microsoft.Network/loadBalancers");
-
   function columns(mapping) {
     if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)) {
       throw new TypeError("Choose the columns to import.");
@@ -214,7 +193,7 @@
       }
 
       const label = values.service || fallbackService;
-      const service = aliases.get(serviceKey(label)) || label;
+      const service = match(label) || label;
       const unit = values.unit || (Object.hasOwn(services, service) ? services[service][0] : "unit");
       const quantity = onePerRow ? 1 : numeric("quantity", 1_000_000);
       const usage = numeric("usage", 1_000_000_000);

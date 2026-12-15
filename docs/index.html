@@ -12,6 +12,10 @@
   <script defer src="plan-model.js"></script>
   <script defer src="plan-files.js"></script>
   <script defer src="plan-workbook.js"></script>
+  <script defer src="catalog-compute.js"></script>
+  <script defer src="catalog-data.js"></script>
+  <script defer src="catalog-network.js"></script>
+  <script defer src="catalog-apps.js"></script>
   <script defer src="plan-services.js"></script>
   <script defer src="plan-guide.js"></script>
   <script defer src="plan-import.js"></script>
@@ -19,6 +23,7 @@
   <script defer src="read-xlsx.js"></script>
   <script defer src="planner.js"></script>
   <script defer src="plan-entry.js"></script>
+  <script defer src="service-picker.js"></script>
   <script defer src="plan-loader.js"></script>
 </head>
 <body>
@@ -50,6 +55,10 @@
   </section>
   <noscript>Enable JavaScript for the planner. Your calculations run in this browser.</noscript>
   <section id="start" aria-label="Start an estimate">
+    <div class="catalog-strip panel">
+      <button type="button" id="browse"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg><span>Browse service guides</span></button>
+      <div id="quick-categories" aria-label="Browse by category"></div>
+    </div>
     <div class="start-grid">
       <article class="panel builder">
         <div class="row"><span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H4v16h16v-8M8 9h2M8 13h2M8 17h5M14 12l-2 .5.5-2L19 4l2 2z"/></svg></span><h2>Build an import sheet</h2></div>
@@ -87,6 +96,7 @@
     </div>
     <div class="row">
       <button class="btn sheet-action" id="input-sheet">Download input sheet ↓</button>
+      <button class="btn" id="browse-more">Browse services</button>
       <button class="btn" id="paste-more">Paste list</button>
       <button class="btn" id="new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>New plan</button>
       <button class="btn" id="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16l-4-4m4 16H4l4 4M4 11h5m6 2h5"/></svg><span>Set baseline</span></button>
@@ -155,6 +165,10 @@
   </div>
   <section id="notes" aria-label="Help">
     <h2>Using the planner</h2>
+    <details><summary>What does a service guide cover?</summary>
+      <p>Choose <strong>Browse 135 service guides</strong> to search by product name, abbreviation or Azure resource type. Choose <strong>Add several</strong> to start a plan with blank rows from multiple categories. Use <strong>Excel template</strong> to build a worksheet for just those services.</p>
+      <p>Each guide starts with one meter. Check the billing unit and Microsoft reference in the editor, then add any other charges as separate rows. A service match does not retrieve a price. Use a custom meter when the unit or product you need is missing.</p>
+    </details>
     <details><summary>How do I build a sheet and bring answers back?</summary>
       <p>Choose <strong>Start with a list</strong>. Paste one service per line, with a count if known. Check ambiguous matches, then choose <strong>Add to plan</strong>. You can also start from an existing inventory.</p>
       <p>Use <strong>Download input sheet</strong> to create an Excel or CSV file with all your rows. Excel highlights unanswered fields and includes a Guidance tab. Prices are optional. Save your plan separately before closing the tab.</p>

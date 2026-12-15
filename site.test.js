@@ -16,10 +16,11 @@ test('the import template reconciles all three groups to the report', () => {
 
 test('the website contains just the reviewed static files', () => {
   const expected = [
-    '.nojekyll','app.js','csv.js','fleet.html','fleet.svg','index.html','model.js',
+    '.nojekyll','app.js','catalog-apps.js','catalog-compute.js','catalog-data.js','catalog-network.js',
+    'csv.js','fleet.html','fleet.svg','index.html','model.js',
     'plan-answers.js','plan-entry.js','plan-files.js','plan-guide.js','plan-import.js','plan-loader.js',
     'plan-model.js','plan-services.js','plan-workbook.js','planner.css','planner.js',
-    'read-xlsx.js','styles.css'
+    'read-xlsx.js','service-picker.js','styles.css'
   ];
   assert.deepEqual(readdirSync('docs').sort(), expected);
   for (const page of ['index.html','fleet.html']) {

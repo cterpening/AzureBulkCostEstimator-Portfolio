@@ -4,6 +4,16 @@
 
 The v0.2 prototype helps you build an input sheet, estimate one resource or review up to 10,000 rows from a spreadsheet. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a quantity, monthly usage and a unit rate.
 
+## Find services
+
+[Browse 135 service guides](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#services) across 12 categories. Search by product name, abbreviation such as `APIM`, or resource type such as `Microsoft.App/containerApps`. The same matches work in pasted lists and spreadsheet service columns. Unclear names such as `SQL` still need review.
+
+- **Add one** opens the editor with a billing unit, usage examples, a Microsoft reference and related charges to check.
+- **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
+- **Excel template** creates a workbook for your selections with a Guidance sheet.
+
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. Only the Linux VM workflow supports a Microsoft retail price lookup. Other rates are supplied by the user or imported. The catalog includes no price cache.
+
 ## Start with a rough list
 
 Choose **Start with a list** on the home page and paste your own lines or choose **Try an example list**.
@@ -22,7 +32,7 @@ For long lists, you can keep unlisted lines as custom meters in one step and und
 
 For example, suppose four identical VMs run eight hours a day for 22 days. Choose **8 h × 22 days** for 176 hours per VM. At a fictional $0.25 per VM-hour, compute costs 4 × 176 × $0.25 = **$176 per month**. Disks and outbound traffic are separate charges. Use **Save plan** to keep your work and **Open** to continue later.
 
-The 16 named services and the custom meter provide prompts, examples and units. They share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
+Service guides and the custom meter share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
 
 ## Complete a sheet with a teammate
 
