@@ -18,6 +18,8 @@ Blob Storage
 
 Check the matched services and units. **Only unresolved** finds ambiguous lines anywhere in a large list. For this example choose **SQL Database** on line 3. Choose **Custom meter** when the service is unlisted, then edit the billing unit in the plan. Choose **Add to plan**. The two VM groups stay separate, and both SQL Database and Blob Storage have blank counts. You can also start with **Add first resource** for a single charge.
 
+For long lists, you can keep unlisted lines as custom meters in one step and undo that choice before adding them. **SQL** and **Workspace** still need individual review. Long display labels up to 128 characters can become resource names. Custom meters need their actual billing units and stay separate in bulk edits.
+
 For example, suppose four identical VMs run eight hours a day for 22 days. Choose **8 h × 22 days** for 176 hours per VM. At a fictional $0.25 per VM-hour, compute costs 4 × 176 × $0.25 = **$176 per month**. Disks and outbound traffic are separate charges. Use **Save plan** to keep your work and **Open** to continue later.
 
 The 16 named services and the custom meter provide prompts, examples and units. They share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
@@ -53,6 +55,8 @@ When the returned SKU, unit, region or service disagrees with an existing value,
 | Excel | Ordinary .xlsx up to 25 MiB, with limits on expanded size |
 | Header | First 50 nonempty rows, up to 150 columns |
 | Saved plan | Up to 32 MiB of JSON from Save plan |
+
+Planner IDs identify rows in a particular plan. Full Azure resource IDs and historical billing exports need separate preparation. Use a short, unique resource label for each group and keep the original inventory. Check the meter behind each service label before pricing it.
 
 Use unencrypted workbooks without macros, external links or embedded content. Formulas are never executed. Paste their results as values before importing. Check inferred units, especially when your source uses a generic quantity or usage column.
 

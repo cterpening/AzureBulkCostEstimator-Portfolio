@@ -29,7 +29,7 @@ test("standalone browser scripts and CommonJS expose the same mapping API", () =
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;
-  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "fields", "guess", "resolveMatch", "roughList"]);
+  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "fields", "guess", "resolveMatch", "roughList", "workspaceChoices"]);
   const [header, ...records] = api.csv(files.template());
   const imported = api.convert(records, api.guess(header.cells));
   assert.equal(JSON.stringify(imported), JSON.stringify(read(files.template())));
@@ -255,6 +255,28 @@ test("rough list matches retain physical lines and recognize only catalog names 
   for (const invalid of ["", "SQL", "constructor", "__proto__", null]) {
     assert.throws(() => resolveMatch(other, invalid), /Choose a listed service/);
   }
+});
+
+test("long labels and alphanumeric product names keep their neighbors and never infer a count", () => {
+  const long = "Example group " + "A".repeat(100);
+  const labels = ["4 VMs", long, "1ES Example", "Workspace", "1 VM"];
+  const { rows, matches } = roughList(labels.join("\n"));
+  assert.deepEqual(matches.map(m => m.original), labels);
+  assert.deepEqual(matches.map(m => m.unresolved), [false, true, true, true, false]);
+  assert.deepEqual(rows.map(r => r.quantity), [4, null, null, null, 1]);
+  assert.equal(rows[1].name, long);
+  assert.equal(rows[2].service, "1ES Example");
+  assert.equal(resolveMatch(rows[1], "Custom meter").name, long);
+  for (const service of require("./docs/plan-import.js").workspaceChoices) {
+    const workspace = resolveMatch(rows[3], service);
+    assert.equal(workspace.service, service);
+    assert.equal(workspace.rate, null);
+    assert.equal(workspace.unit, "unit");
+    assert.throws(() => resolveMatch(rows[2], service), /Choose a listed/);
+  }
+  assert.throws(() => roughList("2 =" + long), /formula/);
+  assert.throws(() => roughList("2.5 VMs"), /optional count/);
+  assert.throws(() => roughList("c".repeat(129)), /128/);
 });
 
 test("rough list keeps count errors separate from unresolved services through the 10000th row", () => {

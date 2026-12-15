@@ -33,7 +33,8 @@ dialog input[type=checkbox] {width:16px;height:16px;flex:none}
 .symbol svg,#drop svg {width:24px;height:24px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none}
 .start-grid label {font-size:14px;font-weight:600;margin:auto 0 7px}
 #pasted {height:112px;margin-top:0}
-#try-list {font-size:14px;margin-top:8px}
+#try-list,#custom-batch {font-size:14px;margin-top:8px;text-align:left}
+.match-line .workspace-help {grid-column:1/-1}
 .review-bar {margin-top:12px;flex-wrap:wrap;gap:4px 10px}
 .match-line {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.6fr) .45fr minmax(0,.9fr);align-items:center;gap:8px 13px;padding:9px;border-bottom:1px solid var(--border);font-size:14px}
 .match-line small {font-size:12px}

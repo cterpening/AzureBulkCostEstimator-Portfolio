@@ -240,6 +240,10 @@
     return { rows, issues };
   }
 
+  // Workspace is ambiguous. These choices label custom meters. They do not
+  // assert a particular billing unit, rate or charge.
+  const workspaceChoices = Object.freeze(["API Center workspace", "API Management workspace", "Virtual Desktop workspace"]);
+
   function roughList(text) {
     const lines = text.split(/\r\n|\r|\n/);
     const records = [];
@@ -248,27 +252,33 @@
       if (!line) continue;
       const match = /^(\d+)(?:\s*[x×]\s+|\s+)(.+)$/i.exec(line);
       const service = match ? match[2].trim() : line;
-      if (/[\t,;]/.test(line) || /^\d/.test(service)) {
+      if (/[\t,;]/.test(line) || /^\d+(?![\d\p{L}])/u.test(service)) {
         throw Error("Line " + (i+1) + ". Use a service name with an optional count, or switch to spreadsheet mode.");
       }
-      records.push({ number: i + 1, cells: [service, match ? match[1] : ""] });
+      // A display label may be longer than a service key. Preserve it as
+      // the resource name so it can be corrected without losing its neighbors.
+      const long = service.length > 64;
+      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : ""] });
     }
-    const { rows, issues } = convert(records, { service: 0, quantity: 1 });
+    const { rows, issues } = convert(records, { service: 0, quantity: 1, name: 2 });
     // Check the canonical services after alias matching. Keep preview metadata
     // separate so only validated plan fields make it into a saved row.
     const matches = records.map(({ number }, i) => ({
-      number, original: lines[number - 1], unresolved: !Object.hasOwn(services, rows[i].service)
+      number, original: lines[number - 1], unresolved: !!records[i].cells[2] || !Object.hasOwn(services, rows[i].service)
     }));
     return { rows, issues, matches };
   }
 
   function resolveMatch(row, service) {
+    if (row.service.toLowerCase() === "workspace" && workspaceChoices.includes(service)) {
+      return model.validateRow({ ...row, service, unit: "unit" });
+    }
     if (typeof service !== "string" || !Object.hasOwn(services, service)) {
       throw new Error("Choose a listed service or Custom meter.");
     }
     return model.validateRow({ ...row, service, unit: services[service][0] });
   }
 
-  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList, resolveMatch });
+  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList, resolveMatch, workspaceChoices });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanImport;
 })();

@@ -162,7 +162,7 @@ test("canonical rows trim labels, default optional strings, and discard untruste
 });
 
 test("all label fields reject controls, formula markers, and invalid lengths", () => {
-  for (const [field, max] of Object.entries({ name: 80, service: 64, region: 80, sku: 80, unit: 48 })) {
+  for (const [field, max] of Object.entries({ name: 128, service: 64, region: 80, sku: 80, unit: 48 })) {
     assert.doesNotThrow(() => validateRow(item({ [field]: "x".repeat(max) })));
     for (const value of [null, 1, "x".repeat(max + 1), "x\r", "\tvalue", "a\u0000b",
       "\u200b=1", "\ud800", "\udfff", " =1", "+1", "-1", "@SUM", "＝1", "  ＋1"]) {

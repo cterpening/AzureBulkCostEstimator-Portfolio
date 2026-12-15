@@ -43,6 +43,7 @@
         <div class="bar review-bar"><strong id="match-count" role="status"></strong>
           <label class="inline"><input id="unmatched" type="checkbox">Only unresolved</label></div>
         <small id="match-guide">Choose a service for each unclear line. Pick Custom meter if none fits. A dash means the count will stay blank.</small>
+        <button class="text-button" type="button" id="custom-batch" hidden></button>
         <div id="match-list"></div>
         <div class="bar table-end" id="match-pages">
           <span id="match-range"></span><div class="row">
@@ -63,16 +64,34 @@
       const service=choices.get(draft.matches[i].number)?.service;
       return service ? PlanImport.resolveMatch(draft.rows[i],service) : draft.rows[i];
     }
+    function matchKey(i) {
+      const row=draft.rows[i];
+      return row.service==='Custom meter'?row.name:row.service;
+    }
     function showMatches() {
       const {matches,rows}=draft;
       const pending=i=>matches[i].unresolved && !choices.has(matches[i].number);
       const indexes=rows.map((_,i)=>i);
       const unknown=indexes.filter(pending);
+      const batch=unknown.filter(i=>!/^(?:workspace|sql)$/i.test(rows[i].service));
+      const canUndo=Array.from(choices.values()).some(c=>c.batch);
+      $('custom-batch').hidden=batch.length<2 && !canUndo;
+      text('custom-batch',canUndo?'Undo bulk custom meters':`Keep ${qty(batch.length)} unlisted lines as custom meters`);
+      click('custom-batch',()=>{
+        if (canUndo) {
+          for(const [number,c] of choices) if(c.batch) choices.delete(number);
+        } else for (const i of batch) {
+          const {number,original}=matches[i];
+          choices.set(number,{original,service:'Custom meter',batch:true});
+        }
+        page=0;
+        showMatches();
+      });
       const filter=$('unmatched');
       if (!unknown.length) filter.checked=false;
       filter.disabled=!unknown.length;
       $('submit').disabled=!!unknown.length;
-      text('match-count',`${qty(rows.length)} rows · ${unknown.length?qty(unknown.length)+' unresolved':'All matched'}`);
+      text('match-count',`${qty(rows.length)} rows · ${unknown.length?qty(unknown.length)+' unresolved':'Ready to add'}`);
       const visible=filter.checked?unknown:indexes;
       page=Math.min(page,Math.ceil(visible.length/size)-1);
       const first=page*size;
@@ -82,12 +101,15 @@
       $('match-next').disabled=first+size>=visible.length;
       $('match-list').innerHTML=visible.slice(first,first+size).map(i=>{
         const {original,number}=matches[i], row=resolved(i);
-        const repeated=pending(i) && unknown.some(j=>i!==j && rows[j].service===rows[i].service);
+        const workspace=rows[i].service.toLowerCase()==='workspace';
+        const choicesForRow=workspace?[...PlanImport.workspaceChoices,...services]:services;
+        const repeated=!workspace && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
         return `<div class="match-line${pending(i)?' needs-choice':''}">
           <div><small>Line ${number}</small>${esc(original)}</div>
-          <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(services,pending(i)?'':row.service)}</select>
+          <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(choicesForRow,pending(i)?'':row.service)}</select>
           <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${pending(i)?'—':esc(row.unit)}</div>
-          ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(row.service)}” lines</label>`:''}
+          ${workspace && pending(i)?'<small class="workspace-help">Which workspace is this? Choose API Center, API Management, Virtual Desktop or another service. Check the billing unit before entering a price.</small>':''}
+          ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(matchKey(i))}” lines</label>`:''}
         </div>`;
       }).join('');
     }
@@ -96,7 +118,7 @@
       const i=Number(e.target.dataset.index);
       const all=$('repeat-'+i)?.checked;
       draft.matches.forEach(({number,original,unresolved},j)=>{
-        if (j===i || (all && unresolved && !choices.has(number) && draft.rows[j].service===draft.rows[i].service))
+        if (j===i || (all && unresolved && !choices.has(number) && matchKey(j)===matchKey(i)))
           choices.set(number,{original,service:e.target.value});
       });
       showMatches();

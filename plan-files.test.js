@@ -169,7 +169,7 @@ test("a 10,000-row project and baseline fit in one file with maximum-length mult
   const large = {
     name: full, budget: null,
     rows: Array.from({ length: 10000 }, (_, i) => ({
-      ...row, id: String(i).padStart(64, "x"), name: full, region: full, sku: full,
+      ...row, id: String(i).padStart(64, "x"), name: "東".repeat(128), region: full, sku: full,
       service: full.slice(0, 64), unit: full.slice(0, 48)
     }))
   };

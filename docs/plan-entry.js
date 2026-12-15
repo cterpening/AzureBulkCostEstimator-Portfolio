@@ -11,7 +11,7 @@
     const original=editId?project.rows.find(r=>r.id===editId):null;
     if ((!original||copy) && project.rows.length>=10000) return toast('The maximum is 10,000 rows per plan.');
     const row=original?{...original}:{id:id(),name:'',service,unit:o(service,0),region:'',sku:'',quantity:1,usage:null,included:0,rate:null,source:'missing'};
-    if (copy) { row.id=id(); row.name=row.name.slice(0,74)+' copy'; }
+    if (copy) { row.id=id(); row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy'; }
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
@@ -19,7 +19,7 @@
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
         <label>Service<select id="service">${options(list,selected)}</select></label>
-        <label>Resource name<input id="resource" maxlength="80" value="${esc(row.name)}" placeholder="Optional"></label>
+        <label>Resource name<input id="resource" maxlength="128" value="${esc(row.name)}" placeholder="Optional"></label>
         <label id="custom-wrap" class="full" ${custom?'':'hidden'}>Service label<input id="custom" maxlength="64" value="${custom?esc(row.service):''}" placeholder="Custom meter"></label>
         <label>Region<input id="region" maxlength="80" value="${esc(row.region)}" list="regions" placeholder="e.g. eastus"></label>
         <label>SKU or tier<input id="sku" maxlength="80" value="${esc(row.sku)}"></label>
@@ -173,7 +173,9 @@
     const project=current();
     const groups=new Map();
     for (const r of matched) {
-      const group=JSON.stringify([r.service,r.region,r.sku,r.unit]);
+      // Unclassified meters can represent unrelated charges even when every
+      // other label is blank. Keep them apart until the user identifies them.
+      const group=JSON.stringify([r.service,r.region,r.sku,r.unit,r.service==='Custom meter'?r.id:null]);
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(r);
     }
@@ -182,7 +184,7 @@
       <label>Service, region, SKU and unit<select id="b-group">
       ${list.map((items,i)=>{
         const r=items[0];
-        return `<option value="${i}">${esc([r.service,r.region||'No region',r.sku||'No SKU',r.unit].join(' · '))} (${items.length})</option>`;
+        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit].join(' · '))} (${items.length})</option>`;
       }).join('')}</select></label>
       <p id="b-counts"></p>
       <div class="form-grid three">

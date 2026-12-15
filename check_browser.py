@@ -364,6 +364,34 @@ with sync_playwright() as p:
     print("Reordered answers, repeat imports, baseline, sample and question checks passed.")
     pg = new(390)
     pg.click("#paste")
+    long_label = "Example group " + "A" * 100
+    pg.fill("#pasted", f"1ES Example\n{long_label}\nWorkspace\nWorkspace\nSQL")
+    assert long_label in pg.inner_text("#match-list")
+    pg.check("#unmatched")
+    pg.click("#custom-batch")
+    assert "3 unresolved" in pg.inner_text("#match-count")
+    assert pg.locator(".workspace-help").count() == 2
+    assert pg.locator("#repeat-2").count() == 0
+    pg.click("#custom-batch")
+    assert "5 unresolved" in pg.inner_text("#match-count")
+    pg.click("#custom-batch")
+    pg.select_option('[data-index="2"]', "API Center workspace")
+    pg.select_option('[data-index="3"]', "Virtual Desktop workspace")
+    pg.select_option('[data-index="4"]', "SQL Database")
+    submit(pg)
+    pg.click("#bulk")
+    assert pg.locator("#b-group option").count() == 5
+    pg.click("#cancel")
+    saved_rows = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert saved_rows[1]["name"] == long_label
+    assert all(r["quantity"] is None and r["rate"] is None for r in saved_rows)
+    assert [r["service"] for r in saved_rows[2:4]] == [
+        "API Center workspace",
+        "Virtual Desktop workspace",
+    ]
+    pg.close()
+    pg = new(390)
+    pg.click("#paste")
     pg.fill("#pasted", "4 VMs\n4 managed disks\nSQL Database\nBlob Storage")
     submit(pg)
     assert pg.locator("#lines tr").count() == 4

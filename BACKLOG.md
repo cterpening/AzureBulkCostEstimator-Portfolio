@@ -125,13 +125,24 @@ deployment is needed. Keep imported usage separate from a monthly forecast.
   and 48 of 62 Key Vault lines describe Defender. Require meter confirmation
   before assigning rates. Preserve all 1,770 resource and price ID pairs.
 
-- [ ] **WEB-12 · Test real names that break the paste preview.**
+  Partial check in v0.2 using a local projection of the sample. Two CSV
+  returns retained 546 planner rows and left three regions blank. A separate
+  projection retained 1,770 resource and price pairs as planner rows.
+  Preserving the full source IDs and enforcing meter confirmation remain open.
+
+- [x] **WEB-12 · Test real names that break the paste preview.**
   Use [Microsoft FinOps v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15)
   `Services.csv` and `ResourceTypes.csv`. Check all 160 distinct service
   strings and 2,013 singular display labels. On d655d9a, 126 labels exceed
   64 characters and three begin with 1ES. Preserve the original text for
   correction, including adjacent valid rows. Never turn 1ES into a count.
   Ask which of three resource types “Workspace” means.
+
+  Passed a local Chromium run using the two v15 lists. All 160 service names
+  and 2,013 resource labels survived the editable CSV round trip without
+  invented counts or prices. Unlisted labels were explicitly kept as custom
+  meters. The three Workspace rows were resolved individually. Fictional
+  regression cases are in `plan-import.test.js` and `check_browser.py`.
 
 - [ ] **WEB-13 · Test a multi-service deployment with autoscaling.**
   In the [AKS quickstart](https://github.com/Azure/azure-quickstart-templates/blob/13af6b46004dfca37140cea25fd12fb4677f176e/quickstarts/microsoft.network/aks-application-gateway-ingress-controller/azuredeploy.json)

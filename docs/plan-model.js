@@ -73,7 +73,7 @@
     const price = rate === null ? null : fixed(rate, "Rate", 1_000_000);
     const row = {
       id,
-      name: label(name, "Row name", 80),
+      name: label(name, "Row name", 128),
       service: label(service, "Service", 64),
       region: label(region, "Region", 80, true),
       sku: label(sku, "SKU", 80, true),
