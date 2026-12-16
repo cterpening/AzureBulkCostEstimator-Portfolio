@@ -50,7 +50,7 @@
   }
 
   function consistentLookup(row, saved) {
-    if (!Array.isArray(saved) || row.rate <= 0 || !row.checkedAt) return false;
+    if (!Array.isArray(saved) || row.rate === null || !row.checkedAt) return false;
     const values = basis(row);
     if (values.length !== saved.length || values.some((v, i) => v !== saved[i])) return false;
     const retail = globalThis.PlanRetail || require("./plan-retail.js");
@@ -58,6 +58,7 @@
       retail.request(row);
       retail.checkScope(row);
       const rule = !row.meterId && retail.options(row.service).find(r => r.sku === row.sku && r.unit === row.unit);
+      if ((row.rate === 0) !== !!rule?.freeFirst) return false;
       if (rule?.thresholds || row.bands) {
         if (!row.matchedMeter || !rule?.thresholds || !row.bands) return false;
         const bands = row.bands.split(" | ").map(pair => pair.split("=").map(Number));

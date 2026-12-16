@@ -271,7 +271,7 @@
     "IoT Hub": "Check provisioned hub units in each hub’s scale settings. Group units by tier.",
     "Device Update for IoT Hub": "Check the managed device inventory for each account. Count each device once.",
     "IoT Operations": "Count nodes running IoT Operations for each instance. Group nodes by runtime.",
-    "IoT Central": "Count active devices in each application. Check which devices were active for only part of the month."
+    "IoT Central": "Count apps for hourly rates and use net device-hours. Check active devices and partial months for monthly quotes."
   });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanComponents;
 })();

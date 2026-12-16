@@ -18,6 +18,12 @@
         ${choices.map(rule=>`<option value="${esc(rule.sku)}">${esc(rule.sku)}</option>`).join('')}
       </select></label>
       <p id="offer-detail"></p>
+      <div class="help-box" id="offer-group" hidden>
+        <label>Monthly pricing group<input id="offer-scope" maxlength="64" placeholder="e.g. March · subscription A · jobs"></label>
+        <small id="offer-allowance"></small>
+        <small>Use one name for rows billed together. A separate group starts the tiers again. This name stays local.</small>
+        <button type="button" class="text-button" id="offer-exclude" hidden>Uncheck rows with existing allowances</button>
+      </div>
       <label class="inline"><input id="offer-all" type="checkbox" checked>Select all ${qty(rows.length)} eligible rows across pages</label>
       <div id="offer-rows"></div>
       <div class="bar table-end" ${rows.length<=size?'hidden':''}>
@@ -30,7 +36,7 @@
       <label class="inline"><input id="offer-confirm" type="checkbox" required>I checked that this offer fits every selected row.</label>
       <button class="text-button" type="button" id="offer-back">Back to requests</button>
       </div>`,'Set SKU',()=>{
-        const next=api.assignOffer(current().rows,[...selected],$('offer-choice').value);
+        const next=api.assignOffer(current().rows,[...selected],$('offer-choice').value,$('offer-group').hidden?'':$('offer-scope').value.trim());
         commitRows(next);
         openRetail();
         toast(`Set SKU for ${qty(selected.size)} rows. Review the price lookup next.`);
@@ -38,15 +44,22 @@
     function preview() {
       const rule=choices.find(c=>c.sku===$('offer-choice').value);
       text('offer-detail',rule?`${rule.product} · ${rule.meter} · ${rule.apiUnit}${rule.multiplier?' × '+qty(rule.multiplier):''} per ${rule.unit}`:'');
-      text('offer-preview',`${qty(selected.size)} of ${qty(group.rows.length)} rows selected. Prices stay blank until you verify a match.`);
+      const scoped=!!rule?.thresholds;
+      $('offer-group').hidden=!scoped;
+      $('offer-scope').required=scoped;
+      $('offer-scope').disabled=!scoped;
+      text('offer-allowance',api.allowance(rule) || 'Enter gross usage and leave included units at zero for graduated prices.');
+      const conflict=scoped && [...selected].some(row=>row.included>0);
+      $('offer-exclude').hidden=!conflict;
+      text('offer-preview',conflict?'Some rows already deduct included units. Check their usage and exclude them before sharing a price.':`${qty(selected.size)} of ${qty(group.rows.length)} rows selected. Prices stay blank until you verify a match.`);
       $('offer-all').checked=selected.size===rows.length;
       $('offer-all').indeterminate=selected.size>0 && selected.size<rows.length;
-      $('submit').disabled=!rule || !selected.size || !$('offer-confirm').checked;
+      $('submit').disabled=!rule || !selected.size || conflict || (scoped && !$('offer-scope').value.trim()) || !$('offer-confirm').checked;
     }
     function render() {
       $('offer-rows').innerHTML=rows.slice(offset,offset+size).map((row,i)=>
         `<label class="inline"><input type="checkbox" data-row="${offset+i}" ${selected.has(row)?'checked':''}>
-          <span>${esc(row.name)}<small>${esc(row.id)} · Qty ${row.quantity??'—'} · ${row.usage===null?'Missing usage':qty(row.usage)+' '+esc(row.unit)+(row.usageBasis==='combined'?' combined':' each')}</small></span>
+          <span>${esc(row.name)}<small>${esc(row.id)} · Qty ${row.quantity??'—'} · ${row.usage===null?'Missing usage':qty(row.usage)+' '+esc(row.unit)+(row.usageBasis==='combined'?' combined':' each')}${row.included?' · '+qty(row.included)+' included':''}</small></span>
         </label>`).join('');
       text('offer-range',`${qty(offset+1)}–${qty(Math.min(rows.length,offset+size))} of ${qty(rows.length)}`);
       $('offer-prev').disabled=!offset;
@@ -55,6 +68,11 @@
     }
     function reset() { $('offer-confirm').checked=false;preview(); }
     $('offer-choice').onchange=reset;
+    $('offer-scope').oninput=reset;
+    click('offer-exclude',()=>{
+      for(const row of selected) if (row.included>0) selected.delete(row);
+      reset();render();
+    });
     $('offer-confirm').onchange=preview;
     $('offer-rows').onchange=e=>{
       const row=rows[Number(e.target.dataset.row)];
@@ -161,14 +179,17 @@
             ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
         }
         const vm=api.linux(group.req);
-        if(!results) return `<details class="retail-group"><summary>${title}</summary>
+        const grant=group.req.meterId?'':api.allowance(api.options(group.req.service).find(rule=>
+          rule.sku===group.req.sku && rule.unit===group.req.unit));
+        const notice=grant?'<small>'+esc(grant)+'</small>':'';
+        if(!results) return `<details class="retail-group"><summary>${title}</summary>${notice}
           <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
           <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>
           <textarea aria-label="Price response for group ${pos+1}" id="retail-answer-${pos}" placeholder="Paste a fresh JSON response"></textarea>
           <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
         const {quote,item}=group;
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
-          <span>${title}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}${quote.bands?' · first tier':''}</b>
+          <span>${title}${notice}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}${quote.bands?' · first tier':''}</b>
           ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
           <small>${vm?'Linux on demand · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;

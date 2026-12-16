@@ -281,9 +281,12 @@
           <small>${esc(extra.hint)}</small></span></label>`;
       }).join('');
       const info=globalThis.PlanChargeGuides?.[service];
-      const companion=PlanComponents[row.parentService||service]?.find(c=>(c.service||row.parentService||service)===service && c.unit===key('unit'));
+      const companion=PlanReview.allComponents[row.parentService||service]?.find(c=>(c.service||row.parentService||service)===service && c.unit===key('unit'));
       const tierNote={
-        'API Management|gateway unit-hour':'Use billed first-unit hours. Quote extra units and requests above the allowance separately. Consumption operations use another unit.',
+        'API Management|gateway unit-hour':'Use billed first-unit hours. Add a separate request row for Basic v2 or Standard v2. Check additional gateway units.',
+        'API Management|10K gateway operations':'Count individual operations within requests in groups of 10,000 before the monthly grant. Include gateway capacity on a separate row.',
+        'Azure Pipelines|agent-minute':'Count billed GitHub-hosted minutes by runner size. Price parallel jobs separately and check for existing pipeline rows.',
+        'Update Manager|server-month':'Divide eligible managed and connected server-days by 31. Exclude days covered by other plans.',
         'Event Hubs|processing unit-hour':'Use Premium processing units times billed hours. Ingress and Capture are included. Review extra retention separately.',
         'Event Hubs|capacity unit-hour':'Use Dedicated capacity units times billed hours. Check the four-hour minimum. Ingress and Capture are included.',
         'Service Bus|messaging unit-hour':'Use Premium messaging units across partitions at the daily peak. Exclude the Standard subscription fee.'
@@ -327,7 +330,8 @@
         const offer=offers[idx];
         const why=row.meterId?'Exact meter ID':vm?'Linux VM · hourly':
           `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}`;
-        text('lookup-status',`${why}. Open the filtered query at Microsoft and paste the fresh, complete JSON response.`);
+        const grant=PlanRetail.allowance(offer);
+        text('lookup-status',[why+'.',grant,'Open the filtered query at Microsoft and paste the fresh, complete JSON response.'].filter(Boolean).join(' '));
         $('vm-url').disabled=false;
       } catch(e) {
         text('lookup-status',e.message);
@@ -400,7 +404,7 @@
     // Prefer the parent recorded in new plans and sheets. Older plans
     // can still be checked when the original generated label is intact.
     const generated=new Map();
-    for (const [parent,charges] of Object.entries(PlanComponents)) {
+    for (const [parent,charges] of Object.entries(PlanReview.allComponents)) {
       for (const charge of charges) {
         const key=JSON.stringify([charge.service||parent,charge.unit,charge.label+' · '+parent]);
         generated.set(key,parent);
@@ -408,8 +412,8 @@
     }
     const related=new Map();
     for (const row of project.rows) {
-      if (row.parentService && Object.hasOwn(PlanComponents,row.parentService) &&
-          PlanComponents[row.parentService].some(c=>(c.service||row.parentService)===row.service && c.unit===row.unit)) {
+      if (row.parentService && Object.hasOwn(PlanReview.allComponents,row.parentService) &&
+          PlanReview.allComponents[row.parentService].some(c=>(c.service||row.parentService)===row.service && c.unit===row.unit)) {
         related.set(row.id,row.parentService);
         continue;
       }

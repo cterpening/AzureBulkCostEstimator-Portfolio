@@ -37,7 +37,7 @@ private inventories, credentials and price data outside the repository.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
-- [x] Match 708 SKU and unit combinations for 78 guides plus Linux VM
+- [x] Match 895 SKU and unit combinations for 97 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
@@ -48,10 +48,17 @@ private inventories, credentials and price data outside the repository.
 - [x] Add 420 mappings for database, analytics, integration and operations
   meters. Verify that one per-core response can safely price distinct sizes.
   A matching nonprimary copy cannot override a primary billing record.
-- [ ] Expand coverage for the 51 guides without built-in offers and the
-  12 that only cover another unit. Prioritize grant and tier calculations,
+- [ ] Expand coverage for the 32 guides without built-in offers and the
+  11 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
+- [x] Add 187 mappings for AI, IoT, platform services and shared allowances.
+  Verify the paired input, cached input and output roles for 31 OpenAI
+  combinations. Separate API Management and Event Grid capacity checks
+  from the default consumption scenarios.
+- [x] Confirm new live API meter examples for Automation, API Management,
+  Event Grid, Logic Apps, Log Analytics and OpenAI. Validate all 187 new
+  identifiers and unit schedules against primary consumption metadata.
 - [ ] Verify more live combinations by service and region, including
   databases and AI deployments. Collect explicit pricing evidence for each
   profile. Keep ambiguous, throttled and unsupported requests unpriced.
@@ -196,7 +203,11 @@ Blob Storage
   allowance. Flag inconsistent groups before producing a full estimate.
 
   One-month grouping and the 5 GB example pass in `tier-pricing.test.js`.
-  Explicit month boundaries across periods remain open.
+  [Monthly retail tests](retail-allowances.test.js) verify the grant on
+  10,000 logs rows, expiry, changed evidence and missing paid tiers.
+  [Browser checks](check_allowances.py) cover selection and edited returns.
+  Explicit month boundaries across periods remain open. Use separate plans
+  for different months and confirm which rows share a billing scope.
 
 ## Later · Local scripts and optional chat
 
@@ -250,7 +261,7 @@ deployment is needed. Keep imported usage separate from a monthly forecast.
   meters. The three Workspace rows were resolved individually. Fictional
   regression cases are in `plan-import.test.js` and `check_browser.py`.
 
-- [ ] **WEB-13 · Test a multi-service deployment with autoscaling.**
+- [x] **WEB-13 · Test a multi-service deployment with autoscaling.**
   In the [AKS quickstart](https://github.com/Azure/azure-quickstart-templates/blob/13af6b46004dfca37140cea25fd12fb4677f176e/quickstarts/microsoft.network/aks-application-gateway-ingress-controller/azuredeploy.json)
   keep two initial three-node pools separate. Ask for runtime per pool,
   preserve the test VM and check gateway capacity separately. Repeat with
@@ -258,7 +269,16 @@ deployment is needed. Keep imported usage separate from a monthly forecast.
   Its 586 declarations include 105 deployment wrappers. Resolve conditions
   and loops before proposing quantities. Never bill the wrappers.
 
-- [ ] **WEB-14 · Verify a complete and an incomplete large estimate.**
+  [Deployment checks](check_deployments.py) passed on the pinned templates.
+  The two AKS pools retained 2,201 and 2,707 fictional combined hours after a
+  reordered return. The FinOps hub test excluded 105 wrappers and 128 existing
+  references. For the selected five resource classes, three factories and two
+  storage accounts were resolved. Two quantities depending on generated
+  options remain blank. Of 90 loops, 60 were disabled, 6 resolved to role
+  assignments and 24 stayed unresolved. No loop charge was inferred.
+  This is a scoped regression test. General ARM evaluation remains outside it.
+
+- [x] **WEB-14 · Verify a complete and an incomplete large estimate.**
   Take the first 10,000 [Azure VM trace](https://github.com/Azure/AzurePublicDataset/blob/master/AzurePublicDatasetV2.md)
   records in file order. Leave real billing inputs unknown. For an explicit
   fictional test, use positive elapsed seconds divided by 3,600, rounded
@@ -266,6 +286,11 @@ deployment is needed. Keep imported usage separate from a monthly forecast.
   Expect a $149,339.50 subtotal and no final total while 578 equal-timestamp
   rows are unanswered. A separate 9,422-row subset must give that same total.
   Verify a 10,001st row is rejected without replacing the current plan.
+
+  [Trace checks](check_vm_trace.py) passed for the generated fixture and
+  a 2 MiB range of the public V2 trace. The 578 equal timestamps stayed
+  unanswered. The 9,422 remaining rows reproduced $149,339.50 with fictional
+  rates. A 10,001-row replacement left the saved plan unchanged.
 
 ## Checks for every change
 

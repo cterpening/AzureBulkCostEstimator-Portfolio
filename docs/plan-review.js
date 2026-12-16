@@ -23,11 +23,45 @@
     combinedHint:"Sum the billed whole hours across all Hybrid Connections listeners on this row for the month.",
     caution:"Check how the included 5 GB applies across listeners. Enter only excess GB on the transfer row and leave Included per row at zero."
   });
+  const hourlyDevices = Object.freeze({
+    quantity:"Applications", usage:"Billable device-hours per app",
+    hint:"For each hour count peak active devices beyond the first two free in the app. Sum the remaining device-hours for the month.",
+    combinedHint:"Sum net device-hours after removing the first two active devices for each app each hour. Keep tiers separate.",
+    caution:"Count all devices including the free pair for message allocation. Deduct the earned allowance per app before pricing excess messages."
+  });
+  // These guides have no companions for their consumption-only starting
+  // units. Dedicated capacity has its own checks and separate usage meters.
+  const extra = (label,unit,hint) => Object.freeze({label,unit,hint});
+  const capacityGuides = Object.freeze({
+    __proto__:null,
+    "API Management": Object.freeze({
+      unit:"gateway unit-hour", quantity:"Services", usage:"Hours per first unit",
+      hint:"Use the first gateway unit hours for each v2 service. Check scale-out and the monthly operations allowance separately.",
+      caution:"Do not combine Consumption operations with dedicated gateway traffic. Add excess billing only after checking the tier.",
+      extras:Object.freeze([
+        extra("Gateway requests","10K gateway operations","For Basic v2 and Standard v2 count operations across gateways, in packs of 10,000 before the service allowance. Premium v2 includes unlimited requests."),
+        extra("Additional gateway units","additional gateway unit-hour","Sum provisioned unit-hours beyond the first unit per service. Use a separate scale-out quote for your tier.")
+      ])
+    }),
+    "Event Grid": Object.freeze({
+      unit:"throughput unit-hour", quantity:"Namespaces", usage:"Throughput unit-hours per namespace",
+      hint:"Sum provisioned throughput units times hours by namespace. Do not use Basic operations for Standard traffic.",
+      caution:"Use separate pricing groups for MQTT and event operations. Confirm the monthly billing scope before claiming either allowance.",
+      extras:Object.freeze([
+        extra("Standard event operations","million event operations","Count total event operations in millions before the Standard monthly grant. Round data up per 64 KB operation."),
+        extra("Standard MQTT operations","million MQTT operations","Enter MQTT operations in millions after 64 KB increments. Do not include operations already billed under another protocol.")
+      ])
+    })
+  });
+  const allComponents = Object.freeze({__proto__:null,...parts,...Object.fromEntries(
+    Object.entries(capacityGuides).map(([service,alt])=>[service,alt.extras]))});
   const alternative = ({service,unit}) =>
+    capacityGuides[service] && unit===capacityGuides[service].unit ? capacityGuides[service] :
     service==="Cosmos DB" && unit==="million RUs" ? serverless :
+    service==="IoT Central" && unit==="device-hour" ? hourlyDevices :
     service==="Relay" && unit==="listener-hour" ? hourlyRelay : null;
-  const choices = row => Object.hasOwn(parts,row.service) &&
-    (services[row.service][0]===row.unit || alternative(row)) ? parts[row.service] : [];
+  const choices = row => alternative(row)?.extras || (Object.hasOwn(parts,row.service) &&
+    (services[row.service][0]===row.unit || alternative(row)) ? parts[row.service] : []);
 
   // Compact change detector for a local review, not proof of authenticity.
   // Prices, readings and display names can change without changing coverage.
@@ -64,8 +98,35 @@
     });
   }
 
-  const matches = (item, row) => !!row && !item.retired && item.row.id!==row.id &&
-    item.service===row.service && item.unit===row.unit;
+  // A curated token SKU identifies a specific model version, deployment and
+  // context band. Carry that identity to draft token charges, never the rate.
+  function companionSku(row,unit) {
+    if (row.meterId || !row.sku) return "";
+    const capacity=capacityGuides[row.service];
+    if (capacity && capacity.unit===row.unit) {
+      const retail=globalThis.PlanRetail || require("./plan-retail.js");
+      const offers=retail.options(row.service);
+      const parent=offers.find(r=>r.sku===row.sku && r.unit===row.unit);
+      return parent ? offers.find(r=>r.apiSku===parent.apiSku && r.unit===unit)?.sku || "" : "";
+    }
+    if (row.service!=="OpenAI") return "";
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    return retail.options("OpenAI").some(r=>r.sku===row.sku && r.unit===row.unit) ? row.sku : "";
+  }
+
+  function matches(item, row) {
+    if (!row || item.retired || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
+    if (capacityGuides[item.row.service]?.unit===item.row.unit) {
+      const expected=companionSku(item.row,item.unit);
+      if (expected && row.sku && row.sku!==expected) {
+        const retail=globalThis.PlanRetail || require("./plan-retail.js");
+        if (retail.options(row.service).some(r=>r.unit===row.unit && r.sku===row.sku)) return false;
+      }
+    }
+    if (item.row.service!=="OpenAI" || row.service!=="OpenAI") return true;
+    const input=companionSku(item.row), related=companionSku(row);
+    return !input && !related || !!input && input===related && item.row.region===row.region;
+  }
 
   function inspect(rows) {
     const byId = new Map(rows.map(r=>[r.id,r]));
@@ -143,11 +204,13 @@
             if (!validId(add) || ids.has(add)) throw Error("Choose a new row ID for the draft.");
             ids.add(add);
             target=model.validateRow({id:add,name:(label+" · "+row.name).slice(0,128).replace(/[\uD800-\uDBFF]$/u,""),
-              service, unit, parentService:row.service, region:meter.service?"":row.region, sku:"",
+              service, unit, parentService:row.service, region:meter.service?"":row.region, sku:companionSku(row,unit),
               quantity:null,usage:null,included:0,rate:null,source:"missing"});
             added.push(target);
           }
-          if (!matches({service,unit,row},target)) throw Error("Choose another row with the expected service and billing unit.");
+          if (!matches({service,unit,row},target)) throw Error(row.service==="OpenAI" ?
+            "Choose a matching token unit, model version, deployment, context and region." :
+            "Choose another row with the expected service and billing unit.");
           record.link=target.id;
           record.target=stamp(target,label);
         }
@@ -161,6 +224,6 @@
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,choices,alternative});
+  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,choices,alternative,companionSku,allComponents,capacityGuides});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();

@@ -6,6 +6,9 @@
   const compute=globalThis.RetailCompute || require('./retail-compute.js');
   const rules=Object.freeze([
     ...compute.rules,
+    ...(globalThis.RetailAllowances || require('./retail-allowances.js')),
+    ...(globalThis.RetailIntelligence || require('./retail-intelligence.js')),
+    ...(globalThis.RetailPlatform || require('./retail-platform.js')),
     ...(globalThis.RetailAnalytics || require('./retail-analytics.js')),
     ...(globalThis.RetailDatabases || require('./retail-databases.js')),
     ...(globalThis.RetailIntegration || require('./retail-integration.js')),
@@ -77,9 +80,16 @@
     out.searchParams.set('$filter',Object.entries(fields).map(([k,v])=>`${k} eq '${v.replaceAll("'","''")}'`).join(' and '));
     return out.href;
   }
+  function allowance(rule) {
+    if (!rule?.freeFirst) return '';
+    const where=rule.publishedGrant?'Microsoft pricing guide':'Retail API';
+    return where+' · First '+rule.thresholds[0].toLocaleString('en-US')+' '+rule.unit+
+      ' free per month for '+rule.allowanceScope+'. Use gross usage and one group. Check eligibility.';
+  }
   function checkScope(row) {
-    if (!row.meterId && byKey.get(signature(row))?.thresholds && (!row.scope?.trim() || row.included)) {
-      throw Error('Name the monthly pricing group and leave included units at zero for this graduated offer.');
+    const rule=!row.meterId && byKey.get(signature(row));
+    if (rule?.thresholds && (!row.scope?.trim() || row.included)) {
+      throw Error('Name the monthly pricing group and leave included units at zero for this graduated offer. '+allowance(rule));
     }
   }
   function groups(rows) {
@@ -107,25 +117,36 @@
   function alternatives(row) {
     if (!canAssign(row) || !row.unit || !row.region || linux(row)) return [];
     const offers=options(row.service).filter(rule=>rule.unit===row.unit);
-    if (offers.some(rule=>rule.sku===row.sku)) return [];
+    const existing=offers.find(rule=>rule.sku===row.sku);
     return offers.filter(rule=>{
-      if (rule.thresholds) return false;
+      // An exact tiered SKU can still be missing its billing group.
+      if (existing && (rule!==existing || !rule.thresholds)) return false;
       try { request({...row,sku:rule.sku}); return true; }
       catch { return false; }
     });
   }
-  function assignOffer(rows,originals,sku) {
+  function assignOffer(rows,originals,sku,group='') {
     const first=originals[0];
-    if (!first || !alternatives(first).some(rule=>rule.sku===sku)) throw Error('Choose a compatible retail offer.');
+    const rule=first && alternatives(first).find(option=>option.sku===sku);
+    if (!rule) throw Error('Choose a compatible retail offer.');
+    if (!rule.thresholds && group) throw Error('Use Bulk edit to group a flat price.');
+    const scope=rule.thresholds?model.safeText(group,'Monthly pricing group',64):'';
+    const meter=key({...first,sku});
     const ids=new Set(originals.map(row=>row.id));
     if (ids.size!==originals.length) throw Error('Duplicate selected row ID.');
     const seen=new Set();
     const updated=rows.map(row=>{
       if (seen.has(row.id)) throw Error('Duplicate planner row ID.');
       seen.add(row.id);
-      if (!ids.delete(row.id)) return row;
+      if (!ids.delete(row.id)) {
+        if (scope && row.scope?.toLowerCase()===scope.toLowerCase() && key(row)!==meter) {
+          throw Error('This pricing group already contains a different meter or region. Choose a different name.');
+        }
+        return row;
+      }
       if (!canAssign(row) || key(row)!==key(first)) throw Error('The plan changed. Review the rows again.');
-      const next={...row,sku};
+      const next={...row,sku,...(scope?{scope}:{})};
+      checkScope(next);
       request(next);
       return next;
     });
@@ -196,7 +217,11 @@
       item.skuName!==rule.apiSku || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit) {
       throw Error('Product, SKU, meter or billing unit differs from the requested offer.');
     }
-    const quote={rate:scale(item.retailPrice,rule?.multiplier),source:'lookup',checkedAt,matchedMeter};
+    // Zero is valid only at the declared start of a reviewed free band.
+    // validateSchedule must also find the paid tier on that same meter.
+    const zero=minimum===0 && rule?.freeFirst && !rule.publishedGrant;
+    if (zero && item.retailPrice!==0) throw Error('Expected a free first tier. Check the scope and offer.');
+    const quote={rate:zero?0:scale(item.retailPrice,rule?.multiplier),source:'lookup',checkedAt,matchedMeter};
     if (item.effectiveEndDate) quote.validUntil=item.effectiveEndDate;
     return quote;
   }
@@ -206,13 +231,24 @@
     const rule = req.meterId ? null : byKey.get(signature(req));
     const thresholds = rule?.thresholds;
     const first = validateItem(req,item,checkedAt,now);
+    if (rule?.publishedGrant) {
+      // The Consumption actions API reports a single paid rate. Its published
+      // monthly allowance is a planning rule, never a fabricated API item.
+      if (tiers!==undefined) throw Error('The offer now has tiers. Recheck the published allowance.');
+      first.bands=model.tierText(thresholds[0]+'='+model.decimalText(first.rate));
+      first.rate=0;
+      return first;
+    }
     if (!thresholds) {
       if (tiers !== undefined) throw Error('Unexpected additional bands on a flat meter.');
       return first;
     }
     if (!Array.isArray(tiers) || tiers.length !== thresholds.length) throw Error('Incomplete or unexpected price tiers.');
     first.bands = model.tierText(tiers.map((next,i) => {
-      const quote=validateItem(req,next,checkedAt,now,thresholds[i]);
+      // A million operations is ten API packs of 100K. Convert both the
+      // price AND the threshold. The planning schedule stays in row units.
+      const minimum=thresholds[i]*(rule.multiplier||1);
+      const quote=validateItem(req,next,checkedAt,now,minimum);
       if (quote.matchedMeter!==first.matchedMeter || next.effectiveStartDate!==item.effectiveStartDate ||
           quote.validUntil!==first.validUntil) throw Error('Price tiers have different meter IDs or validity periods.');
       return thresholds[i]+'='+model.decimalText(quote.rate);
@@ -242,7 +278,8 @@
         }
       }
     }
-    if (!req.meterId && byKey.get(signature(req))?.thresholds) {
+    const schedule=!req.meterId && byKey.get(signature(req));
+    if (schedule?.thresholds && !schedule.publishedGrant) {
       [item,...tiers]=candidates.sort((a,b)=>a.tierMinimumUnits-b.tierMinimumUnits);
     } else if(linux(req)) {
       catalog.readQuote(JSON.stringify(page),req.region,req.sku,utc(checkedAt));
@@ -332,6 +369,6 @@
     return next;
   }
   globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,options,request,url,groups,makeRequests,
-    alternatives,assignOffer,canAssign,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
+    alternatives,assignOffer,canAssign,allowance,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

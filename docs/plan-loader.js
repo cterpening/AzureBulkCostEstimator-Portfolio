@@ -97,7 +97,7 @@
       for(const [parent,count] of groups) {
         const choices=selected.get(parent);
         if (!choices?.size) continue;
-        for(const meter of PlanComponents[parent]) {
+        for(const meter of PlanReview.allComponents[parent]) {
           if (!choices.has(meter.label)) continue;
           const service=meter.service||parent;
           const key=target(service,meter.unit);
@@ -147,15 +147,15 @@
       for(let i=0;i<draft.rows.length;i++) {
         const {row,standard}=resolved(i);
         remember(row,'pasted');
-        if(standard && Object.hasOwn(PlanComponents,row.service)) groups.set(row.service,1+(groups.get(row.service)||0));
+        if(standard && PlanReview.choices(row).length) groups.set(row.service,1+(groups.get(row.service)||0));
       }
       for(const key of selected.keys()) if(!groups.has(key)) selected.delete(key);
       $('extras').hidden=!groups.size;
       text('extras-summary',`Add related charges · ${groups.size} ${groups.size===1?'service':'services'}`);
       $('meter-options').innerHTML=Array.from(groups,([service,count])=>
         `<fieldset><legend>${esc(service)} · ${qty(count)} ${count===1?'line':'lines'}</legend>`+
-        (PlanChargeGuides[service]?'<small>'+esc(PlanChargeGuides[service].scope)+'</small>':'')+
-        PlanComponents[service].map((meter,index)=>{
+        (PlanChargeGuides[service]?'<small>'+esc(PlanReview.capacityGuides[service]?.hint||PlanChargeGuides[service].scope)+'</small>':'')+
+        PlanReview.allComponents[service].map((meter,index)=>{
           const billed=meter.service||service;
           const collision=existing.has(target(billed,meter.unit));
           return `<label class="inline"><input type="checkbox" data-parent="${esc(service)}" data-meter="${index}"
@@ -168,7 +168,7 @@
     }
     $('meter-options').onchange=e=>{
       const input=e.target, service=input.dataset.parent;
-      const {label}=PlanComponents[service][input.dataset.meter];
+      const {label}=PlanReview.allComponents[service][input.dataset.meter];
       if (!selected.has(service)) selected.set(service,new Set());
       const list=selected.get(service);
       if (input.checked) list.add(label);

@@ -20,9 +20,9 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges across 126 guides. The other nine describe specific single-meter scenarios.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 84 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 103 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -197,7 +197,29 @@ Paste a short list or import up to 10,000 inventory rows. For example, paste the
 3. Select **Set SKU**. Both rows now share one price query. Enter hours per database or the combined hours for each row. The planner multiplies the per-core rate by four, so leave the quantity as the database count.
 4. Check storage, excess backup and SQL licensing. For a separate license charge, use the **Global** billing location and enter licensed vCore-hours. Exclude licenses already covered by a quote or benefit. Review decisions again after a SKU change.
 
-The picker only offers compatible flat prices for the same service, billing unit and region. It skips existing prices, held prices, exact meter IDs and named pricing groups. Use the individual editor to change units or billing location. A billing location such as Global can differ from where the workload runs.
+The picker offers compatible prices for the same service, billing unit and region. When the offer has tiers, give the selected rows one monthly pricing group. Exclude rows with existing allowances and review them separately. The picker skips existing prices, held prices, exact meter IDs and rows already in a pricing group. Use the individual editor to change units or billing location. A billing location such as Global can differ from where the workload runs.
+
+### Include a shared allowance once
+
+For example, paste these rows and add them to the plan.
+
+```text
+1 Automation | Global | Process automation | job minute | | March jobs A
+1 Automation | Global | Process automation | job minute | | March jobs A
+```
+
+Enter 400 minutes on each row with zero included units. With [the eligible Automation grant](https://azure.microsoft.com/en-us/pricing/details/automation/), the group has 800 minutes and pays for 300. The free tier applies across accounts in one subscription. Keep one plan per month and name groups separately for each meter and billing scope. Separate groups restart the allowance. Confirm eligibility before using the lookup.
+
+- [API Management](https://azure.microsoft.com/en-us/pricing/details/api-management/) counts operations in packs of 10,000. Consumption has a monthly subscription grant. Basic v2 and Standard v2 require the gateway charge plus a separate group for operations on each service.
+- [Event Grid](https://azure.microsoft.com/en-us/pricing/details/event-grid/) Basic uses millions of operations. The first 0.1 million is included. For Standard, enter namespace throughput and group MQTT and event operations separately.
+- [Logic Apps](https://azure.microsoft.com/en-us/pricing/details/logic-apps/) Consumption uses the published 4,000 built-in actions per subscription each month. The planner pairs that grant with one paid API meter. Connector calls and retention have separate prices.
+- For [Analytics Logs](https://learn.microsoft.com/en-us/azure/azure-monitor/app/data-retention-privacy), confirm the billing account and eligible PAYG offer. Include workspace-based Application Insights data once. Use the Global meter only if it matches the bill.
+
+### Estimate OpenAI tokens
+
+Choose the model version, deployment and billed context band. Even Global Standard deployments require an ARM region for the lookup. For 3 million prompt tokens with 1 million cache hits, enter 2 million uncached and 1 million cached. Enter output separately. The two related drafts inherit the model and region with blank usage and prices. Linking checks the curated model identifiers and region.
+
+The 31 built-in combinations cover three roles each. For unlisted models, batch, provisioned capacity or separately billed [cache writes](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching), use a verified quote and add any separate meters. Keep different deployments and context bands on distinct rows.
 
 ### One query in the browser
 
@@ -258,6 +280,8 @@ With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from th
 node --test
 python -m unittest -q test_setup_prices
 ```
+
+Two additional Chromium checks use generated inputs by default. Run `python check_vm_trace.py` and `python check_deployments.py`. Add `--live` to read a bounded prefix of the [Azure VM trace](https://github.com/Azure/AzurePublicDataset/blob/master/AzurePublicDatasetV2.md) or two pinned [Microsoft quickstarts](BACKLOG.md#large-public-examples-for-web-01-through-web-09). Only test inputs reach the offline planner. The deployment check tests selected declarations and keeps unresolved quantities blank. It does not deploy resources.
 
 For the optional end-to-end check, use a test environment with Playwright and openpyxl. Run `python -m playwright install chromium` once, then `python check_browser.py`. It uses fictional data and covers guided entry, keyboard navigation, the five-line return example, conflict review, open questions and 10,000-row CSV and Excel imports.
 

@@ -8,6 +8,7 @@ const render=()=>{
   const {typeCount}=require('./docs/plan-sheet.js');
   const components=require('./docs/plan-components.js');
   const countChecks=globalThis.PlanCountChecks;
+  const review=require('./docs/plan-review.js');
   const extraCount=Object.values(components).flat().length;
   const retail=require('./docs/plan-retail.js');
   const byService=name=>retail.options(name);
@@ -37,7 +38,7 @@ const render=()=>{
     '',
     `[Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) accepts new names and explicit billing units. Search covers ${typeCount.toLocaleString('en-US')} distinct Azure resource types in the [pinned name index](docs/NOTICE.txt). The index supplies possible services. It cannot tell whether a resource incurs a bill or which offer applies.`,
     '',
-    `There are **${total} starting meters** with guidance, plus ${extraCount} optional charges across ${Object.keys(components).length} guides. For ${Object.keys(countChecks).length} guides, resource counts need review before use as billing quantities. The original count stays in the workbook. Other products need a confirmed meter and quote. Full automatic pricing remains open.`,
+    `There are **${total} starting meters** with guidance, plus ${extraCount} optional charges across ${Object.keys(components).length} guides. For the dedicated capacity units, API Management and Event Grid each have two further checks. For ${Object.keys(countChecks).length} guides, resource counts need review before use as billing quantities. The original count stays in the workbook. Other products need a confirmed meter and quote. Full automatic pricing remains open.`,
     '',
     '## Retail matching',
     '',
@@ -45,7 +46,7 @@ const render=()=>{
     '',
     'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. A built-in offer must match the exact billing region on the returned primary meter. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
     '',
-    'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. The public matching rules cover both directions of Private Link processing, Traffic Manager Azure Endpoint queries and Azure DNS public queries at their documented breaks. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
+    'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. Verified schedules include Private Link, Traffic Manager, DNS, selected AI meters and monthly grants. The Logic Apps built-in actions grant comes from the pricing guide and a flat paid API meter. Other automatic grants require the API to return both the zero and paid tiers. Each group restarts its bands, so avoid splitting one allowance over multiple groups. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
     '',
     '## What the checks establish',
     '',
@@ -54,13 +55,17 @@ const render=()=>{
     '- [Usage checks](check_usage.py) exercise individual entry and mixed bulk edits. [Return tests](usage-answers.test.js) check that the reading and its basis stay together after a change of unit or a reordered spreadsheet.',
     '- [List checks](plan-sheet.test.js) cover the full name index, unlisted products, every related charge, capacity checks and incomplete imports. The [mobile browser check](check_sheet.py) prices a mixed seven-row workbook and returns it twice to both a blank and an existing plan.',
     '- [Selector tests](plan-retail.test.js) use fictional responses for every mapping and check identity, meter dimensions, scale, currency, date, uniqueness and the 10,000-row path. [Browser tests](check_retail.py) exercise selection. [Excel and CSV checks](check_evidence.py) return every offer twice and hold detached lookups for review.',
-    '- [Bulk SKU selection](check_bulk_offers.py) groups 9,940 matching SQL database rows into a single query in a mixed 10,000-row plan. Confirming an offer changes only the selected SKUs. Existing prices, held prices and other regions stay separate.',
+    '- [Bulk SKU selection](check_bulk_offers.py) groups 9,940 matching SQL database rows into a single query in a mixed 10,000-row plan. Confirming an offer changes only the selected SKUs and any explicitly entered pricing group. Existing prices, held prices and other regions stay separate.',
     `- [Coverage decisions](plan-review.test.js) exercise all ${extraCount} related charges. [Browser tests](check_reviews.py) verify links, exclusions, drafts and editable returns. Pending checks keep the displayed amount scoped to entered rows. One check can reference one existing row. Review split SKUs manually.`,
     '- The [location audit](check_regions.py) checks 71 names and codes. [Region tests](plan-regions.test.js) exercise synthetic price matching by region, filtered moves and price holds. [Browser tests](check_bulk_regions.py) reconcile all 71 Excel subtotals against a 10,000-row fictional inventory. Access and live SKU availability require separate verification.',
     '- [Repricing checks](check_evidence.py) cover mismatched currencies, units and manual dates. [Bulk checks](check_overlap.py) flag overlapping charges, including after a rename. Billing scope and shared allowance allocation still need user confirmation.',
     '- [Individual entry](check_companions.py) checks every starting service and related charge, including renamed or reordered workbook rows. [Group tests](tier-pricing.test.js) and [browser coverage](check_groups.py) check tier boundaries, allocation, mixed or missing rates, privacy, review and expiry.',
     '- [Database](retail-databases.test.js), [analytics](retail-analytics.test.js), [integration](retail-integration.test.js) and [operations](retail-operations.test.js) tests cover 420 additional mappings. Their product, SKU, meter and unit identifiers were checked against East US or Global primary consumption records. Several sizes can share one per-core meter. Check licenses separately.',
     '- Live retail lookup and calculation checks passed for East US SQL Database General Purpose Gen5 (2 vCores, compute only), PostgreSQL Flexible Server General Purpose D2ds v6, Synapse serverless SQL and App Configuration Developer excess requests, plus Global Bastion Basic and Event Hubs Standard throughput. Unverified combinations still require a fresh match or quote.',
+    '- [Monthly grants](retail-allowances.test.js) cover Automation, API Management, Event Grid, Analytics Logs and Logic Apps. [Browser checks](check_allowances.py) exercise a zero first tier and [capacity checks](check_capacity_offers.py) separate dedicated gateways and namespaces from the starting meters.',
+    '- [AI pricing](retail-intelligence.test.js) includes 31 sets of OpenAI input, cache read and output identifiers. [Linked model tests](model-links.test.js) reject mismatched model and region combinations. Check model retirement, context class and any separately billed cache writes. [Platform pricing](retail-platform.test.js) checks IoT, DevOps and management offers.',
+    '- [VM trace](check_vm_trace.py) and [deployment tests](check_deployments.py) preserve missing usage, two autoscaling node pools and conditional resources in scoped public examples. Elapsed hours and fictional rates are test inputs.',
+    `- Further live API checks passed for Global Automation job minutes, Event Grid Basic, Logic Apps Consumption actions and Log Analytics PAYG ingestion, plus East US API Management Consumption and an East US OpenAI GPT-5.5 Global Standard short-context input offer. All ${retail.rules.length} combinations are covered by synthetic checks. Each real lookup still requires a fresh primary response.`,
     '- Live metadata checks used selected regional and Global queries. The lookup path was checked with primary East US P10 LRS disk and Standard_v2 gateway offers, both Global Private Link processing directions, Global Traffic Manager Azure Endpoint queries, DNS public queries and Zone 1 DNS Security Policy queries. Inbound and outbound resolver endpoints and forwarding rulesets matched separately filtered primary records from one blank-region DNS response. The automated tests do not check every live price.',
     '- [Compute, databases, storage and analytics](charges-data.test.js), [networking, security, identity, management and developer tools](charges-network.test.js) and [AI, integration and IoT](charges-apps.test.js) include worked fictional costs. Cost checks in Excel list the scope and Microsoft reference for each selected guide.',
     '- **Quote** means a user supplies the unit price. **Retail lookup** means the estimator can select a matching Microsoft retail rate within the stated scope. These labels describe implemented paths. A quote entry does not establish that Microsoft has no public rate.',
@@ -85,8 +90,10 @@ const render=()=>{
       '| --- | --- | --- | --- | --- | --- |');
     for(const name of names) {
       const {url,sku,unit,check}=profiles[name];
-      const extras=(components[name]||[]).map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ')||'Single starting offer. Confirm exclusions.';
-      const notes=[countChecks[name],globalThis.PlanChargeGuides[name]?.scope||check].filter(Boolean).join(' ');
+      const alt=review.capacityGuides[name];
+      const extras=(alt?'Only for '+md(alt.unit)+' · ':'')+
+        ((review.allComponents[name]||[]).map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ')||'Single starting offer. Confirm exclusions.');
+      const notes=[countChecks[name],globalThis.PlanChargeGuides[name]?.scope||check,alt?.hint].filter(Boolean).join(' ');
       lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${pricing(name)} | ${extras} | ${md(notes)} |`);
     }
     lines.push('');

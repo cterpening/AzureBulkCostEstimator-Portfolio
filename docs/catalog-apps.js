@@ -18,7 +18,7 @@
     ai('OpenAI', 'azure-openai', ['Azure OpenAI Service', 'AOAI', 'GPT'],
       'million uncached input tokens', 'Global Standard text input', 'Deployments', 'Millions of uncached input tokens per deployment',
       'Subtract cached tokens from the monthly input total in each deployment’s usage logs. Divide by 1,000,000.',
-      'Match the model, version and deployment type. Add separate rows for cached input and output tokens.',
+      'Match the model, version, deployment, context band and region. Add cached input and output separately. Exclude cache creation fees from cached reads.',
       [['500,000 uncached tokens', 0.5], ['10,000 prompts × 800 uncached tokens', 8]]),
 
     ai('AI Search', 'search', ['Cognitive Search', 'Foundry IQ', 'Microsoft.Search/searchServices'],

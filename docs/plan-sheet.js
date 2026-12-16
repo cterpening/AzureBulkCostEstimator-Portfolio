@@ -4,12 +4,11 @@
   const catalog = globalThis.AzureNames || require('./azure-names.js');
   const {services, profiles, match} = globalThis.PlanServices || require('./plan-services.js');
   const importer = globalThis.PlanImport || require('./plan-import.js');
-  const components = globalThis.PlanComponents || require('./plan-components.js');
   const files = globalThis.PlanFiles || require('./plan-files.js');
   const model = globalThis.PlanModel || require('./plan-model.js');
-  const countChecks = globalThis.PlanCountChecks;
   const locations = globalThis.PlanRegions || require('./plan-regions.js');
   const reviewApi = globalThis.PlanReview || require('./plan-review.js');
+  const countChecks = globalThis.PlanCountChecks;
   const key = value => value.trim().toLowerCase().replace(/\s+/g,' ');
   const types = new Map(), labels = new Map();
   const products = new Map(catalog.services.map(name=>[key(name),name]));
@@ -151,13 +150,13 @@
         globalThis.PlanChargeGuides[row.service]?.scope || services[row.service][3] :
         'Confirm the billable service and unit on the offer. Some resources have no separate charge.';
       const owner=add(m,row,'',[check,hint].filter(Boolean).join(' '),needsUnit);
-      if (!standard || !Object.hasOwn(components,row.service)) continue;
-      for (const meter of components[row.service]) {
+      if (!standard) continue;
+      for (const meter of reviewApi.choices(row)) {
         if (!selected.get(row.service)?.has(meter.label)) continue;
         const service=meter.service || row.service;
         const target=add(m,{
           name:`${meter.label} · ${row.service} · line ${m.number}`,service,
-          parentService:row.service,region:meter.service?'':row.region,sku:'',unit:meter.unit,quantity:null,
+          parentService:row.service,region:meter.service?'':row.region,sku:reviewApi.companionSku(row,meter.unit),unit:meter.unit,quantity:null,
           usage:null,included:0,rate:null,source:'missing'
         },meter.label,meter.hint);
         links.push({id:owner,label:meter.label,link:target});

@@ -79,13 +79,15 @@ test("every curated selector crosses the Node helper and standalone browser in b
       armRegionName: r.zone === "Nonregional" ? "" : rows[i].region, priceType: "Consumption", serviceName: r.apiService,
       productName: r.product, skuName: r.apiSku, meterName: r.meter
     })) assert.ok(filter.includes(`${field} eq '${value.replaceAll("'", "''")}'`), filter);
-    const response = page({ ...item(r, i), unrelated: "do not retain" },
-      ...(r.thresholds || []).map(tierMinimumUnits=>({...item(r,i),tierMinimumUnits})));
+    const initial = r.freeFirst && !r.publishedGrant ? 0 : 0.25;
+    const tiers = r.publishedGrant ? [] : r.thresholds || [];
+    const response = page({ ...item(r,i), unrelated:"do not retain", unitPrice:initial, retailPrice:initial },
+      ...tiers.map(start=>({...item(r,i),tierMinimumUnits:start*(r.multiplier||1)})));
     const result = retail.select(request, response, checkedAt, now);
     assert.deepEqual(wire(web.select(request, response, checkedAt, now)), result);
     const direct = web.read(rows[i], JSON.stringify(response), now);
     assert.equal(direct.matchedMeter, guid(i));
-    assert.equal(direct.rate, 0.25 * (r.multiplier ?? 1));
+    assert.equal(direct.rate, r.freeFirst ? 0 : 0.25 * (r.multiplier ?? 1));
     assert.equal(Date.parse(direct.checkedAt), now);
     assert.ok(!Object.hasOwn(result.item, "unrelated"));
     return result;
@@ -106,10 +108,13 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.equal(row.matchedMeter, guid(i));
     assert.equal(row.source, "lookup");
     assert.equal(row.checkedAt, checkedAt);
-    assert.equal(row.billed, 6);
-    assert.equal(row.rate, 0.25 * multiplier);
-    assert.equal(row.cost, 150 * multiplier);
-    expected += 150 * multiplier;
+    const free = rules[i].freeFirst ? rules[i].thresholds[0] : 0;
+    const billed = Math.max(6-free,0);
+    assert.equal(row.billed, billed);
+    assert.equal(row.rate, free ? 0 : 0.25 * multiplier);
+    const cost = Math.round(25 * multiplier * billed);
+    assert.equal(row.cost, cost);
+    expected += cost;
   }
   assert.equal(actual.total, expected);
   assert.equal(actual.annual, 12 * expected);

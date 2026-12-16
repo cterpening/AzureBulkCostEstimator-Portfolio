@@ -123,9 +123,9 @@ def run_evidence(new, upload, download, submit):
             ),
             "sku": rule["sku"],
             "unit": rule["unit"],
-            "usage": 5000000,
+            "usage": 5000000 + (rule["thresholds"][0] if rule.get("freeFirst") else 0),
             "included": 0,
-            "rate": 0.000000001,
+            "rate": 0 if rule.get("freeFirst") else 0.000000001,
             "source": "lookup",
             "checkedAt": checked,
             "validUntil": end,
@@ -152,7 +152,7 @@ def run_evidence(new, upload, download, submit):
     )
     pg.locator("#dialog-title", has_text="Open saved plan").wait_for()
     submit(pg)
-    # 5 million times 1 nanodollar gives half a cent per line.
+    # 5 million billable units times 1 nanodollar gives half a cent per line.
     assert pg.inner_text("#monthly") == f"${len(rows) / 100:.2f}"
     for fmt in ("csv", "xlsx"):
         pg.click("#input-sheet")

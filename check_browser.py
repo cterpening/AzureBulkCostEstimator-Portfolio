@@ -9,8 +9,10 @@ from pathlib import Path
 import openpyxl
 from playwright.sync_api import sync_playwright
 
+from check_allowances import run_allowances
 from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
+from check_capacity_offers import run_capacity_offers
 from check_catalog import run_catalog, run_mixed_inventory
 from check_companions import run_companions
 from check_evidence import run_evidence, run_repricing
@@ -67,6 +69,8 @@ with sync_playwright() as p:
     run_reviews(new, upload, download, submit)
     run_regions(new, upload, download, submit)
     run_groups(new, upload, download, submit)
+    run_allowances(new, upload, download, submit)
+    run_capacity_offers(new, upload, download, submit)
     run_companions(new, upload, download, submit)
     run_overlap(new)
     run_catalog(new, upload, download, submit)

@@ -294,7 +294,8 @@
       for (const rule of retail.options(service)) {
         const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
         rows.push([service,rule.sku,rule.unit,where,
-          rule.product+" · "+rule.meter+(rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
+          rule.product+" · "+rule.meter+(rule.freeFirst?" · "+retail.allowance(rule):
+            rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
       }
     }
     if (rows.length>1) sheets["Retail offers"]=sheet("Retail offers","Retail offers to check",
@@ -302,7 +303,7 @@
       [34,48,34,26,63,21],rows,true);
   }
 
-  function chargeSheet(sheets,names) {
+  function chargeSheet(sheets,names,records=[]) {
     const rows=[headings(["Starting service","Charge to check","Billable service","Billing unit","When to include","Microsoft reference"])];
     for (const parent of new Set(names)) {
       if (!Object.hasOwn(globalThis.PlanServices?.profiles||{},parent)) continue;
@@ -310,7 +311,10 @@
       const profile=globalThis.PlanServices.profiles[parent];
       const source=note?.source||profile.url;
       rows.push([parent,"Starting meter",parent,profile.unit,note?.scope||profile.check,source]);
-      for (const extra of globalThis.PlanComponents?.[parent]||[]) {
+      const alt=globalThis.PlanReview?.capacityGuides[parent];
+      const useAlt=alt && records.some(record=>record[1]===parent && record[5]===alt.unit);
+      if (useAlt) rows.push([parent,"Capacity meter",parent,alt.unit,alt.hint,source]);
+      for (const extra of useAlt?alt.extras:globalThis.PlanComponents?.[parent]||[]) {
         rows.push([parent,extra.label,extra.service||parent,extra.unit,extra.hint,source]);
       }
     }
@@ -475,7 +479,7 @@
     if (retail) {
       const servicesInPlan=records.map(record=>record[1]);
       offerSheet(sheets,servicesInPlan,retail);
-      chargeSheet(sheets,servicesInPlan);
+      chargeSheet(sheets,servicesInPlan,records);
       regionSheet(sheets);
     }
     return assemble(sheets);

@@ -136,10 +136,10 @@
       ]),
 
     "API Management": guide("api-management",
-      "Consumption has one rate per 10,000 API operations. Count operations within requests. Deduct 100 units for the first million monthly operations once per eligible subscription. Quote dedicated tiers separately.", []),
+      "Group all Consumption operations by subscription. The retail schedule applies the first 100 packs once. For Basic v2 and Standard v2 add gateway hours and the separate request meter.", []),
 
     "Event Grid": guide("event-grid",
-      "Basic has one rate per million operations. Count publishes, delivery attempts and paid filters in 64 KB increments. Apply the monthly 0.1 million allowance once. Quote Standard and MQTT separately.", []),
+      "Count Basic publishes, delivery attempts and paid filters in 64 KB increments. Use gross millions with the retail schedule, which applies the first 0.1 million once. For Standard use namespace throughput units and separate MQTT and event meters.", []),
 
     "App Configuration": guide("app-configuration",
       "Daily store allowances are 3,000 requests for Developer, 200,000 for Standard and 800,000 for Premium, plus 800,000 with the included Premium replica. Check daily usage before summing excess.", [
@@ -216,7 +216,7 @@
       ]),
 
     "IoT Hub": guide("iot-hub",
-      "Price provisioned S1 unit-months. Check daily capacity of 400,000 messages per unit, 4 KB telemetry increments and throttling. Use the 31-day billing basis for partial terms. Additional capacity means more units.", [
+      "For Basic or Standard, levels 1, 2 and 3 allow 400,000, 6 million and 300 million messages per unit daily. Check 4 KB increments, throttling and tier features. Divide paid unit-days by 31.", [
         meter("Provisioning", "1K operations",
           "Include registrations and billable service API calls in thousands once across all hubs sharing a provisioning service.", "IoT Hub Device Provisioning Service"),
         meter("Device Update devices", "device-month",
@@ -257,7 +257,7 @@
       ]),
 
     "IoT Central": guide("iot-central",
-      "For existing Standard tier 1 apps prorate device-months from hourly peak active counts. Allow two free devices per app. Pool 5,000 messages per full device-month including the free devices.", [
+      "For existing apps use hourly peaks after two free devices per app. Use actual device-hours for hourly offers. Standard tiers 0, 1 and 2 earn 400, 5,000 and 30,000 messages per device-month including the free pair.", [
         meter("Message overage", "1K excess messages",
           "Round each message up in 4 KB units. Subtract the earned allocation per app once. Enter only excess messages in thousands.")
       ])

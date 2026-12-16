@@ -173,14 +173,15 @@
         meter("Recovery compute", "hour",
           "Enter actual or planned VM run hours for drills and failover by target region, size and OS.", "Virtual Machines")
       ], "Count replication groups and enter average paid protected instances per group."),
+    // https://azure.microsoft.com/en-us/pricing/details/azure-policy/
     "Azure Arc": guide("azure-arc",
-      "Quote Essential Machine Management preview per server-month. Core inventory is free. Check Windows benefits and Defender for Servers Plan 2 coverage. Update Manager is included in the bundle.", [
+      "Check Essential Machine Management preview terms, Windows benefits and Defender for Servers Plan 2 first. The bundle includes Update Manager and guest configuration. For standalone guest configuration count each eligible server once, prorated hourly.", [
         meter("Defender for Servers", "server-hour",
           "Count Plan 1 hours only if purchased separately. Recheck bundle eligibility if using Plan 2.", "Defender for Cloud"),
         ingestion
       ]),
     "Update Manager": guide("azure-update-management-center",
-      "Quote one server-day for each day an Arc server is connected and managed. Exclude Azure VMs and coverage from Azure Local, eligible ESUs, Defender for Servers Plan 2 or a management bundle."),
+      "Count only days an Arc server is connected and managed. For a server-month offer divide those days by 31. Exclude Azure VMs and coverage from Azure Local, eligible ESUs, Defender for Servers Plan 2 or a management bundle."),
     "Azure Migrate": guide("azure-migrate",
       "Quote extended server replication per instance-month after each machine’s first 180 days. Check storage, transactions and transfer from day one. Confirm any separate partner licensing.", [
         replica, transactions,
@@ -190,12 +191,13 @@
           "Use separately billed workspace ingestion for agent-based dependency visualization. Exclude agentless analysis.", "Log Analytics")
       ]),
 
+    // https://learn.microsoft.com/en-us/azure/devops/organizations/billing/billing-faq
     "Azure DevOps": guide("devops",
-      "Quote Basic user-months per organization. Exclude entitled subscribers and apply the five free Basic seats once. Check multi-organization billing before counting shared users.", [
+      "Divide paid Basic user-days by 31. Exclude entitled and Test Plans seats in each organization. Apply five free seats per organization or once per linked subscription with multi-organization billing. Mixed access levels across organizations can incur both charges.", [
         meter("Basic with Test Plans", "user-month",
-          "Count only paid Test Plans users. Remove those users from the Basic seat count.", "Test Plans"),
+          "Divide paid Test Plans user-days by 31 after trials and entitlements. Exclude those seats from Basic in the same organization.", "Test Plans"),
         meter("Additional parallel jobs", "job-month",
-          "Count paid parallel jobs per organization. Split Microsoft-hosted and self-hosted offers.", "Azure Pipelines"),
+          "Divide paid parallel job-days per organization by 31. Split Microsoft-hosted and self-hosted offers. Keep GitHub-hosted minutes separate.", "Azure Pipelines"),
         meter("Artifacts storage", "GiB-month",
           "Average billable package storage per organization. Apply the 2 GiB allowance once and check each higher band."),
         meter("Code Security", "Code Security committer-month",
@@ -204,12 +206,12 @@
           "Use the separately billed committer count for repositories with Secret Protection enabled.")
       ], "Count organizations and enter Basic user-months per organization. Separate different entitlements."),
     "Azure Pipelines": guide("devops",
-      "Quote paid parallel job-months per organization by hosting type. Verify granted jobs and limits on included minutes. Per-minute offers use separate terms in place of job pricing.", [
+      "Divide paid parallel job-days by 31 per organization and host type. Check grants and minute limits. For GitHub-hosted agents use billed minutes by OS and size instead. These minutes have no free allowance.", [
         meter("Self-hosted agent compute", "hour",
           "Only add Azure VM hours for independently provisioned self-hosted agents. Check disk costs separately.", "Virtual Machines")
       ]),
     "Test Plans": guide("devops",
-      "Quote Basic with Test Plans per paid user-month in each organization. Basic access is included. Exclude eligible subscription seats and avoid counting the same users in Azure DevOps Basic."),
+      "Divide paid Test Plans user-days by 31 after trials and subscription entitlements. Basic access is included for that organization. Confirm charges for any Basic assignments in other organizations."),
     "DevTest Labs": guide("devtest-lab",
       "Lab management is free. Quote actual lab VM-hours by size, OS, license and region. Exclude duplicate Virtual Machines rows. Check separately billed networking.", [
         disks,
