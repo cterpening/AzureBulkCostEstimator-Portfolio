@@ -26,7 +26,7 @@ const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
   region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
   unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || r.service==="Functions" ? 3 : 3.25,
-  included: r.thresholds || r.service==="Functions" ? 0 : 0.5,
+  included: r.fullMonth || r.thresholds || r.service==="Functions" ? 0 : 0.5,
   ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
 

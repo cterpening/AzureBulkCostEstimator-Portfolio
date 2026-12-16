@@ -2,6 +2,8 @@
 
 Use these examples to check a license order, a migration budget or a usage report when a public meter alone cannot establish what you owe. **Every quantity, dollar rate, date and reference below is fictional.** The Microsoft links explain billing units and eligibility. Get the applicable USD rate, term, billing scope and deadline from your agreement or provider before using your own figures.
 
+The first four guides require a verified quote or exact meter ID. DDoS Protection and Communication Services also have [retail offers with regional and usage restrictions](README.md#check-fixed-periods-and-shared-charges). The examples here keep their fictional manual rates so the results are reproducible.
+
 ## Try the inventory
 
 1. Start an empty [planner](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Choose **Paste a list** and **Spreadsheet rows with a header**. Paste the CSV below, including the header. Review and apply the 16 additions. To try just one example, keep the header and the rows listed for that example.

@@ -140,7 +140,7 @@
     {
       name: "DDoS Protection", category: "Security", unit: "plan-month", sku: "Network Protection",
       quantity: "Protection plans", usage: "Months per plan",
-      hint: "Count each Network Protection plan once across linked networks. Check the plan’s active billing period.",
+      hint: "Count a Network Protection plan once across linked networks in its billing region. Use one month per plan for exactly 730 hours or enter actual plan-hours.",
       check: "Add protected public IPs above the plan allowance. Per-IP protection uses a different meter.",
       aliases: ["DDoS", "DDoS Network Protection", "Microsoft.Network/ddosProtectionPlans"], url: pricing("ddos-protection")
     },

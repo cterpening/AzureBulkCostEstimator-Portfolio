@@ -28,7 +28,7 @@ const duplicate = rows => review.inspect(rows,now).items.filter(item=>item.allow
 function lookup(rule,id,scope,region=rule.global?"Global":"eastus",paired=false,paidPrice=1) {
   const {service,sku,unit} = rule;
   const row = {id,name:"Fictional charge",service,sku,unit,region,scope,
-    usage:4,quantity:1,included:0,rate:null,source:"missing"};
+    usage:rule.fullMonth?1:4,quantity:rule.fullMonth?4:1,included:0,rate:null,source:"missing"};
   const starts = rule.publishedGrant ? [0] : [0,...rule.thresholds.map(t=>t*(rule.multiplier||1))];
   const items = starts.map(tierMinimumUnits=>{
     const price = tierMinimumUnits || rule.publishedGrant ? paidPrice : 0;

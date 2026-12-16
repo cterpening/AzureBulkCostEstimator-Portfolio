@@ -15,7 +15,7 @@ def run_quote_help(new, upload, download, submit):
     missing = pg.evaluate("""() => Object.values(PlanServices.profiles).filter(({name,unit}) =>
         !PlanRetail.linuxUnits[name] && !PlanRetail.options(name).some(r => r.unit===unit)
     ).map(({name,unit}) => [name,unit])""")
-    assert len(missing) == 8
+    assert {name for name, _ in missing} == {"Azure Migrate", "Entra ID", "Entra Workload ID", "Power BI Pro"}
     pg.click("#first-add")
     pg.locator("#lookup-title").click()
     notes = {}
@@ -37,14 +37,14 @@ def run_quote_help(new, upload, download, submit):
     assert "Flexible" in guide["NetApp Files · GiB-hour"]
     book.close()
     pg.click("#cancel")
-    sample = b"Name,Service,Region,Unit,Quantity,Monthly usage each\nShared,Azure Local,eastus,physical core-month,2,100"
+    sample = b"Name,Service,Region,Unit,Quantity,Monthly usage each\nShared,Entra Workload ID,Global,identity-month,2,100"
     upload(pg, "quote.csv", sample)
     pg.wait_for_selector("#submit:enabled")
     submit(pg)
     assert pg.inner_text("#monthly") == "—"
     pg.click("#retail")
-    assert notes["Azure Local"] in pg.inner_text("#retail-list")
-    assert pg.locator("#retail-list a").get_attribute("href").endswith("/azure-local/")
+    assert notes["Entra Workload ID"] in pg.inner_text("#retail-list")
+    assert pg.locator("#retail-list a").get_attribute("href").endswith("/workload-identities-faqs")
     pg.click("[data-fix]")
     pg.fill("#rate", "0.25")
     submit(pg)

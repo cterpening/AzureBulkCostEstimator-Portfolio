@@ -67,7 +67,7 @@ test("a price-free return can update usage without asserting a currency for the 
 test("browser ID returns reject the whole batch if only the last row has conflicting tier currency", () => {
   const context = vm.createContext({TextEncoder});
   for (const file of ["plan-model","plan-regions","catalog-compute","catalog-data","catalog-network",
-    "catalog-apps","plan-services","plan-import","plan-answers"]) {
+    "catalog-apps","plan-services","plan-import","plan-focus","plan-answers"]) {
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"),"utf8"),context);
   }
   const {headers, records:[values]} = inventory({...row,scope:"Monthly",rate:0,bands:"10=0.2"});

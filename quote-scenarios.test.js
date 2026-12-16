@@ -48,7 +48,10 @@ function example(service, ids, cents) {
   assert.equal(rows[0].service, service);
   assert.equal(rows[0].unit, profiles[service].unit);
   assert.equal(rows[0].sku, profiles[service].sku);
-  assert.match(retail.quoteAdvice(rows[0]), /quote/i);
+  if (["DDoS Protection","Communication Services"].includes(service)) {
+    assert.equal(retail.quoteAdvice(rows[0]),"");
+    assert.ok(retail.options(service).some(r=>r.unit===rows[0].unit));
+  } else assert.match(retail.quoteAdvice(rows[0]), /quote/i);
   const linked = review.apply(rows, decisions.filter(d => ids.includes(d.id)));
   assert.equal(review.inspect(linked, before).open, 0);
   assert.equal(calculate(rows).total, cents);

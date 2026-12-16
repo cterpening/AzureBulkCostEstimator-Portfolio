@@ -43,14 +43,25 @@
   }
 
   function csv(text) {
+    const records=[];
+    visitCsv(text,(cells,number)=>{
+      if (records.length >= maxRecords) throw new RangeError("Import at most 10050 CSV records.");
+      records.push({number,cells});
+    });
+    return records;
+  }
+
+  // The FOCUS reader retains only selected dimensions while scanning a
+  // longer history. Ordinary editable sheets keep their existing limits.
+  function visitCsv(text,visit,history=false) {
     if (typeof text !== "string") throw new TypeError("Expected CSV text.");
-    if (text.length > maxBytes || new TextEncoder().encode(text).length > maxBytes) {
-      throw new RangeError("CSV files must be at most 16 MiB.");
+    const limit=history ? 96*1024*1024 : maxBytes;
+    if (text.length > limit || new TextEncoder().encode(text).length > limit) {
+      throw new RangeError(history?"Use a FOCUS file up to 96 MiB uncompressed.":"CSV files must be at most 16 MiB.");
     }
     if (text.includes("\0")) throw new Error("Unexpected null character. Save the file as UTF-8 text.");
     text = text.replace(/^\uFEFF/, "");
     const delimiter = separator(text);
-    const records = [];
     let pos = 0;
     let line = 1;
     const atBreak = () => text[pos] === "\r" || text[pos] === "\n";
@@ -93,10 +104,8 @@
       }
       if (atBreak()) nextLine();
       if (cells.every(cell => !cell.trim())) continue;
-      if (records.length >= maxRecords) throw new RangeError("Import at most 10050 CSV records.");
-      records.push({ number, cells });
+      visit(cells,number);
     }
-    return records;
   }
 
   const readings = ["usage", "monthlyusage", "hours", "monthlyhours"];
@@ -418,6 +427,6 @@
     return model.validateRow({ ...row, service, unit: services[service][0] });
   }
 
-  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList, resolveMatch, workspaceChoices, priceColumns, evidenceField });
+  globalThis.PlanImport = Object.freeze({ csv, visitCsv, guess, convert, fields, roughList, resolveMatch, workspaceChoices, priceColumns, evidenceField });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanImport;
 })();

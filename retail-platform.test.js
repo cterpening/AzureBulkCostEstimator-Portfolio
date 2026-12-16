@@ -16,7 +16,7 @@ function offer(service, sku) {
   return found[0];
 }
 
-test("platform offers use distinct primary identifiers and explicit plan billing units", () => {
+test("platform offers use distinct requests and only fixed windows share a meter with an hourly offer", () => {
   const browser = {};
   runInNewContext(readFileSync(require.resolve("./docs/retail-platform.js"), "utf8"), browser);
   assert.deepEqual(JSON.parse(JSON.stringify(browser.RetailPlatform)), rules);
@@ -29,6 +29,8 @@ test("platform offers use distinct primary identifiers and explicit plan billing
     const fields = ["service", "sku", "unit", "apiService", "product", "apiSku", "meter", "apiUnit"];
     if (r.global) fields.push("global");
     if (r.zone) fields.push("zone");
+    if (r.service==="IoT Central" && r.apiUnit==="1/Hour") fields.push("usageNote");
+    if (r.unit==="device-month") fields.push("multiplier","fullMonth");
     assert.deepEqual(Object.keys(r).sort(), fields.sort());
     assert.ok(r.sku.length <= 80 && r.unit.length <= 48);
     assert.ok(profiles[r.service].unit === r.unit || alternate.has(r.service + "|" + r.unit) ||
@@ -36,11 +38,21 @@ test("platform offers use distinct primary identifiers and explicit plan billing
     const region = r.global ? "Global" : r.zone || "eastus";
     const request = retail.request({...r,region});
     requests.add(JSON.stringify(request));
-    queries.add(retail.url(request));
+    const url=retail.url(request);
+    if (r.fullMonth) {
+      assert.equal(r.service,"IoT Central");
+      assert.equal(r.unit,"device-month");
+      assert.equal(r.multiplier,r.meter==="Standard Tier 2" ? 744 : 730);
+      const [hourly]=rules.filter(other=>other.unit==="device-hour" && other.meter===r.meter);
+      assert.equal(url,retail.url(retail.request({...hourly,region})));
+    } else {
+      assert.ok(!queries.has(url));
+      queries.add(url);
+    }
     assert.throws(() => retail.request({...r,region:region === "Global" ? "eastus" : "Global"}));
   }
   assert.equal(requests.size, rules.length);
-  assert.equal(queries.size, rules.length);
+  assert.equal(queries.size, rules.length-3);
 });
 
 // Quotes are synthetic. Keep exact external names independent from the

@@ -541,6 +541,13 @@
       ["Use each or combined. Keep the original quantity.", "Four VMs at 176 hours each and four VMs at 704 combined hours both use 704 hours."]);
     if (headers.includes("Related decisions")) fields.push(
       ["Keep the JSON text unchanged. Edit decisions in the planner.", "Includes linked row IDs and the reasons you entered for exclusions. Check those details before sharing."]);
+    if (headers.includes("Source grouping")) {
+      const focus=globalThis.PlanFocus || require("./plan-focus.js");
+      for (const field of Object.values(focus.fields)) fields.push([
+        "Keep this Microsoft FOCUS reference with its original Planner row ID.",
+        field==="Source price ID"?"A source price ID is not a retail meter ID.":
+        "Confirm the billable service, region, unit and forecast inputs separately. Historical quantities and prices are excluded."]);
+    }
     const help = [
       headings(["Field", "What to enter", "Checks"]),
       ...fields.map((details, i) => [headers[i], ...details]),
@@ -552,7 +559,7 @@
       help.push([name, guide.quantity + ". " + guide.hint, guide.usage + ". " + priceHelp(name,services,retail)]);
     }
     help.push(...alternatives.values());
-    const note = lookupIndex>=0
+    const note = headers.includes("Source grouping") ? "Keep the source columns unchanged. Replace Confirm meter with a verified service. Enter its region, unit and forecast inputs." : lookupIndex>=0
       ? "Keep USD per unit blank where Lookup price USD and Units per price are filled. Use Guidance before replacing a price."
       : review === undefined ? "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance."
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";

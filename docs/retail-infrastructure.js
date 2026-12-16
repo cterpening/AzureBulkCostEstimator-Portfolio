@@ -40,10 +40,21 @@
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/azure-local/
-  // The product name refers to a monthly fee but the API bills days.
+  // Microsoft bills registered cores daily. Both published Standard
+  // host fees equal exactly 30 daily rates (see check_edge_months.py).
+  // This is a planning window, never a calendar or trial month.
   for (const [sku,apiSku] of [["L1 Standard after trial","Standard"],["L2 Standard after trial","L2 - Standard"]]) {
-    add("Azure Local",sku,"physical core-day","Azure Local","Azure Local",apiSku,
-      apiSku+" Monthly Service Fee","1/Day",global);
+    const meter=apiSku+" Monthly Service Fee";
+    const eligibility=apiSku==="Standard" ?
+      "L1 hyperconverged hosts without external storage. Exclude trial, OEM and Hybrid Benefit coverage." :
+      "L2 multi-rack, disaggregated or external storage after applicable trials. No Hybrid Benefit. Check OEM step-up separately.";
+    add("Azure Local",sku,"physical core-day","Azure Local","Azure Local",apiSku,meter,"1/Day",{
+      ...global,usageNote:eligibility+" Enter actual billable days per physical core."
+    });
+    add("Azure Local",sku+" (30 days)","physical core-month","Azure Local","Azure Local",apiSku,meter,"1/Day",{
+      ...global,multiplier:30,fullMonth:true,
+      usageNote:"Exactly 30 billable days per physical core. Enter 1 per core and leave Included at zero. Use core-days for other periods. "+eligibility
+    });
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/managed-grafana/

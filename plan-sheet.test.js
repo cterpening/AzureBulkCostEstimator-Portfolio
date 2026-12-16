@@ -137,7 +137,10 @@ test('each optional charge remains separate, unpriced and linked to its input wi
   for(const [i,r] of first.rows.entries()) {
     assert.equal(r.origin,'List line '+first.review[i].line);
     if(!r.name.includes(' · line ') || r.name.includes(' × ')) continue;
-    const sku=r.parentService==='Entra Workload ID' && r.service==='Entra ID'?'P2':'';
+    const sku=r.parentService==='Entra Workload ID' && r.service==='Entra ID'?'P2':
+      r.parentService==='Communication Services'?({"recorded participant-minute":"Unmixed audio",
+        "caption minute":"Closed captions","chat message sent":"Basic chat messages",
+        "email sent":"Email sends","MB of email data":"Email transfer"}[r.unit]||""):'';
     assert.deepEqual([r.quantity,r.usage,r.rate,r.sku],[null,null,null,sku]);
   }
   const base=sheet.build(draft,new Map(),new Map(),randomUUID);

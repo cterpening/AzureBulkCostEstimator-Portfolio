@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "priceUnits", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
+        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "priceUnits", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks", "inventorySource"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -409,6 +409,9 @@
     }
     const withDecisions = rows.some(row => row.checks?.length);
     if (withDecisions) headers.push("Related decisions");
+    const sourceFields=rows.some(row=>row.inventorySource)?
+      (globalThis.PlanFocus || require("./plan-focus.js")).fields:null;
+    if (sourceFields) headers.push(...Object.values(sourceFields));
     const records = rows.map(row => {
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
@@ -426,6 +429,7 @@
         [row.quoteRef || "",row.quoteUntil || ""] : ["",""]));
       if (withBasis) record.push(row.usageBasis || "each");
       if (withDecisions) record.push(row.checks?.length ? JSON.stringify(row.checks) : "");
+      if (sourceFields) for (const key of Object.keys(sourceFields)) record.push(row.inventorySource?.[key]??"");
       return record;
     });
     return { headers, records };

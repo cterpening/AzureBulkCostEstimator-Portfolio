@@ -126,11 +126,18 @@
     return (amount+divisor/2n)/divisor;
   }
 
-  // The DNS bands reset daily. A single monthly schedule represents the
-  // same zone count on every billed day, never a sum of partial months.
+  // Fixed-window prices require one complete period for every item.
+  // A partial or changing population needs the daily/hourly offer or a quote.
   function fullMonth(row) {
+    if (row.included) return false;
     if (row.usage==null || (row.usageBasis==="combined" && row.quantity==null)) return true;
     return row.usage===(row.usageBasis==="combined"?row.quantity:1);
+  }
+
+  function fixedPriceMismatch(row) {
+    if (row.source!=="lookup" || row.meterId || row.bands || fullMonth(row)) return false;
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    return retail.options(row.service).some(r=>r.fullMonth && r.sku===row.sku && r.unit===row.unit);
   }
 
   function applyScope(entries) {
@@ -150,7 +157,8 @@
       const retail = globalThis.PlanRetail || require("./plan-retail.js");
       const rule = retail.options(first.service).find(r=>r.unit===first.unit && r.sku===first.sku);
       if (rule?.fullMonth && entries.some(e=>!fullMonth(e.row))) {
-        problem = "Use one full month per DNS zone. For changing populations verify daily counts and use a quote.";
+        problem = first.service==="DNS" ? "Use one full month per DNS zone. For changing populations verify daily counts and use a quote." :
+          "Use one complete period per protected IP. For variable populations use a verified quote.";
       }
       if (rule?.maxUsage && gross>BigInt(rule.maxUsage)*1_000_000n) {
         problem = "Above "+rule.maxUsage.toLocaleString("en-US")+" "+first.unit+
@@ -269,7 +277,7 @@
       if (!manual && row.source !== "lookup") return row;
       // Functions grants belong to the monthly schedule. An old lookup
       // with a per-row deduction must be rechecked, including after edits.
-      if (!manual && !row.meterId && row.service === "Functions" && row.included) {
+      if ((!manual && !row.meterId && row.service === "Functions" && row.included) || fixedPriceMismatch(row)) {
         changed = true;
         return holdPrice(row, "unverified");
       }
@@ -314,6 +322,17 @@
       rate: rate === 0 ? 0 : rate,
       source
     };
+    if (rate!==null && row.service.toLowerCase()==="confirm meter") {
+      throw Error("Confirm the billable service and unit for this source before entering a price.");
+    }
+    if (/^focus-[0-9a-f-]{36}$/i.test(id) && !input.inventorySource) {
+      throw Error("Keep the original FOCUS source details with their Planner row ID.");
+    }
+    if (input.inventorySource!==undefined) {
+      const focus=globalThis.PlanFocus || require("./plan-focus.js");
+      row.inventorySource=focus.validate(input.inventorySource);
+      focus.check(row);
+    }
     // Omitted on legacy rows, where every reading is per resource.
     if (input.usageBasis === "combined") row.usageBasis = "combined";
     if (input.scope !== undefined && input.scope !== "") row.scope = label(input.scope, "Pricing group", 64);
@@ -359,6 +378,9 @@
       priceUnits(prior,row.previousRate,true);
       primaryRegion(prior, row.previousRate);
     }
+    // A changed reading can invalidate a previously verified fixed window,
+    // including on detached calculation paths before the expiry timer runs.
+    if (fixedPriceMismatch(row)) return {row:holdPrice(row,"unverified"),gross:null,billed:null,cost:null};
     // A draft has no calculable units, even if the price is zero.
     if (!row.unit || quantity === null || reading === null) {
       return { row, gross: null, billed: null, cost: null };
@@ -388,7 +410,8 @@
     }
 
     const rows = [];
-    const ids = new Set();
+    const ids = new Set(), sourceIds=new Set();
+    let sourceView;
     const groups = new Map();
     const entries = [], scopes = new Map();
     let known = 0n;
@@ -398,6 +421,14 @@
       let entry;
       try {
         entry = evaluateRow(input);
+        const src=entry.row.inventorySource;
+        if (src) {
+          if (sourceView && sourceView!==src.view) throw Error("Keep separate FOCUS groupings in separate plans to avoid counting the same resources twice.");
+          sourceView=src.view;
+          const key=(globalThis.PlanFocus || require("./plan-focus.js")).key(src);
+          if (sourceIds.has(key)) throw Error("This FOCUS source is already in the plan. Return the original row ID.");
+          sourceIds.add(key);
+        }
         if (ids.has(entry.row.id)) throw new TypeError(`Duplicate row ID "${entry.row.id}".`);
       } catch (cause) {
         const RowError = cause instanceof RangeError ? RangeError : TypeError;

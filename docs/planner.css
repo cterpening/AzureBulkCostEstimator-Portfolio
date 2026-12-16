@@ -262,6 +262,16 @@ input[type=search] {width:195px}
 #toast {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--dark);color:white;border-radius:10px;padding:12px 20px;box-shadow:0 4px 24px #12204033;z-index:10;font-size:14px;max-width:min(450px,92vw)}
 dialog {max-height:94dvh;overscroll-behavior:contain}
 dialog.wide {width:min(705px,96vw)}
+.focus-actions {margin:14px 0 8px;flex-wrap:wrap}
+.source-info {overflow-wrap:anywhere;min-width:0}
+.source-info small {display:block;margin-top:5px}
+#focus-items details {padding:10px 0;border-top:1px solid var(--border)}
+#focus-items summary {cursor:pointer;font-size:14px}
+#focus-items p {font-size:13px;margin:6px 0}
+#focus-view,#focus-service {width:100%;min-width:0;text-overflow:ellipsis}
+#focus-picker label {margin-top:9px}
+#focus-items [data-focus-map] {margin:8px 0 0}
+#focus-items summary strong+strong {color:#075b4c}
 #close {font-size:24px;color:var(--muted);width:30px;line-height:30px}
 .form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:14px 0}
 .form-grid.three {grid-template-columns:repeat(3,minmax(0,1fr))}

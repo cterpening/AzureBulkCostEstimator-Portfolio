@@ -171,7 +171,10 @@ def run_companions(new, upload, download, submit):
             assert "parentService" not in row and row["source"] == "manual"
         else:
             assert row["parentService"] == parent and row["source"] == "missing"
-            assert row["region"] == ("eastus" if service == parent else "")
+            global_recording = service == "Communication Services" and unit in {
+                "mixed recording minute", "recorded participant-minute", "caption minute"
+            }
+            assert row["region"] == ("Global" if global_recording else "eastus" if service == parent else "")
             assert row["name"] == f"{label} · {parent}"
 
     pg.click("#input-sheet")

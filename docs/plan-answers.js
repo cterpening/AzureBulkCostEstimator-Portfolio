@@ -9,7 +9,10 @@
     quantity: "Quantity", unit: "Billing unit", usage: "Usage each", included: "Included units",
     rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID", scope: "Pricing group"
   };
+  const focus=globalThis.PlanFocus || require("./plan-focus.js");
+  const sourceKeys=Object.entries(focus.fields).map(([k,v])=>["focus_"+k,v]);
   const evidenceFields = {
+    ...Object.fromEntries(sourceKeys),
     matchedMeter: "Matched meter ID", primaryRegion: "Primary meter region", checkedAt: "Lookup checked UTC",
     lookupPrice: "Lookup price USD", priceUnits: "Units per price",
     validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers",
@@ -35,7 +38,7 @@
   function recognizes(headerCells) {
     const names = new Set(headerCells.map(normalize));
     // A removed ID column must not silently turn a return into an append.
-    return names.has(normalize(headings.id)) || names.has(normalize(evidenceFields.checks)) ||
+    return names.has("source grouping") || names.has(normalize(headings.id)) || names.has(normalize(evidenceFields.checks)) ||
       names.has(normalize(evidenceFields.lookupPrice)) || names.has(normalize(evidenceFields.priceUnits)) ||
       Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" ||
         field === "scope" || names.has(normalize(heading)) ||
@@ -98,6 +101,13 @@
     }
     // A pack amount is a copied lookup even when the source cell is
     // cleared. Never offer it as a replacement for a per-unit quote.
+    const sourceInfo={};
+    for (const [k] of sourceKeys) {
+      if (evidence[k]!==undefined) sourceInfo[k.slice(6)]=evidence[k];
+      delete evidence[k];
+    }
+    if (sourceInfo.price) sourceInfo.price=sourceInfo.price.replace(/^'(?=-\d{1,30}$)/,"");
+    const inventorySource=Object.keys(sourceInfo).length?focus.validate(sourceInfo):undefined;
     const { lookupPrice, priceUnits, manualAt, parentService, bands, checks, quoteRef, quoteUntil, ...lookupEvidence } = evidence;
     if (lookupPrice !== undefined || priceUnits !== undefined) {
       if (values.rate !== undefined || bands || manualAt || (source && source !== "lookup")) {
@@ -123,7 +133,7 @@
       throw Error("Quote terms need a manual USD rate with no copied lookup details.");
     }
     if (bands && values.rate === undefined) throw Error("Include the first USD rate with additional tiers.");
-    return { values, basis, source, parentService, checks, quoteRef, quoteUntil, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" || quoteRef || quoteUntil ? manualAt : undefined };
+    return { values, basis, source, inventorySource, parentService, checks, quoteRef, quoteUntil, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" || quoteRef || quoteUntil ? manualAt : undefined };
   }
 
   function decisions(text) {
@@ -199,7 +209,7 @@
 
     for (const { number, cells } of records) {
       try {
-        const { values, basis, source, parentService, checks, bands, lookupEvidence, manualAt, quoteRef, quoteUntil } = answers(cells, mapping, price);
+        const { values, basis, source, inventorySource, parentService, checks, bands, lookupEvidence, manualAt, quoteRef, quoteUntil } = answers(cells, mapping, price);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
@@ -211,6 +221,13 @@
         // Validate proposed values together without pricing a different meter
         // at a withheld rate or attaching an old lookup date to a new price.
         let candidate = { ...(row || draft), ...values };
+        if (row?.inventorySource && !inventorySource) throw Error("Keep the original FOCUS source columns with each Planner row ID.");
+        if (inventorySource) {
+          if (row && JSON.stringify(row.inventorySource)!==JSON.stringify(inventorySource)) {
+            throw Error("Source details differ from the original row. Keep the source columns with their Planner row ID.");
+          }
+          candidate.inventorySource=inventorySource;
+        }
         // A blank amount cannot reinterpret an existing answer. A new or
         // empty draft can still record how future usage will be measured.
         if (basis && (values.usage !== undefined || candidate.usage === null)) setBasis(candidate, basis);
@@ -287,8 +304,10 @@
         const confirmUnit = !row.unit && meterChanges.includes("unit") &&
           (row.usage !== null || row.included > 0);
         const confirmScope = meterChanges.includes("scope") && row.included > 0;
-        const differentMeter = confirmScope || confirmUnit || meterChanges.some(field => !!row[field]);
-        const filledMeter = meterChanges.some(field => !row[field] && !(field === "unit" && confirmUnit) &&
+        // A FOCUS review label is a question, never a known billing service.
+        const blank=field=>!row[field] || (field==="service" && row.inventorySource && row.service===focus.pending && !row.unit && row.usage===null && row.rate===null);
+        const differentMeter = confirmScope || confirmUnit || meterChanges.some(field => !blank(field));
+        const filledMeter = meterChanges.some(field => blank(field) && !(field === "unit" && confirmUnit) &&
           !(field === "scope" && confirmScope));
         const resetUsage = meterChanges.includes("service") || meterChanges.includes("unit");
         const hadPrice = row.rate !== null;
@@ -315,7 +334,7 @@
           const pendingRate = field === "rate" && row.previousRate;
           const pendingUsage = field === "usage" && row.confirmUsage;
           if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) && !(field === "scope" && confirmScope) &&
-              (before == null || before === "")) {
+              (before == null || before === "" || (field==="service" && blank(field)))) {
             if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt, incoming.bands, incoming.quoteRef, incoming.quoteUntil);
             else if (field === "usage") replaceUsage(row, after, basisOf(incoming));
             else row[field] = after;

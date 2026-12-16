@@ -26,7 +26,7 @@ unit, price input and outstanding cost checks for every guide.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
 - **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 374 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 129 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 131 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -168,7 +168,27 @@ A returned price with lookup evidence stays on hold unless the original plan alr
 | Header | First 50 nonempty rows, up to 150 columns |
 | Saved plan | Up to 32 MiB of JSON from Save plan |
 
-Planner IDs identify rows in a particular plan. Full Azure resource IDs and historical billing exports need separate preparation. Use a short, unique resource label for each group and keep the original inventory. Check the meter behind each service label before pricing it.
+### Start from a Microsoft FOCUS export
+
+On the [planner](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/), choose **Import file** or drop a FOCUS 1.0 CSV or `.csv.gz` on **Choose a file**. For a quick local example, paste this into **Spreadsheet rows with a header**.
+
+```csv
+ProviderName,ResourceId,SkuPriceId,ResourceType,ServiceName,ChargeDescription,PricingUnit,RegionId,ResourceName
+Microsoft,/example/disks/a,disk-01,Disk,Virtual Machines,Premium SSD P10 LRS,1/Month,eastus,Example disk A
+Microsoft,/example/disks/b,disk-01,Disk,Virtual Machines,Premium SSD P10 LRS,1/Month,eastus,Example disk B
+Microsoft,/example/disks/b,ops-02,Disk,Virtual Machines,Disk operations,Requests,eastus,Example disk B
+```
+
+1. Choose **Resource and price ID** to separate charges. The example has two resources and three meters to review. A service label can describe the parent resource. A source price ID belongs to the original bill. Never enter it as the retail meter ID.
+2. Expand the first disk and choose **Confirm meter**. Select **Managed Disks** and verify **disk-month** against the capacity charge. Choose matching unconfirmed meters to map both capacity rows. The operations row stays open. Batches match source price ID, resource type, service, charge description, pricing unit and region. No historical amount or conversion is applied.
+3. Download **Excel** or **CSV**, or add the same rows to a plan. Use **Bulk edit** or the sheet to enter the applicable SKU, counts, monthly usage and prices. Verify operations separately. Keep **Planner row ID** and all **Source** columns intact through sorting and returns. The IDs are stable within this import. To revise it later, import the editable sheet or reopen the saved plan.
+4. Use **Resource** or **Resource type** to count inventory. These summaries can combine several billing meters. The planner keeps a subtotal until you review mixed charges. Use only one grouping in a plan. Leave conflicting regions open until you verify where the offer is billed.
+
+The reader accepts up to 100,000 billing lines, 96 MiB of UTF-8 CSV or 16 MiB compressed, and 10,000 resulting forecast rows. It selects Microsoft lines only. Keep each file to one billing account and period. Supply the eight required columns shown above through `RegionId`. Resource name is optional. Separate charges missing IDs or billing dimensions before importing. Use Excel for long numeric IDs and leading zeros, or import the CSV ID columns as text.
+
+**Privacy**  Processing stays in the browser. Saved plans and editable input files include source IDs and descriptions even when prices are hidden. Check them before sharing. Account identifiers, tags, historical usage and actual cost columns are excluded. A retail request uses the confirmed public billing dimensions. Unknown region labels stay in the source columns until you supply a billing region.
+
+For other inventory formats use the column mapper. Keep a separate copy of the original export. The [FOCUS sample check](check_focus_sample.py) uses the FinOps Foundation’s [public sample](https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data/blob/adbdd17a132984d6e8583c149c236d2199c3f5bc/FOCUS-1.0/README.md).
 
 Use unencrypted workbooks without macros, external links or embedded content. Formulas are never executed. Paste their results as values before importing. Check inferred units, especially when your source uses a generic quantity or usage column. Use USD. The importer leaves conflicting currencies unpriced and flags hours mapped to non-hourly meters. For example, 730 monthly hours for a vault cannot establish the number of operations. An unfamiliar service needs an explicit billing unit. When a charge depends on capacity, check the actual number of billable units before applying a resource count.
 
@@ -225,6 +245,15 @@ Under **Review charges**, look for **Duplicate free allowance** on named groups 
 - **Combine two pricing groups** when they share an allowance. Preview the revised charge and confirm the change. Row IDs, quantities and usage stay intact. For example, two 80 GB groups that each used a 100 GB allowance showed zero cost. Combined, they have 60 billable GB. At a fictional $0.10 per GB, that is $6 for the group.
 - **Confirm independent allowances** if every group qualifies separately. Give a non-sensitive reason. The check reopens when the group membership or billing details change. Keep the saved plan and row IDs when returning a priced sheet.
 - Different routes, regions and price schedules cannot be merged. Obtain an applicable quote if they share an allowance. Review partial allowances, different schedules and mixed groups manually. A group name alone cannot prove entitlement.
+
+### Check fixed periods and shared charges
+
+Use the time period printed on the offer. For a fixed population, enter **1** per billed item or a combined reading equal to the quantity. Leave **Included units** at zero. Confirm the actual billing period, especially when a system starts partway through a month.
+
+- [Azure Local](https://azure.microsoft.com/en-us/pricing/details/azure-local/) offers L1 and L2 Standard after trial. Select the 30-day offer only for cores billed for exactly 30 days. For 16 cores billed for 11 days choose physical core-day and enter 11 each or 176 combined. Verify OEM and benefit eligibility separately.
+- [IoT Central](https://azure.microsoft.com/en-us/pricing/details/iot-central/) uses hourly peaks. For an existing app with five devices active every hour, count three paid devices after the two free devices. Count all five for the message pool. The verified fixed periods are 730 hours for tiers 0 and 1 and 744 hours for tier 2. For changing peaks, deduct two per app each hour down to zero and sum the paid device-hours.
+- [DDoS Network Protection](https://azure.microsoft.com/en-us/pricing/details/ddos-protection/) has one plan fee across linked networks. Use **plan-hour** for actual active hours or **Network Protection (730 h)** for exactly 730 hours. For 120 IPs continuously covered over that window, use **All protected IPs (730 h)** with 120 gross IPs in one group. The plan includes 100 once, leaving 20 paid. Use the plan billing region. Verify changing IP populations and partial periods with a quote.
+- [Communication Services](https://azure.microsoft.com/en-us/pricing/details/communication-services/) separates connected user-minutes, mixed recording duration, unmixed participant-minutes, captions, chat, email recipients and MB transferred. IP calling and chat lookups currently require East US billing. Recording and captions use Global meters. Keep email in its deployment region. A 0.2 MB email to 100 recipients means 100 sends and 20 MB. Confirm phone legs, SMS and Teams interoperability separately.
 
 ### Enter billed seconds or server-days
 
@@ -291,10 +320,10 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,316 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 127 have a lookup for the starting unit. Azure Local and IoT Central support a different billing unit. For the other six, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,332 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
-- **Guidance** in the workbook also explains those cases. Azure Local accepts actual billable core-days for supported offers. IoT Central accepts device-hours after per-app allowances. Verify core-month and device-month quotes separately.
+- **Guidance** in the workbook also explains those cases. The [six worked examples](QUOTE-SCENARIOS.md) cover the four quote guides, DDoS Protection and Communication Services.
 - **Add related charges** keeps the selected Azure Files, Front Door, Managed Grafana and SignalR tiers on matching drafts. Enter quantities and usage separately. A generated line has no price until you verify it.
 
 For an [Azure Files provisioned v2](https://azure.microsoft.com/en-us/pricing/details/storage/files/) example, paste `1 Azure Files | eastus | Provisioned v2, SSD LRS (730 h)`. Select the applicable performance, snapshot and soft deletion charges. Divide each actual hourly usage sum by 730 for these offers. For instance, 100 GiB provisioned for 365 hours is 50 GiB-months. The planner multiplies the hourly price by 730. Deduct eligible performance allowances per share before combining usage. Keep transfer charges separate.
@@ -477,6 +506,8 @@ The price query links and the optional local helpers send pricing filters to Mic
 Microsoft and Azure are trademarks of the Microsoft group of companies. This independent project has no Microsoft affiliation, sponsorship or endorsement. Report security issues privately through the repository's **Security** tab. Use fictional examples for bug reports.
 
 ## Run the checks
+
+After installing the browser dependencies below, run `python check_focus_sample.py --live` to verify the pinned 100,000-line public FOCUS file in memory. The regular suite uses a separate fictional 10,000-row inventory offline.
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
 

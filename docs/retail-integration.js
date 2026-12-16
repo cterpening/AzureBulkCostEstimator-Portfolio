@@ -86,6 +86,51 @@
       tier, tier + " Message", "1M");
   }
 
+  // https://azure.microsoft.com/en-us/pricing/details/communication-services/
+  // https://learn.microsoft.com/en-us/azure/communication-services/concepts/pricing
+  // https://learn.microsoft.com/en-us/azure/communication-services/concepts/email-pricing
+  // Standalone offers for eligible resources only. Names of billing services
+  // differ from the family name. Distinguish InterOp, carrier and streaming
+  // meters even if their rates happen to match standard IP or chat.
+  const east = Object.freeze({zone:"eastus"});
+  const worldwide = Object.freeze({global:true});
+  const mail = Object.freeze({regionalPair:true,blockedRegions:Object.freeze([
+    "austriaeast","belgiumcentral","chilecentral","denmarkeast","indiasouthcentral",
+    "indonesiacentral","malaysiawest","newzealandnorth","qatarcentral","saudiarabiaeast",
+    "southeastasia3","spaincentral","taiwannorth"
+  ])});
+  function communication(sku,unit,apiService,product,apiSku,meter,apiUnit,productId,location,usageNote) {
+    const hint=location===east?"East US billing only. Keep other regions on verified quotes.":
+      location===worldwide?"Global billing meter. Check availability and eligibility separately.":
+      "Use the deployment region. Verify both send and transfer rates.";
+    rules.push(Object.freeze({service:"Communication Services",sku,unit,apiService,product,
+      apiSku,meter,apiUnit,productId,...location,usageNote:hint+" "+usageNote}));
+  }
+  communication("Voice and video over IP","user-minute","Voice","Voice and Video Calling",
+    "A2AGroupCalling","A2AGroupCalling User Minute","1","DZH318Z0DJ0L",east,
+    "Use connected user-minutes for billable app-to-app participants. Keep partial minutes. Verify eligibility. Teams interoperability and phone legs use different offers.");
+  communication("Mixed audio","mixed recording minute","Voice","Call Recording",
+    "Single Channel Mixed Audio","Single Channel Mixed Audio Recording","1 Minute","DZH318Z08NHH",worldwide,
+    "Use the total minutes of single-channel mixed audio. Count one recording per call regardless of participant count.");
+  communication("Mixed audio and video","mixed recording minute","Voice","Call Recording",
+    "Mixed Audio and Video","Mixed Audio and Video Recording","1 Minute","DZH318Z08NHH",worldwide,
+    "Count recording minutes once per mixed video recording. Do not also charge mixed audio for that same file.");
+  communication("Unmixed audio","recorded participant-minute","Voice","Call Recording",
+    "Unmixed Audio","Unmixed Audio Recording Participant","1 Minute","DZH318Z08NHH",worldwide,
+    "Sum recorded audio minutes per participant. Keep separate tracks distinct from mixed recordings and call duration.");
+  communication("Closed captions","caption minute","Voice","Closed Captions",
+    "Standard","Standard Minute","1","DZH318Z0FW2C",worldwide,
+    "Use billable caption minutes from usage records. Confirm whether your offer includes captions.");
+  communication("Basic chat messages","chat message sent","Messaging","Chat",
+    "Basic","Basic Sent Message","1","DZH318Z0D973",east,
+    "Use eligible app chat messages sent. Exclude Teams interoperability, SMS and carrier charges.");
+  communication("Email sends","email sent","Email","Email",
+    "Basic","Basic Sent Email","1","DZH318Z09TM8",mail,
+    "Count one send per recipient. Add the separate data transfer charge.");
+  communication("Email transfer","MB of email data","Email","Email",
+    "Basic","Basic Data Transferred","1 MB","DZH318Z09TM8",mail,
+    "Sum MB across recipients, including headers, body and attachments. Add the separate send charge.");
+
   // https://azure.microsoft.com/en-us/pricing/details/notification-hubs/
   // Dedicated add-on charge only. Exclude direct-send and push volume bands.
   const notification = productRules("Notification Hubs");

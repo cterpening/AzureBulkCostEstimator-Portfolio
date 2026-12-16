@@ -196,7 +196,7 @@
 
     iot('IoT Central', 'iot-central', ['Azure IoT Central', 'Microsoft.IoTCentral/iotApps'],
       'device-month', 'Standard tier 1', 'Active devices', 'Months per active device',
-      'Use hourly active device counts for each existing app. Group devices active all month and prorate shorter periods separately.',
+      'For a fixed window count constant paid devices after two free per app. Check the exact hours on the SKU. For changing hourly peaks use device-hours.',
       'Check the app’s included devices and shared message allocation. Add excess messages separately.')
   ]);
   if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.AppCatalog;

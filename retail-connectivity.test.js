@@ -27,10 +27,11 @@ function response(r, bands) {
 const price = (draft, data) => ({...draft, ...retail.read(draft, JSON.stringify(data), now)});
 
 test("connectivity filters require the verified Global meter and units", () => {
-  assert.equal(rules.length, 26);
-  assert.equal(new Set(rules.map(r => r.meter)).size, rules.length-1);
+  const globalRules = rules.filter(r => r.service !== "DDoS Protection");
+  assert.equal(globalRules.length, 26);
+  assert.equal(new Set(rules.map(r => r.meter)).size, rules.length-2);
   assert.equal(new Set(rules.map(r => r.meter+" / "+r.unit)).size, rules.length);
-  for (const r of rules) {
+  for (const r of globalRules) {
     const draft = row(r, 1);
     assert.equal(r.global, true);
     assert.ok(retail.options(r.service).includes(r));

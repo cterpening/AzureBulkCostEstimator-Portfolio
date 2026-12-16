@@ -64,12 +64,8 @@
     __proto__:null,
     "Azure Migrate":"Confirm which replication days exceed each machine’s included period. Use the applicable migration offer.",
     "Power BI Pro":"Check bundled seats and the subscription term. Use a monthly equivalent for each paid user.",
-    "DDoS Protection":"Verify Network Protection plan scope and the included IP count. Exclude overlapping IP Protection charges.",
     "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
-    "Communication Services":"Confirm the call type and billable participants. Check telephony destinations, recording and messaging separately.",
-    "Azure Local":"The retail host fee uses physical core-days. Verify trial dates and count only billable days for that offer.",
-    "IoT Central":"The retail offer uses device-hours after per-app hourly allowances. Check message allocations separately."
   });
   function quoteAdvice({service,unit,meterId}) {
     if (meterId || !quoteNotes[service] || unit!==catalog.profiles[service].unit) return "";
@@ -86,6 +82,7 @@
   // reconstructs the HTTPS URL from these fields, never a supplied URL.
   function request(row) {
     const {region,service,sku,unit,meterId}=row;
+    if (service?.toLowerCase()==="confirm meter") throw Error("Confirm the billing meter and service before looking up a price.");
     if (meterId) {
       validateRegion(region);
       if(!unit || !sku) throw Error('Enter the exact retail SKU name and billing unit for this meter ID.');
@@ -156,6 +153,9 @@
       throw Error('Flex Always Ready has no free grant. Set included units to zero.');
     }
     if (rule?.fullMonth && !model.fullMonth(row)) {
+      if (rule.service!=="DNS") {
+        throw Error('Use one full period per item or combined usage equal to the count. Leave included units at zero. For changing quantities use actual hours, days or a quote.');
+      }
       throw Error('A full-month zone rate requires 1 month per zone or combined usage equal to the count. Use a verified daily quote for changing populations.');
     }
     if (rule?.thresholds && (!row.scope?.trim() || row.included)) {
@@ -345,7 +345,7 @@
   // Convert API packs and per-vCore compute to the selected offer exactly,
   // rejecting unrepresentable rates instead of rounding them to zero.
   function scale(rate,multiplier=1) {
-    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,256,512,730,1000,1024,2048,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
+    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,30,32,40,48,64,80,96,128,256,512,730,744,1000,1024,2048,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
     const [whole,fraction='']=model.decimalText(rate).split('.');
     const digits=BigInt(whole+fraction)*BigInt(multiplier);
     const units=10n**BigInt(fraction.length);
@@ -411,7 +411,7 @@
     const rule = req.meterId ? null : pricingRule(req);
     const thresholds = rule?.thresholds;
     const first = validateItem(req,item,checkedAt,now,0,regionalItem);
-    if (regionalItem && thresholds) {
+    if (regionalItem && thresholds && !rule.publishedGrant) {
       if (!Array.isArray(regionalTiers) || regionalTiers.length!==thresholds.length) {
         throw Error('Incomplete or unexpected regional price tiers.');
       }
@@ -473,7 +473,7 @@
     if (schedule?.regionalPair) {
       const local=records.filter(row=>row?.armRegionName===req.region);
       const global=records.filter(row=>row?.armRegionName==='Global');
-      const starts=[0,...(schedule.thresholds||[])];
+      const starts=[0,...(schedule.publishedGrant?[]:(schedule.thresholds||[]))];
       if (local.length!==starts.length || (global.length && global.length!==starts.length) ||
           local.length+global.length!==records.length) {
         throw Error('Expected one complete schedule for the requested region and at most one Global primary schedule.');
@@ -484,7 +484,7 @@
       if (local[0].isPrimaryMeterRegion===false) {
         if (!global.length) throw Error('Missing Global primary for the regional billing record.');
         regionalItem=local[0];
-        if (schedule.thresholds) regionalTiers=local.slice(1);
+        if (schedule.thresholds && !schedule.publishedGrant) regionalTiers=local.slice(1);
         candidates=global;
       } else {
         // A distinct Global price can coexist with a direct regional one.

@@ -79,13 +79,22 @@
     registry, "Certificate Operation Certificate Operation", "Certificate Operation Operations", "1K", global);
 
   // https://azure.microsoft.com/en-us/pricing/details/iot-central/
-  // Enter hourly peaks net of the two free devices per application. All
-  // devices, including those two, participate in the message pool.
+  // The published device fees match different lengths of time by tier.
+  // Check the exact product of hourly rate and hours in check_edge_months.py.
+  // These windows never determine the earned message allocation.
   const central = "IoT Central";
-  for (const level of [0, 1, 2]) {
+  for (const [level, hours] of [[0,730],[1,730],[2,744]]) {
     const tier = "Standard Tier " + level;
-    add(central, tier + " after two free devices per app", "device-hour", central,
-      central, "Standard", tier, "1/Hour", global);
+    const sku = tier + " after two free devices per app";
+    add(central, sku, "device-hour", central, central, "Standard", tier, "1/Hour", {
+      ...global,
+      usageNote:"Existing apps only. Sum hourly peak active devices above two per app. Include the free pair in the earned message pool."
+    });
+    add(central, sku + " (" + hours + " h)", "device-month", central, central, "Standard", tier, "1/Hour", {
+      ...global, multiplier:hours, fullMonth:true,
+      usageNote:"Existing apps with the same hourly peak for exactly " + hours + " hours. Count paid devices above two per app. "+
+        "Enter 1 per paid device and leave Included at zero. Otherwise use device-hours. Check earned messages for all devices separately."
+    });
   }
   // The other returned overage meter does not specify its applicable tier.
   add(central, "Tier 0 excess after pooled allowance", "1K excess messages", central,

@@ -39,6 +39,9 @@
     "Stream Analytics":alternate("cluster SU-hour","Dedicated clusters","V2 SU-hours per cluster",
       "Sum peak provisioned streaming units in each billed hour, with at least 12 SUs per cluster.",
       "Dedicated capacity covers its jobs. Exclude these jobs from Standard V2. Group monthly tier usage separately."),
+    "DDoS Protection":alternate("plan-hour","Network Protection plans","Hours enabled per plan",
+      "Count each plan once in its billing region across linked virtual networks and subscriptions.",
+      "Keep the included 100 IPs with the plan. For partial periods or a variable IP count use a verified overage quote."),
     "Firewall Manager":alternate("policy-hour","Firewall policies","Hours of analytics per policy",
       "Count enabled hours for each policy. A partial hour bills as a whole hour.",
       "Review shared policies, firewall deployment and third-party integrations separately."),
@@ -220,6 +223,8 @@
     if (row.meterId || !row.sku) return "";
     // These selected starting SKUs have one named storage companion,
     // even when the storage meter uses a different API SKU.
+    if (row.service==="DDoS Protection" && row.sku==="Network Protection (730 h)" &&
+        row.unit==="plan-month" && unit==="protected IP-month") return "All protected IPs (730 h)";
     if (row.service==="DocumentDB" && row.unit==="node-hour" && unit==="GiB-month of data") {
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       if (retail.options(row.service).some(r=>r.sku===row.sku && r.unit===row.unit)) return "General Purpose Storage";
@@ -267,10 +272,16 @@
   // location. Global Consumption usage says nothing about the host.
   function companionDefaults(row,meter) {
     if (isBase(meter.label)) {
-      const sku=meter.label===busBase?"Standard":meter.label===relayBase?"Hybrid Connections":companionSku(row,meter.unit);
+      const sku=meter.label===protectionBase?"Network Protection (730 h)":meter.label===busBase?"Standard":meter.label===relayBase?"Hybrid Connections":companionSku(row,meter.unit);
       return {region:row.region,sku};
     }
     if (reviewerLicense(row,meter.service,meter.unit)) return {region:"",sku:"P2"};
+    if (row.service==="Communication Services" && row.unit==="user-minute") {
+      const globalUnit=["mixed recording minute","recorded participant-minute","caption minute"].includes(meter.unit);
+      const sku={"recorded participant-minute":"Unmixed audio","caption minute":"Closed captions",
+        "chat message sent":"Basic chat messages","email sent":"Email sends","MB of email data":"Email transfer"}[meter.unit]||"";
+      return {region:globalUnit?"Global":row.region,sku};
+    }
     if (meter.service) {
       return {region:"",sku:""};
     }
@@ -290,7 +301,11 @@
     const linkedDisk=cassandra && item.unit==="disk-month" && row.service==="Managed Disks";
     if (item.service!==row.service && !linkedDisk) return false;
     if (cassandra && (linkedDisk || row.service===item.row.service) && row.region!==item.row.region) return false;
+    if (item.row.service==="DDoS Protection" && row.region!==item.row.region) return false;
     const base=baseFor(item.row);
+    if (base===protectionBase && item.unit==="plan-month") {
+      return row.unit===item.unit && row.region===item.row.region && row.sku==="Network Protection (730 h)";
+    }
     if (base===notificationBase && item.unit==="namespace-month") {
       return row.unit===item.unit && row.sku===companionSku(item.row,item.unit) && row.region===item.row.region;
     }
@@ -352,8 +367,10 @@
   // review its fixed cost once per group, never once per usage line.
   const busBase="Standard subscription base", relayBase="Hybrid Connections listeners";
   const notificationBase="Notification Hubs namespace fee";
-  const isBase=label=>label===busBase || label===relayBase || label===notificationBase;
+  const protectionBase="Network Protection plan fee";
+  const isBase=label=>label===protectionBase || label===busBase || label===relayBase || label===notificationBase;
   function baseFor(row) {
+    if (row.service==="DDoS Protection" && row.unit==="protected IP-month" && row.sku==="All protected IPs (730 h)") return protectionBase;
     if (row.service==="Notification Hubs" && row.unit==="million pushes" &&
         (row.sku==="Basic pushes" || row.sku==="Standard pushes")) return notificationBase;
     if (row.service==="Service Bus" &&
@@ -373,7 +390,7 @@
     }
     if (!groups.size) return owners;
     for (const row of rows) {
-      if (!row.checks || !["Service Bus","Relay","Notification Hubs"].includes(row.service)) continue;
+      if (!row.checks || !["Service Bus","Relay","Notification Hubs","DDoS Protection"].includes(row.service)) continue;
       for (const meter of choices(row)) {
         const record=row.checks.find(check=>check?.label===meter.label);
         if (!record || record.owner!==stamp(row,meter.label)) continue;
@@ -389,16 +406,26 @@
       ids.sort();
       const first=byId.get(ids[0]), label=baseFor(first);
       const scope=first.scope ? "Group "+first.scope+" · "+ids.length.toLocaleString("en-US")+(ids.length===1?" row. ":" rows. ") : "";
-      const hint=scope+(label===notificationBase ?
+      const hint=scope+(label===protectionBase ?
+        "The first 100 IPs are included with one Network Protection plan. Link the plan in its billing region or confirm where its fee is covered. Keep each IP in only one plan." :
+        label===notificationBase ?
         "Check the base fee for every namespace using this tier. Link existing namespace-months or explain where they are billed. Check zone redundancy and Private Link separately." :
         label===busBase ?
         "Check the Standard base fee once per Azure subscription. Link the subscription hours or explain where the fee is covered. Check both operations and connections." :
         "Transfer excludes the listener fee. Link the billed listener-months or listener-hours, or confirm where the fee is covered.");
       const token=fingerprint(JSON.stringify(ids.map(id=>stamp(byId.get(id),label))));
-      const unit=label===notificationBase?"namespace-month":label===busBase?"subscription-hour":"listener-month";
+      const unit=label===protectionBase?"plan-month":label===notificationBase?"namespace-month":label===busBase?"subscription-hour":"listener-month";
       owners.set(first.id,{label,unit,hint,token});
     }
     return owners;
+  }
+  const sourceScope="FOCUS charge coverage";
+  function sourceCheck(row) {
+    const ref=row.inventorySource;
+    if (!ref || ref.view==="meter" || ![ref.charge,ref.unit,ref.service].includes("Multiple")) return;
+    return {label:sourceScope,unit:row.unit,overlap:true,
+      token:fingerprint(JSON.stringify([stamp(row,sourceScope),ref,row.usage,row.usageBasis])),
+      hint:"This summary combines different historical charges. Check the resource and price ID view for missing meters. Include separate forecast rows where needed, then explain which charges this estimate covers."};
   }
   const dnsScope="DNS volume bands";
   const periodOverlap="Potential duplicate time";
@@ -408,6 +435,9 @@
   const timeUnits=new Map([
     ["Integration Accounts",[["account-hour","account-month"]]],
     ["Firewall Manager",[["policy-hour","policy-month"]]],
+    ["DDoS Protection",[["plan-hour","plan-month"]]],
+    ["Azure Local",[["physical core-day","physical core-month"]]],
+    ["IoT Central",[["device-hour","device-month"]]],
     ["NetApp Files",[["GiB-hour","GiB-month"],["GiB-hour of cool storage","GiB-month of cool storage"]]],
     ["Update Manager",[["server-day","server-month"]]],
     ["Container Instances",[["vCPU-second","vCPU-hour"],["GB-second","GB-hour"],
@@ -576,6 +606,8 @@
       const grant=grants.get(row.id);
       const base=bases.get(row.id);
       let list=choices(row);
+      const coverage=sourceCheck(row);
+      if (coverage) list=[coverage,...list];
       if (overlaps.has(row.id)) list=[overlaps.get(row.id),...list];
       if (base) list=[base,...list];
       if (grant) list=[grant,...list];
@@ -586,7 +618,7 @@
           state:"open", detail:"Confirm whether this charge applies."};
         if (meter.overlap) {
           item.overlap=true;
-          item.detail=label===dnsScope?"Verify independent DNS billing scopes.":"Remove duplicate usage or confirm distinct readings.";
+          item.detail=label===sourceScope?"Check the charges combined in this summary.":label===dnsScope?"Verify independent DNS billing scopes.":"Remove duplicate usage or confirm distinct readings.";
         }
         if (meter.allowance) {
           item.allowance=meter.allowance;
@@ -644,7 +676,7 @@
       if (isGrant(label)) grants??=repeatedGrants(rows,byId,now);
       if (isBase(label)) bases??=baseChecks(rows,byId);
       if (overlapLabels.has(label)) overlaps??=overlapChecks(rows);
-      const meter=isGrant(label) ? grants.get(id) : isBase(label) ? bases.get(id) :
+      const meter=label===sourceScope ? sourceCheck(row) : isGrant(label) ? grants.get(id) : isBase(label) ? bases.get(id) :
         overlapLabels.has(label) ? overlaps.get(id) : choices(row).find(m=>m.label===label);
       const prior=changed.get(id)||row;
       const checks=(prior.checks||[]).filter(c=>c.label!==label);

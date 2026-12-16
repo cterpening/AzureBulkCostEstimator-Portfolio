@@ -247,9 +247,9 @@
           "Enter average capacity above 100 GB per ledger. Avoid deducting that allowance again from the excess volume.")
       ]),
     "DDoS Protection": guide("ddos-protection",
-      "Quote Network Protection per plan-month across linked networks and subscriptions in a tenant. Skip IP Protection for the same resources. Check protected Application Gateway WAF benefits.", [
+      "Count Network Protection once per plan across linked networks and subscriptions in a tenant. Verify the plan billing region. Skip IP Protection for the same resources. Check protected Application Gateway WAF benefits.", [
         meter("Additional protected IPs", "protected IP-month",
-          "Enter all eligible IP-months for one Network Protection plan in one pricing group. Set the first rate to zero and start the excess rate at 100. Exclude separate IP Protection coverage.")
+          "Enter all eligible IP-months for one Network Protection plan in one pricing group. For the 730-hour offer use constant counts, one full month each. The first 100 are included once. Quote variable IPs or partial periods. Exclude separate IP Protection coverage.")
       ]),
     "Defender for Cloud": guide("defender-for-cloud",
       "Quote protected server-hours under Plan 1 or Plan 2 for each server. Check trials and prepaid commitments first. Verify each additional workload plan and its own billing unit.", [

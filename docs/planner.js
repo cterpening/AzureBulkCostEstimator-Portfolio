@@ -241,7 +241,7 @@
       if (filter==='expired' && !expiredPrice(r)) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||'',pairedLookup(r)].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||'',...(r.inventorySource?Object.values(r.inventorySource).map(String):[]),pairedLookup(r)].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
@@ -348,6 +348,10 @@
     checkPrices();
     if (!baseline) {
       if (result.total===null) return toast('Complete all charges before taking a baseline.');
+      if (project.rows.some(r=>r.inventorySource)) {
+        try { PlanFiles.save(project,project); }
+        catch { return toast('A saved plan with both inventories would exceed 32 MiB. Split the plan before taking a baseline.'); }
+      }
       setPlan(project,structuredClone(project));
       toast('Baseline saved. Change a charge to compare costs.');
       return;
@@ -358,6 +362,7 @@
     ${result.total!==null?'<option value="reset">Replace baseline with current inputs</option>':''}</select></label>`,'Apply',()=>{
       const choice=$('decision').value;
       if (choice==='reset' && result.total===null) throw Error('Refresh expired prices before replacing the baseline.');
+      if (choice==='reset' && project.rows.some(r=>r.inventorySource)) PlanFiles.save(project,project);
       setPlan(choice==='restore'?structuredClone(baseline):project,choice==='reset'?structuredClone(project):null,true);
     });
   }
@@ -443,6 +448,7 @@
   function inputSheet() {
     checkPrices();
     dialog('Download input sheet',`<p>Fill in missing values in Excel or send the sheet to a teammate. Keep each row ID intact. ${project.rows.some(r=>r.checks)?'Linked row IDs and exclusion reasons are included even when prices are hidden. Keep Related decisions unchanged. ':''}Use <strong>Import file</strong> to review returned answers.</p>
+      ${project.rows.some(r=>r.inventorySource)?'<p class="issues">These inputs include source IDs and meter descriptions, even when prices are hidden. Review them before sharing.</p>':''}
       <label>File format<select id="input-format"><option value="xlsx">Excel with field instructions (.xlsx)</option><option value="csv">CSV (.csv)</option></select></label>
       <label class="inline"><input type="checkbox" id="share-rates"><span id="share-count"></span></label>
       ${result.samples?`<div class="issues">${qty(result.samples)} sample rows contain example inputs. Fictional prices are always removed.</div>`:''}

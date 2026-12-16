@@ -108,7 +108,7 @@ def run_evidence(new, upload, download, submit):
             "id": f"meter-{index}",
             "name": f"Test {index}",
             "service": rule["service"],
-            "quantity": 1_000_000 if rule.get("fullMonth") else rule.get("priceUnits", 1),
+            "quantity": 500_000 + rule["thresholds"][0] if rule.get("fullMonth") and rule.get("freeFirst") else 1_000_000 if rule.get("fullMonth") else rule.get("priceUnits", 1),
             **({"priceUnits": rule["priceUnits"]} if rule.get("priceUnits") else {}),
             "region": rule.get("zone")
             or ("Global" if rule.get("global") is True else "eastus"),
@@ -116,7 +116,7 @@ def run_evidence(new, upload, download, submit):
                 {
                     "scope": f"test-{index}",
                     "bands": " | ".join(
-                        f"{minimum}=0.000001" if rule.get("maxUsage") else f"{minimum}=0.000000005" if rule.get("fullMonth") else f"{minimum}=0.000000001"
+                        f"{minimum}=0.000001" if rule.get("maxUsage") else f"{minimum}=0.00000001" if rule.get("fullMonth") and rule.get("freeFirst") else f"{minimum}=0.000000005" if rule.get("fullMonth") else f"{minimum}=0.000000001"
                         for minimum in rule["thresholds"]
                     ),
                 }
@@ -157,6 +157,7 @@ def run_evidence(new, upload, download, submit):
     submit(pg)
     # 5 million billable price packs at one nanodollar or 5,000 at one
     # microdollar for volume-limited schedules both give half a cent.
+    # The IP plan uses 500,000 paid IPs at ten nanodollars after the grant.
     assert pg.inner_text("#monthly") == f"${len(rows) / 100:.2f}"
     for fmt in ("csv", "xlsx"):
         pg.click("#input-sheet")

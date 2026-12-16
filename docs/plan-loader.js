@@ -8,7 +8,7 @@
   click('template',template);
   function choose(plan=false) {
     const picker=document.createElement('input');
-    picker.type='file';picker.accept=plan?'.csv,.xlsx,.json':'.csv,.xlsx';
+    picker.type='file';picker.accept=plan?'.csv,.xlsx,.json,.gz':'.csv,.xlsx,.gz';
     picker.onchange=()=>{if (picker.files[0]) read(picker.files[0]);};
     picker.click();
   }
@@ -85,6 +85,7 @@
         </div>
       </div>`,'Add to plan',async()=>{
         if ($('paste-kind').value==='table') {
+          if (PlanFocus.detects($('pasted').value)) return focusPreview($('pasted').value);
           const records=PlanImport.csv($('pasted').value);
           return mapSheet({sheets:['Clipboard'],read:async()=>records},'Clipboard',++serial);
         }
@@ -760,15 +761,188 @@
     if(files.length===1) read(files[0]);
     else toast('Choose a single CSV or XLSX file.');
   };
+  function focusPreview(textData) {
+    const {views,matched,seen}=PlanFocus.analyze(textData);
+    const available=["meter","resource","type"].filter(k=>views[k]);
+    const assigned=new Map(), batches=[];
+    const labels={meter:"Resource and price ID",resource:"Resource",type:"Resource type"};
+    const plan=current();
+    const existing=plan.rows.some(row=>row.inventorySource);
+    dialog('Build a forecast from FOCUS',`<p>Found <strong>${qty(matched)} Microsoft lines</strong> among ${qty(seen)} billing lines. Historical usage and prices stay out of the forecast.</p>
+      <label>One row per<select id="focus-view">${available.map(k=>`<option value="${k}">${labels[k]} · ${qty(views[k].length)} rows</option>`).join('')}</select></label>
+      ${available.length<3?'<small>Only groupings with 10,000 rows or fewer are shown. Split the source file for more detail.</small>':''}
+      <div class="preview-box" id="focus-summary" role="status"></div>
+      <p>Open a line to confirm its meter or edit the sheet in Excel. A Virtual Machines line can describe a disk. Check the charge and billing unit first.</p>
+      <div class="bar focus-actions">
+        <button class="btn" type="button" id="focus-excel">Download Excel</button>
+        <button type="button" class="text-button" id="focus-csv">Download CSV</button>
+      </div>
+      <small>Source IDs and descriptions stay in these files and saved plans. Check them before sharing. Use one grouping per plan.</small>
+      <div class="issues" id="focus-limit" hidden></div>
+      <label>Find source lines<input id="focus-search" type="search" placeholder="ID, charge, resource type or region"></label>
+      <div class="bar focus-actions">
+        <label class="inline"><input id="focus-pending" type="checkbox">Only unconfirmed</label>
+        <button class="text-button" type="button" id="focus-undo" hidden>Undo</button>
+      </div>
+      <small>Search filters the preview. Downloads and Add to plan use the entire grouping.</small>
+      <div class="bar focus-actions"><strong>Source preview</strong><span id="focus-range"></span></div>
+      <div id="focus-items"></div>
+      <div class="bar focus-actions" id="focus-nav">
+        <button type="button" class="text-button" id="focus-prev">Previous</button>
+        <button type="button" class="text-button" id="focus-next">Next</button>
+      </div>`,'Add to plan',()=>{
+        setPlan({...plan,rows:plan.rows.concat(chosen())},undefined,true);
+      },true);
+    const view=$('focus-view');
+    function chosen(){
+      if (!assigned.has(view.value)) assigned.set(view.value,views[view.value].map(r=>({...r,id:'focus-'+id()})));
+      return assigned.get(view.value);
+    }
+    let start=0;
+    function preview(){
+      error();
+      const rows=chosen(), term=$('focus-search').value.trim().toLowerCase();
+      const todo=$('focus-pending').checked;
+      const visible=[];
+      for (const [i,r] of rows.entries()) {
+        if (todo && r.service!==PlanFocus.pending) continue;
+        if (term && ![r.name,r.service,...Object.values(r.inventorySource)].some(v=>String(v).toLowerCase().includes(term))) continue;
+        visible.push(i);
+      }
+      const mapped=rows.filter(r=>r.service!==PlanFocus.pending).length;
+      $('focus-undo').hidden=view.value!=='meter'||!batches.length;
+      if (batches.length) text('focus-undo','Undo last mapping ('+qty(batches.at(-1).length)+')');
+      start=Math.min(start,Math.max(0,Math.floor((visible.length-1)/5)*5));
+      const end=Math.min(visible.length,start+5);
+      const missing=rows.filter(r=>!r.region).length;
+      text('focus-summary',qty(rows.length)+' unpriced rows · '+qty(mapped)+' mapped · '+qty(missing)+' with missing or conflicting regions. '+
+        (view.value==='meter'?'Check each price ID separately.':'A group can include several charges. Choose resource and price ID to separate them.'));
+      const limit=existing?'This plan already contains a FOCUS inventory. Import returned answers by planner ID or start a separate plan.':
+        plan.rows.length+rows.length>10000?'These rows would exceed 10,000. Download the inputs or start a separate plan.':'';
+      $('focus-limit').hidden=!limit;
+      $('submit').disabled=!!limit;
+      text('focus-limit',limit);
+      text('focus-range',end?qty(start+1)+'–'+qty(end)+' of '+qty(visible.length):'No matches');
+      $('focus-nav').hidden=visible.length<=5;
+      $('focus-prev').disabled=!start;
+      $('focus-next').disabled=end===visible.length;
+      $('focus-items').innerHTML=visible.slice(start,end).map(i=>{
+        const {name,region,service,unit,inventorySource:s}=rows[i];
+        return `<details class="source-info"><summary><strong>${esc(name)}</strong> · ${esc(s.type)}
+        ${unit?`<strong> → ${esc(service)} · ${esc(unit)}</strong>`:'' }
+        <small>${esc(s.service)} · ${esc(s.charge)} · ${esc(region||'Review region')}</small></summary>
+        ${s.resource?`<p>${esc(s.resource)}</p>`:''}
+        ${s.price?`<p>Price ID ${esc(s.price)} · ${esc(s.unit)}</p>`:''}
+        <small>Regions ${esc(s.regions)} · ${qty(s.resources)} ${s.resources===1?'resource':'resources'} · ${qty(s.lines)} source ${s.lines===1?'line':'lines'}</small>
+        ${!unit && s.view==='meter'?`<button type="button" class="text-button" data-focus-map="${i}">Confirm meter</button>`:''}</details>`;
+      }).join('');
+    }
+    function mapSource(button) {
+      const rows=chosen(), index=Number(button.dataset.focusMap);
+      const matches=PlanFocus.targets(rows,index);
+      if (!matches.length) return;
+      $('focus-picker')?.remove();
+      const box=document.createElement('div');
+      box.id='focus-picker';
+      box.className='help-box';
+      box.innerHTML=`<label>Billable service<select id="focus-service">
+          <option value="">Choose a service</option>${options(PlanServices.search(),'')}</select></label>
+        <label>Billing unit<input id="focus-unit" maxlength="48" list="focus-units" placeholder="Choose a service first"></label>
+        <datalist id="focus-units"></datalist>
+        <small id="focus-unit-check"></small>
+        <label class="inline" ${matches.length>1?'':'hidden'}><input type="checkbox" id="focus-all">
+          <span>Also set matching unconfirmed meters across all pages</span></label>
+        <div role="status" class="preview-box" id="focus-scope"></div>
+        <small>Same price ID, type, service, charge, unit and region. Counts, usage and prices stay blank.</small>
+        <div class="bar focus-actions"><button type="button" class="btn" id="focus-apply" disabled>Confirm meter</button>
+          <button type="button" class="text-button" id="focus-cancel">Close</button></div>`;
+      button.after(box);
+      const service=$('focus-service'), unit=$('focus-unit'), all=$('focus-all');
+      function refresh(){
+        const n=all.checked?matches.length:1;
+        text('focus-scope',qty(n)+(n===1?' row':' rows')+' · '+(service.value||'Choose a guide')+' · '+unit.value);
+        const original=rows[index].inventorySource.unit;
+        text('focus-unit-check',unit.value && unit.value!==original ?
+          'Source unit '+original+' · Forecast unit '+unit.value+'. Check that this unit prices the selected charge. No conversion is applied.':'');
+        $('focus-apply').disabled=!service.value || !unit.value.trim();
+      }
+      service.onchange=()=>{
+        const name=service.value;
+        unit.value=PlanServices.profiles[name]?.unit||'';
+        const units=[unit.value,...PlanRetail.options(name).map(o=>o.unit),
+          ...(PlanComponents[name]||[]).filter(m=>!m.service || m.service===name).map(m=>m.unit)];
+        $('focus-units').innerHTML=options([...new Set(units.filter(Boolean))]);
+        refresh();
+      };
+      all.onchange=unit.oninput=refresh;
+      function close(){box.remove();button.focus();}
+      click('focus-cancel',close);
+      box.onkeydown=e=>{
+        if(e.key==='Escape'){e.preventDefault();close();}
+        if(e.key==='Enter' && e.target===unit){e.preventDefault();$('focus-apply').click();}
+      };
+      click('focus-apply',()=>{
+        try {
+          batches.push(PlanFocus.map(rows,index,service.value,unit.value,all.checked));
+          preview();
+          $('focus-undo').focus();
+        } catch(e) {error(e.message);}
+      });
+      refresh();
+      service.focus();
+    }
+    $('focus-items').onclick=e=>{
+      const btn=e.target.closest('[data-focus-map]');
+      if (btn) mapSource(btn);
+    };
+    click('focus-undo',()=>{
+      for (const row of batches.pop()||[]) {
+        row.service=PlanFocus.pending;
+        row.unit='';
+      }
+      preview();
+      if ($('focus-undo').hidden) $('focus-search').focus();
+    });
+    $('focus-search').oninput=()=>{start=0;preview();};
+    $('focus-pending').onchange=()=>{start=0;preview();};
+    view.onchange=()=>{start=0;$('focus-search').value='';$('focus-pending').checked=false;preview();};
+    click('focus-prev',()=>{start-=5;preview();});
+    click('focus-next',()=>{start+=5;preview();});
+    for(const format of ['excel','csv']) click('focus-'+format,()=>{
+      try {
+        error();
+        const sheet=PlanFiles.inventory({name:'FOCUS inventory',budget:null,rows:chosen()},false,true);
+        if (format==='excel') {
+          const bytes=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides,PlanRetail);
+          if (bytes.length>25*1024*1024) throw Error('This workbook exceeds 25 MiB. Download CSV instead or split the inventory.');
+          download('focus-inputs.xlsx',bytes,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } else {
+          const data=PlanFiles.csvTable(sheet.headers,sheet.records);
+          if (new TextEncoder().encode(data).length>16*1024*1024) throw Error('Split the inventory to keep each CSV below 16 MiB.');
+          download('focus-inputs.csv',data);
+        }
+      } catch(e) {error(e.message);}
+    });
+    preview();
+    view.focus();
+  }
   async function read(file) {
     const job=++serial;
     const valid=()=>job===serial && modal.open;
     dialog('Read inventory','<p>Reading the file in this browser…</p>');
     try {
       const ext=file.name.split('.').pop().toLowerCase();
-      if (!['csv','xlsx','json'].includes(ext)) throw Error('Choose a CSV, XLSX or saved plan JSON. Save older spreadsheets as .xlsx first.');
-      const max={csv:16,xlsx:25,json:32}[ext];
+      if (!['csv','xlsx','json','gz'].includes(ext)) throw Error('Choose a CSV, FOCUS CSV.gz, XLSX or saved plan JSON. Save older spreadsheets as .xlsx first.');
+      const max={csv:96,xlsx:25,json:32,gz:16}[ext];
       if (!file.size || file.size>max*1024*1024) throw Error('Choose a non-empty file up to '+max+' MiB.');
+      if (ext==='gz') {
+        const data=await PlanFocus.decompress(file);
+        if (valid()) focusPreview(data);
+        return;
+      }
+      if (ext==='csv' && file.size>16*1024*1024 && !PlanFocus.detects(await file.slice(0,65536).text())) {
+        throw Error('Choose a CSV up to 16 MiB, or a Microsoft FOCUS export up to 96 MiB.');
+      }
       const buffer=await file.arrayBuffer();
       if (!valid()) return;
       if (ext==='xlsx') {
@@ -785,6 +959,7 @@
           ${active()?'<p>This will replace the current plan. Save it first if needed.</p>':''}`,'Open plan',()=>setPlan(project,baseline,true,false));
         return;
       }
+      if (PlanFocus.detects(content)) return focusPreview(content);
       const records=PlanImport.csv(content);
       await mapSheet({sheets:['CSV'],read:async()=>records},'CSV',job);
     } catch (e) {
@@ -936,6 +1111,7 @@
       if (!valid()) return;
       if (records.length<2) throw Error('Choose a sheet with a header and at least one data row.');
       const best=bestHeader(records);
+      if (PlanFocus.detects(records[best].cells.join(","))) return focusPreview(records.slice(best));
       if(PlanAnswers.recognizes(records[best].cells)) {
         try {
           previewAnswers(records[best].cells,records.slice(best+1));

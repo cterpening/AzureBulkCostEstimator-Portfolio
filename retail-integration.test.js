@@ -26,6 +26,10 @@ test("integration selectors are read-only, price-free and tied to distinct guide
     if (r.multiplier) fields.push("multiplier");
     if (r.global) fields.push("global");
     if (r.regionalPair) fields.push("regionalPair");
+    if (r.zone) fields.push("zone");
+    if (r.productId) fields.push("productId");
+    if (r.usageNote) fields.push("usageNote");
+    if (r.blockedRegions) fields.push("blockedRegions");
     assert.deepEqual(Object.keys(r).sort(), fields.sort());
     assert.ok(Object.isFrozen(r));
     assert.ok(r.sku.length <= 80);
@@ -43,11 +47,12 @@ test("integration selectors are read-only, price-free and tied to distinct guide
 // Generate fictional offers in memory. Never query the network from a test.
 const at = Date.parse("2026-05-01T00:00:00Z");
 const id = "00000000-0000-4000-8000-000000000007";
-const region = rule => rule.global ? "Global" : "eastus";
+const region = rule => rule.zone || (rule.global ? "Global" : "eastus");
 function offer(rule) {
   return {
     serviceName:rule.apiService, productName:rule.product, skuName:rule.apiSku,
     meterName:rule.meter, unitOfMeasure:rule.apiUnit, armRegionName:region(rule),
+    ...(rule.productId ? {productId:rule.productId} : {}),
     isPrimaryMeterRegion:true, type:"Consumption", currencyCode:"USD",
     effectiveStartDate:"2026-01-01T00:00:00Z", meterId:id, tierMinimumUnits:0,
     retailPrice:0.125, unitPrice:0.125

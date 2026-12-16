@@ -51,12 +51,12 @@ private inventories, credentials and price data outside the repository.
   [pooled zones](check_dns_zones.py), [managed nodes](check_managed_nodes.py)
   and [hourly charges](check_account_hours.py). Record pricing exceptions
   and regional gaps in [service coverage](SERVICE-COVERAGE.md#what-the-checks-establish).
-- [x] Match 1,316 SKU and unit combinations for 122 guides plus VM
+- [x] Match 1,332 SKU and unit combinations for 124 guides plus VM
   compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,316 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,332 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -78,8 +78,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the eight
-  starting units without a built-in match. Verify 1,316 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the four
+  starting units without a built-in match. Verify 1,332 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Review several pasted prices together](check_retail.py). Keep each
   response with its query and entry time across pages, searches and retries.
@@ -163,8 +163,12 @@ private inventories, credentials and price data outside the repository.
   10,000 priced rows through a [reversed workbook](check_foundry.py).
   [Check regional rates](check_foundry_prices.py) against Microsoft's table.
   Model tokens, tools and monitoring are separate.
-- [ ] Expand coverage for the six guides without built-in offers and the
-  two that only cover another unit (Azure Local and IoT Central). Prioritize grant and tier calculations,
+- [x] Check [fixed periods](check_edge_months.py) for Azure Local and IoT Central.
+  Price [Network Protection](check_protection_prices.py) and [Communication
+  Services](check_communication_prices.py) with verified billing regions.
+  All 131 guides with built-in offers now have a starting-unit lookup.
+- [ ] Investigate published meters for Azure Migrate, Entra ID, Entra Workload ID
+  and Power BI Pro. Keep unverified commitments on quotes. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.
@@ -362,7 +366,7 @@ Use these as offline test cases. Keep downloads outside the published site.
 Start with the first two cases when testing the input sheets. No Azure
 deployment is needed. Keep imported usage separate from a monthly forecast.
 
-- [ ] **WEB-11 · Keep the original inventory when resolving service names.**
+- [x] **WEB-11 · Keep the original inventory when resolving service names.**
   Filter the [FOCUS 1.0 sample](https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data/blob/adbdd17a132984d6e8583c149c236d2199c3f5bc/FOCUS-1.0/README.md)
   (`focus_sample_100000.csv.gz`) to Microsoft. Test the 45 resource-type
   counts, then 546 distinct resource IDs. Reimport a corrected sheet twice
@@ -371,10 +375,14 @@ deployment is needed. Keep imported usage separate from a monthly forecast.
   and 48 of 62 Key Vault lines describe Defender. Require meter confirmation
   before assigning rates. Preserve all 1,770 resource and price ID pairs.
 
-  Partial check in v0.2 using a local projection of the sample. Two CSV
-  returns retained 546 planner rows and left three regions blank. A separate
-  projection retained 1,770 resource and price pairs as planner rows.
-  Preserving the full source IDs and enforcing meter confirmation remain open.
+  The [public sample check](check_focus_sample.py) passed in Chromium. It
+  verified all three views through Excel, CSV and saved plans. Correcting
+  46 single-charge disks twice retained 546 IDs and three region conflicts.
+  Historical usage and prices are excluded. Confirm a service and billing
+  unit before assigning a price. [Bulk tests](check_focus_inventory.py)
+  keep 10,000 original pairs through mapping, undo and repeated returns.
+  Mixed summaries require a coverage decision. Imports are limited to one
+  account and period and require resource and price IDs.
 
 - [x] **WEB-12 · Test real names that break the paste preview.**
   Use [Microsoft FinOps v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15)

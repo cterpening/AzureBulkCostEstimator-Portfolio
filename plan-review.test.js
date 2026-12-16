@@ -108,7 +108,7 @@ test("alternate guidance is specific to the service and billing unit", () => {
 
 test("each optional charge can link to an exact existing meter, with no new quantity or duplicate cost", () => {
   const targets = expected.map(({service, unit}, i) => row("target-" + i, service, {
-    unit, sku:expected[i].label==="Access reviewers"?"P2":"Example", region: ["Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra"].includes(service) ? "eastus" : "westus", quantity: i + 1
+    unit, sku:expected[i].label==="Access reviewers"?"P2":"Example", region: ["Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra","DDoS Protection"].includes(service) ? "eastus" : "westus", quantity: i + 1
   }));
   const before = Object.freeze([...owners, ...targets]);
   const changes = expected.map(({id, label}, i) => ({id, label, link: targets[i].id}));
@@ -140,8 +140,12 @@ test("draft creation preserves every charge's service and unit without copying c
     assert.equal(target.parentService, owner.service);
     assert.equal(target.service, service);
     assert.equal(target.unit, unit);
-    assert.equal(target.region, service === owner.service ? owner.region : "");
-    assert.equal(target.sku, expected[index].label === "Access reviewers" ? "P2" : "");
+    const calls=service==="Communication Services";
+    const global=calls && ["mixed recording minute","recorded participant-minute","caption minute"].includes(unit);
+    assert.equal(target.region, global?"Global":service === owner.service ? owner.region : "");
+    const sku=calls && ({"recorded participant-minute":"Unmixed audio","caption minute":"Closed captions",
+      "chat message sent":"Basic chat messages","email sent":"Email sends","MB of email data":"Email transfer"})[unit];
+    assert.equal(target.sku, expected[index].label === "Access reviewers" ? "P2" : sku||"");
     assert.equal(target.source, "missing");
     assert.equal(target.included, 0);
     for (const field of ["quantity", "usage", "rate"]) assert.equal(target[field], null);

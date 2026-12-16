@@ -50,7 +50,7 @@
     [['4 cores × 100 hours',100],['8 cores × 730 hours',1460]]);
   add(compute,'Azure Local',['Stack HCI','Azure Stack HCI','Microsoft.AzureStackHCI/clusters'],
     'azure-local','physical core-month','Service fee','Physical cores','Months per physical core',
-    'Use the physical core inventory of each connected host. Separate systems with different subscription terms.',
+    'For the 30-day offer count only physical cores eligible for all 30 billable days. Use core-days for other periods. Verify L1, L2, OEM and trial eligibility.',
     'Check hardware costs, license benefits and any included guest rights.');
   add(operations,'Monitor',['Azure Monitor Logs','Monitor Logs'],
     'monitor','GB','Analytics Logs ingestion','Workspaces','Billable GB per workspace',

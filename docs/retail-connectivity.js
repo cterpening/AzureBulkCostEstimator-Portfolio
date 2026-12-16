@@ -1,5 +1,5 @@
-// Public meter identifiers only. These offers require the literal Global
-// billing region and a fresh primary Consumption response.
+// Public meter identifiers only. Most connectivity meters use Global.
+// DDoS plans require the actual plan billing region.
 (() => {
   "use strict";
   const rules = [];
@@ -12,6 +12,37 @@
   function grant(allowanceScope, ...thresholds) {
     return {allowanceScope, freeFirst:true, thresholds:Object.freeze(thresholds)};
   }
+
+  // https://azure.microsoft.com/en-us/pricing/details/ddos-protection/
+  // https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-pricing-guide
+  // 730 times the exact hourly price matches the published monthly plan
+  // and resource rates. The API's flat resource meter omits the 100 IPs
+  // included in each plan. Do not apply it directly to the full IP count.
+  const blockedRegions = Object.freeze([
+    "australiacentral2", "brazilsoutheast", "denmarkeast", "francesouth",
+    "germanynorth", "norwayeast", "norwaywest", "qatarcentral", "saudiarabiaeast",
+    "southeastasia3", "switzerlandnorth", "switzerlandwest"
+  ]);
+  const plan = "Network Protection", api = "Azure DDOS Protection";
+  function protection(sku, unit, suffix, options) {
+    rules.push(Object.freeze({
+      service:"DDoS Protection", sku, unit, apiService:api, product:api,
+      apiSku:plan, meter:plan + " " + suffix, apiUnit:"1 Hour", regionalPair:true, blockedRegions,
+      ...options
+    }));
+  }
+  protection("Network Protection (730 h)", "plan-month", "Plan", {
+    fullMonth:true, multiplier:730,
+    usageNote:"Count the plan once across all linked networks and subscriptions. Use one full month per plan. For partial months use actual billed plan-hours."
+  });
+  protection(plan, "plan-hour", "Plan", {
+    usageNote:"For a partial month enter the hours the plan was active. Verify any excess IP charges separately for the same period."
+  });
+  protection("All protected IPs (730 h)", "protected IP-month", "Resource", {
+    fullMonth:true, multiplier:730, publishedGrant:true,
+    ...grant("one Network Protection plan across subscriptions", 100),
+    usageNote:"Group all distinct IPs covered for the full month under one plan in its billing region. Include the first 100. For changing counts or partial months use a quote."
+  });
 
   // https://azure.microsoft.com/en-us/pricing/details/azure-maps/
   // https://learn.microsoft.com/en-us/azure/azure-maps/understanding-azure-maps-transactions

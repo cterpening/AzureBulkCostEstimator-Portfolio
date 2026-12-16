@@ -113,8 +113,9 @@
       regional=batch.filter(i=>i.row.region===row.region);
       const sharedLabel=qty(regional.length)+' matching '+row.service+' rows '+(row.region?'in '+row.region:'with no region');
       const atLimit=current().rows.length>=10000;
+      const sourceSummary=selected.overlap && label==='FOCUS charge coverage';
       const volume=selected.overlap && label==='DNS volume bands';
-      const status={open:'Pending',linked:'Linked',excluded:volume?'Separate scopes confirmed':selected.overlap?'Distinct usage confirmed':'Excluded'}[state];
+      const status={open:'Pending',linked:'Linked',excluded:sourceSummary?'Coverage confirmed':volume?'Separate scopes confirmed':selected.overlap?'Distinct usage confirmed':'Excluded'}[state];
       const source=globalThis.PlanChargeGuides?.[row.service]?.source || PlanServices.profiles[row.service]?.url;
       $('review-detail').innerHTML=`
         <div class="review-owner">
@@ -132,13 +133,13 @@
           ${reason && state!=='excluded'?`<small>Recorded reason · ${esc(reason)}</small>`:''}
           <div id="review-reference"></div>
         </div>
-        <small id="review-overlap">${selected.overlap?'This review does not remove usage or change the total. Edit any overlapping rows first.':selected.retired?'The starting meter changed. Clear this previous decision to finish reviewing it.':targets.length?
+        <small id="review-overlap">${sourceSummary?'This decision records which charges you reviewed. Add missing charges before confirming.':selected.overlap?'This review does not remove usage or change the total. Edit any overlapping rows first.':selected.retired?'The starting meter changed. Clear this previous decision to finish reviewing it.':targets.length?
           `${qty(targets.length)} compatible ${targets.length===1?'row':'rows'}. Check existing coverage before adding a charge.`:
           'No existing row matches the service and unit.'}</small>
         ${atLimit && !selected.retired && !selected.overlap?'<small class="issues">The plan has reached 10,000 rows. Link an existing charge or make space before adding a draft.</small>':''}
         <label>Decision<select id="review-action">
           <option value="">Choose an action…</option>
-          ${volume?'<option value="exclude">Confirm independent billing scopes</option>':selected.overlap?'<option value="exclude">Confirm distinct usage</option>':selected.retired?'':`<option value="link" ${targets.length?'':'disabled'}>Link an existing row</option>
+          ${sourceSummary?'<option value="exclude">Confirm charge coverage</option>':volume?'<option value="exclude">Confirm independent billing scopes</option>':selected.overlap?'<option value="exclude">Confirm distinct usage</option>':selected.retired?'':`<option value="link" ${targets.length?'':'disabled'}>Link an existing row</option>
           <option value="split" ${targets.length>=2?'':'disabled'}>Link multiple existing rows</option>
           <option value="draft" ${atLimit?'disabled':''}>Add a linked draft</option>
           <option value="exclude">Exclude with a reason</option>`}
@@ -164,7 +165,7 @@
           </label>
         </div>
         <div id="review-exclude" hidden>
-          <label>${volume?'Why do these bands apply separately?':selected.overlap?'How are these readings separate?':'Why does this charge not apply?'}<input type="text" maxlength="160" id="review-reason" placeholder="${volume?'e.g. Separate subscriptions':selected.overlap?'e.g. Separate workloads':'e.g. Included in our agreement'}" value="${esc(reason||'')}"></label>
+          <label>${sourceSummary?'Which charges are covered or excluded?':volume?'Why do these bands apply separately?':selected.overlap?'How are these readings separate?':'Why does this charge not apply?'}<input type="text" maxlength="160" id="review-reason" placeholder="${sourceSummary?'e.g. Disk operations on a separate row':volume?'e.g. Separate subscriptions':selected.overlap?'e.g. Separate workloads':'e.g. Included in our agreement'}" value="${esc(reason||'')}"></label>
           <small>Reasons appear in input sheets and reports. Leave out confidential details.</small>
           <label class="inline" ${batch.length>1?'':'hidden'}><input type="checkbox" id="review-batch">
             <span>Use this reason for all ${qty(batch.length)} undecided “${esc(label)}” reviews for ${esc(row.service)} matching these filters, including this one.</span>
@@ -513,7 +514,7 @@
       }
       if (action==='exclude') {
         const reason=$('review-reason').value.trim();
-        title=selected.overlap && selected.label==='DNS volume bands'?'Confirm separate scopes':selected.overlap?'Confirm distinct usage':$('review-batch').checked?'Exclude '+qty(batch.length):'Exclude charge';
+        title=selected.label==='FOCUS charge coverage'?'Confirm charge coverage':selected.overlap && selected.label==='DNS volume bands'?'Confirm separate scopes':selected.overlap?'Confirm distinct usage':$('review-batch').checked?'Exclude '+qty(batch.length):'Exclude charge';
         ready=!!reason && (selected.state!=='excluded' || selected.reason!==reason);
       }
       if (action==='reset') {

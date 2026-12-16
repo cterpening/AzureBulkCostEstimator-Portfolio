@@ -19,12 +19,16 @@ from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
 from check_capacity_offers import run_capacity_offers
 from check_catalog import run_catalog, run_mixed_inventory
+from check_communication_calls import run_communication_calls
 from check_companions import run_companions
 from check_cosmos import run_cosmos
+from check_ddos_plans import run_ddos_plans
 from check_dns_zones import run_dns_zones
+from check_edge_windows import run_edge_windows
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
 from check_fabric import run_fabric
+from check_focus_inventory import run_focus_inventory
 from check_foundry import run_foundry
 from check_grant_review import run_grant_review
 from check_groups import run_groups
@@ -97,6 +101,9 @@ with sync_playwright() as p:
     run_starter_lists(new, upload, download, submit)
     run_analytics_usage(new, upload, download, submit)
     run_account_hours(new, upload, download, submit)
+    run_edge_windows(new, upload, download, submit)
+    run_ddos_plans(new, upload, download, submit)
+    run_communication_calls(new, upload, download, submit)
     run_dns_zones(new, upload, download, submit)
     run_managed_nodes(new, upload, download, submit)
     run_usage(new, upload, download, submit)
@@ -118,6 +125,7 @@ with sync_playwright() as p:
     run_regions(new, upload, download, submit)
     run_fabric(new, upload, download, submit)
     run_foundry(new, upload, download, submit)
+    run_focus_inventory(new, upload, download, submit)
     run_groups(new, upload, download, submit)
     run_allowances(new, upload, download, submit)
     run_capacity_offers(new, upload, download, submit)

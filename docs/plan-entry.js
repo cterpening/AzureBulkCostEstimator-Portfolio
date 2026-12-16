@@ -102,7 +102,7 @@
     const original=editId?project.rows.find(r=>r.id===editId):null;
     if ((!original||copy) && project.rows.length>=10000) return toast('The maximum is 10,000 rows per plan.');
     const row=original?{...original}:{id:id(),name:'',service,unit:o(service,0),region:'',sku:'',quantity:1,usage:null,included:0,rate:null,source:'missing'};
-    if (copy) { delete row.checks; row.id=id(); row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy'; }
+    if (copy) { delete row.inventorySource;delete row.checks; row.id=id(); row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy'; }
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
@@ -112,7 +112,15 @@
     let lookupAmount=priceUnits?row.rate:null;
     const rateValue=()=>priceUnits?lookupAmount:numeric('rate');
     let activeUntil=row.quoteUntil, confirmUsage=row.confirmUsage, savedTerms=hasQuote(row);
+    const ref=row.inventorySource;
     dialog(original&&!copy?'Edit charge':'Add a resource',`
+      ${ref?`<div class="preview-box source-info"><strong>Verify the billing meter</strong>
+        <p>${esc(ref.service)} · ${esc(ref.type)} · ${esc(ref.charge)}</p>
+        <small>Source unit ${esc(ref.unit)} · Regions ${esc(ref.regions)} · ${qty(ref.lines)} billing ${ref.lines===1?'line':'lines'}</small>
+        <details><summary>Source IDs and counts</summary>
+        ${ref.resource?esc(ref.resource):qty(ref.resources)+' distinct resources'}
+        ${ref.price?'<br>Source price ID '+esc(ref.price):''}</details>
+        <small>Choose the actual service and unit. Check the billing region and enter forecast usage separately.</small></div>`:''}
       <div class="form-grid">
         <label>Service<select id="service">${PlannerUI.serviceOptions(selected)}</select></label>
         <label>Resource name<input id="resource" maxlength="128" value="${esc(row.name)}" placeholder="Optional"></label>
@@ -223,7 +231,7 @@
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=rateValue();
-      return {id:row.id,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
+      return {id:row.id,inventorySource:ref,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
         matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,
         priceUnits:rate!==null && source==='lookup'?priceUnits:undefined,
         primaryRegion:rate!==null && source==='lookup'?primaryRegion:undefined,name:key('resource')||charge,
@@ -345,7 +353,7 @@
           const b=document.createElement('button');
           b.type='button';b.textContent=choice.label;
           b.onclick=()=>{
-            try { $('usage').value=fromEach(choice.value);preview(); }
+            try { $('usage').value=fromEach(choice.value);updateLookup();preview(); }
             catch(e) { error(e.message); }
           };
           $('suggestions').append(b);
@@ -363,7 +371,7 @@
         $('usage').value='';
         confirmUsage=true;
       }
-      usageGuidance(true);
+      updateLookup();usageGuidance(true);
     };
     function guidance() {
       const service=key('service');
@@ -417,7 +425,7 @@
     }
     $('method').onchange=method;
     $('factor-a').oninput=$('factor-b').oninput=calculation;
-    click('apply-usage',()=>{ $('usage').value=calculated;preview(); });
+    click('apply-usage',()=>{ $('usage').value=calculated;updateLookup();preview(); });
     function clearAmounts() {
       if (numeric('usage')!==null) confirmUsage=true;
       if (confirmUsage || numeric('included')>0) $('unit-note').hidden=false;
@@ -486,7 +494,7 @@
     for (const k of ['quantity','usage','rate','bands','included','resource','custom','sku','region','meter-id']) {
       $(k).oninput=()=>{
         if (['sku','region','custom','meter-id'].includes(k)) {invalidateRate();updateLookup();}
-        if (k==='included') updateLookup();
+        if (['included','quantity','usage'].includes(k)) updateLookup();
         if (k==='quantity') calculation();
         if (k==='rate'||k==='bands') {
           if (source==='lookup' && (k==='bands' || $('bands').value)) {

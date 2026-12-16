@@ -31,7 +31,7 @@ function paste(text,services) {
 const plan=rows=>({name:"Synthetic rates",rows,budget:null});
 
 test("each new infrastructure offer requires the exact product, unit, location and tier schedule",()=>{
-  assert.equal(rules.length,78);
+  assert.equal(rules.length,80);
   for (const r of rules) {
     const row={id:"a",name:r.service,service:r.service,unit:r.unit,sku:r.sku,quantity:1,usage:1,
       rate:null,source:"missing",included:0,region:r.zone||(r.global?"Global":"eastus"),
@@ -39,7 +39,7 @@ test("each new infrastructure offer requires the exact product, unit, location a
     const first=item(r,r.freeFirst?0:0.25);
     const tiers=(r.thresholds||[]).map(min=>item(r,0.01,min));
     const quote=retail.read(row,page(first,...tiers),now);
-    assert.equal(quote.rate,r.freeFirst?0:r.service==="Azure Files"?182.5:0.25);
+    assert.equal(quote.rate,r.freeFirst?0:r.service==="Azure Files"?182.5:r.fullMonth?7.5:0.25);
     for (const patch of [{unitOfMeasure:"1 Pack"},{productName:"Other family"},{armRegionName:"wrong"}]) {
       assert.throws(()=>retail.read(row,page({...first,...patch},...tiers),now));
     }
