@@ -44,7 +44,7 @@
     {
       name: "Managed Redis", category: "Databases", unit: "cache-hour", sku: "Balanced B3, high availability",
       quantity: "Caches", usage: "Hours per cache",
-      hint: "Read the size and availability mode for each cache. Split the month into separate rows if either setting changed.",
+      hint: "Divide billed minutes from creation to deletion by 60. Split time by cache size, availability mode and region.",
       check: "Use a cache rate that includes the selected node count. Price each geo-replicated cache in its own region.",
       aliases: ["Azure Managed Redis", "AMR"],
       url: pricing("managed-redis")

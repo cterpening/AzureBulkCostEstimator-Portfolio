@@ -115,7 +115,8 @@ def run_evidence(new, upload, download, submit):
                 {
                     "scope": f"test-{index}",
                     "bands": " | ".join(
-                        f"{minimum}=0.000000001" for minimum in rule["thresholds"]
+                        f"{minimum}=0.000001" if rule.get("maxUsage") else f"{minimum}=0.000000001"
+                        for minimum in rule["thresholds"]
                     ),
                 }
                 if rule.get("thresholds")
@@ -123,7 +124,8 @@ def run_evidence(new, upload, download, submit):
             ),
             "sku": rule["sku"],
             "unit": rule["unit"],
-            "usage": 5000000 + (rule["thresholds"][0] if rule.get("freeFirst") else 0),
+            "usage": (5000 if rule.get("maxUsage") else 5000000)
+            + (rule["thresholds"][0] if rule.get("freeFirst") else 0),
             "included": 0,
             "rate": 0 if rule.get("freeFirst") else 0.000000001,
             "source": "lookup",
@@ -152,7 +154,8 @@ def run_evidence(new, upload, download, submit):
     )
     pg.locator("#dialog-title", has_text="Open saved plan").wait_for()
     submit(pg)
-    # 5 million billable units times 1 nanodollar gives half a cent per line.
+    # 5 million billable units at one nanodollar or 5,000 at one
+    # microdollar for volume-limited schedules both give half a cent.
     assert pg.inner_text("#monthly") == f"${len(rows) / 100:.2f}"
     for fmt in ("csv", "xlsx"):
         pg.click("#input-sheet")

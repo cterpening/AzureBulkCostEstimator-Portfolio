@@ -145,8 +145,10 @@
   // Compact change detector for a local review, not proof of authenticity.
   // Prices, readings and display names can change without changing coverage.
   function stamp(row, label) {
-    const text = JSON.stringify([row.id, label, row.service, row.unit, row.region, row.sku,
-      row.meterId, row.quantity, row.scope]);
+    return fingerprint(JSON.stringify([row.id, label, row.service, row.unit, row.region, row.sku,
+      row.meterId, row.quantity, row.scope]));
+  }
+  function fingerprint(text) {
     let a = 2166136261, b = 5381;
     for (let i=0; i<text.length; i++) {
       a = Math.imul(a ^ text.charCodeAt(i), 16777619);
@@ -258,7 +260,7 @@
   }
 
   function matches(item, row) {
-    if (!row || item.retired || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
+    if (!row || item.retired || item.allowance || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
     if (["DocumentDB","Cosmos DB"].includes(item.row.service) && item.row.service===row.service &&
         item.row.region!==row.region) return false;
     if (tierLinked(item.row) && item.row.service===row.service) {
@@ -297,21 +299,91 @@
     item.state="linked";
     item.detail=check.links ? check.links.length+" linked rows" : name;
   }
-  function inspect(rows) {
+  // A repeated grant has one review, regardless of how many rows draw on
+  // it. Attach the decision to a stable ID and sign every member's scope,
+  // route and meter so a later regrouping requires a fresh review.
+  const grantLabel="Duplicate free allowance";
+  function repeatedGrants(rows,byId,now) {
+    const owners=new Map();
+    if (!rows.some(r=>r.source==="lookup" && r.rate===0 && r.scope && r.bands)) return owners;
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    for (const allowance of retail.allowanceRisks(rows,now)) {
+      const ids=allowance.rowIds.slice().sort();
+      const token=fingerprint(JSON.stringify([allowance.key,allowance.units,ids.map(id=>{
+        const row=byId.get(id);
+        return [id,row.scope.trim().toLowerCase(),row.region,row.sku,row.matchedMeter];
+      })]));
+      const hint=allowance.scopes.length+" pricing groups each start a free tier of "+
+        allowance.units.toLocaleString("en-US")+" "+allowance.unit+" for "+allowance.scopeLabel+
+        ". Combine matching groups billed together or confirm separate entitlements. "+
+        "If one allowance spans different meters or regions, use a verified quote.";
+      owners.set(ids[0],{label:grantLabel,service:allowance.service,unit:allowance.unit,hint,allowance,token});
+    }
+    return owners;
+  }
+  function mergeAllowance(rows,key,fromScope,toScope,now=Date.now()) {
+    const byId=new Map(rows.map(row=>[row.id,row]));
+    if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
+    const entry=[...repeatedGrants(rows,byId,now)].find(([,v])=>v.allowance.key===key);
+    if (!entry) throw Error("The allowance changed. Review the current groups.");
+    const [owner,{allowance}]=entry;
+    if (fromScope===toScope || !allowance.scopes.includes(fromScope) || !allowance.scopes.includes(toScope)) {
+      throw Error("Choose two different current pricing groups.");
+    }
+    const from=fromScope.toLowerCase(), to=toScope.toLowerCase();
+    const updated=rows.map(row=>{
+      let next=row;
+      if (row.id===owner && row.checks?.some(c=>c.label===grantLabel)) {
+        next={...row,checks:row.checks.filter(c=>c.label!==grantLabel)};
+        if (!next.checks.length) delete next.checks;
+      }
+      return row.scope?.trim().toLowerCase()===from?{...next,scope:toScope}:next;
+    });
+    // The normal group calculation checks units, route, region, source,
+    // meter identity, every tier and the combined volume ceiling.
+    const plan=model.calculate({name:"Combined allowance",budget:null,rows:updated});
+    const group=plan.pricingGroups.find(g=>g.scope.toLowerCase()===to);
+    if (!group || group.issue) throw Error(group?.issue || "Check these groups before combining.");
+    return updated;
+  }
+
+  // One reviewed decision may cover thousands of groups and rows. For
+  // reports mark every affected charge while counting the decision once.
+  function grantReview(items) {
+    const byId=new Map(), byScope=new Map();
+    let pending=false;
+    for (const {allowance,state} of items) {
+      if (!allowance) continue;
+      if (state==="open") pending=true;
+      const status=state==="open"?"Check for duplicate allowance":"Separate allowances confirmed";
+      for (const id of allowance.rowIds) byId.set(id,status);
+      for (const name of allowance.scopes) byScope.set(name.toLowerCase(),status);
+    }
+    return {byId,byScope,pending};
+  }
+
+  function inspect(rows,now=Date.now()) {
     const byId = new Map(rows.map(r=>[r.id,r]));
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
+    const grants=repeatedGrants(rows,byId,now);
     const result = {items:[], open:0, linked:0, excluded:0, total:0};
     for (const row of rows) {
-      const list = choices(row);
+      const grant=grants.get(row.id);
+      const list = grant?[grant,...choices(row)]:choices(row);
       const checks = row.checks===undefined ? [] : validate(row.checks,row.id);
       for (const meter of list) {
         const {label,unit,hint} = meter;
         const item = {row, label, unit, service:meter.service||row.service, hint,
           state:"open", detail:"Confirm whether this charge applies."};
+        if (meter.allowance) {
+          item.allowance=meter.allowance;
+          item.detail="Verify that each pricing group has its own allowance.";
+        }
         const check = checks.find(c=>c.label===label);
         if (check) {
           Object.assign(item,decisionFields(check));
-          if (check.owner!==stamp(row,label)) item.detail="The original quantity or billing details changed. Review again.";
+          if (check.owner!==(meter.token||stamp(row,label))) item.detail="The original quantity or billing details changed. Review again.";
+          else if (meter.allowance && !check.reason) item.detail="Confirm the billing scopes again.";
           else if (check.reason) {
             item.state="excluded";
             item.detail=check.reason;
@@ -322,7 +394,9 @@
       }
       // Never reuse a decision after switching to an unrelated guide.
       for (const record of checks) {
-        if (list.some(c=>c.label===record.label)) continue;
+        // A settled or expired grant no longer consumes two allowances.
+        // Its prior justification cannot cover a different set of scopes.
+        if (record.label===grantLabel || list.some(c=>c.label===record.label)) continue;
         result.items.push({row,label:record.label,unit:"",service:"",retired:true,
           ...decisionFields(record),state:"open",hint:"Clear this old decision. Review any existing charge separately.",
           detail:"This charge is no longer in the selected guide."});
@@ -335,11 +409,12 @@
 
   // Build new records on copies. An invalid change aborts a batch without
   // partially applying it. Targets are original rows, never implicit matches.
-  function apply(rows,changes) {
+  function apply(rows,changes,now=Date.now()) {
     const byId = new Map(rows.map(r=>[r.id,r]));
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
     const changed = new Map(), added = [], seen = new Set();
     const ids = new Set(byId.keys());
+    let grants;
     for (const change of changes) {
       const {id,label,link,links,reason,add,reset}=change;
       const row=byId.get(id);
@@ -351,14 +426,16 @@
       if (actions.length!==1 || !exactFields(change,["id","label",...actions]) || (reset!==undefined && reset!==true)) {
         throw Error("Choose one action for this charge.");
       }
-      const meter=choices(row).find(m=>m.label===label);
+      if (label===grantLabel) grants??=repeatedGrants(rows,byId,now);
+      const meter=label===grantLabel ? grants.get(id) : choices(row).find(m=>m.label===label);
       const prior=changed.get(id)||row;
       const checks=(prior.checks||[]).filter(c=>c.label!==label);
       if (reset) {
         if (!prior.checks?.some(c=>c.label===label)) throw Error("No existing decision to clear.");
       } else {
         if (!meter) throw Error("Choose a related charge from the current guide.");
-        const record={label,owner:stamp(row,label)};
+        if (meter.allowance && reason===undefined) throw Error("Confirm separate allowances with a reason or combine compatible groups.");
+        const record={label,owner:meter.token||stamp(row,label)};
         if (reason!==undefined) record.reason=reason;
         else {
           const service=meter.service||row.service, unit=meter.unit;
@@ -395,6 +472,6 @@
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,linkIds,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
+  globalThis.PlanReview=Object.freeze({inspect,apply,mergeAllowance,grantReview,matches,validate,linkIds,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();

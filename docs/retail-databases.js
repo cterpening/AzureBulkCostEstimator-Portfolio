@@ -163,11 +163,36 @@
   // https://azure.microsoft.com/en-us/pricing/details/cache/
   // https://azure.microsoft.com/en-us/pricing/details/managed-redis/
   // Standard prices cover its primary and secondary together. Premium
-  // multi-replica/shard pricing needs a different scope and quote. The
-  // Managed Redis meter does not identify one-node versus two-node prices.
+  // multi-replica/shard pricing needs a different scope and quote.
   for (const sku of ["C0", "C1", "C2", "C3", "C4", "C5", "C6"]) {
     add("Cache for Redis", "Standard " + sku, "cache-hour", "Redis Cache",
       "Azure Redis Cache Standard", sku, sku + " Cache Instance", "1 Hour");
+  }
+
+  // https://azure.microsoft.com/en-us/pricing/details/managed-redis/
+  // https://learn.microsoft.com/en-us/azure/redis/planning-faq
+  // Both PAYG choices use the single Cache Instance meter. Check the
+  // complete two-node price against the published HA column independently
+  // with check_managed_redis.py --live. Omit API-only sizes such as X1.
+  for (const [tier,letter,sizes] of [
+    ["Balanced","B",[0,1,3,5,10,20,50,100,150,250,350,500,700,1000]],
+    ["Memory Optimized","M",[10,20,50,100,150,250,350,500,700,1000,1500,2000]],
+    ["Compute Optimized","X",[3,5,10,20,50,100,150,250,350,500,700]],
+    ["Flash Optimized","A",[250,500,700,1000,1500,2000,4500]]
+  ]) {
+    for (const size of sizes) for (const ha of [true,false]) {
+      const apiSku=letter+size;
+      const availability=ha?"high availability":"non-HA";
+      const preview=letter==="A" || size>=350;
+      rules.push(Object.freeze({
+        service:"Managed Redis",sku:tier+" "+apiSku+", "+availability,unit:"cache-hour",
+        apiService:"Redis Cache",product:"Azure Managed Redis - "+tier,apiSku,
+        meter:apiSku+" Cache Instance",apiUnit:"1 Hour",...(ha?{multiplier:2}:{}),
+        usageNote:(ha?"Two-node PAYG price per cache. ":"One-node PAYG price for development or testing. ")+
+          "Count each cache once. Divide billed minutes by 60. Separate regions and changes of size or availability."+
+          (preview?" Check preview eligibility and regional access.":"")
+      }));
+    }
   }
 
   globalThis.RetailDatabases = Object.freeze(rules);

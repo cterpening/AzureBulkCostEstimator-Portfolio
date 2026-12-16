@@ -48,7 +48,11 @@ test("the offline database catalog contains distinct, immutable SKU and unit cho
     const key = JSON.stringify([service, sku, unit]);
     assert.ok(!keys.has(key), key);
     keys.add(key);
-    if (rule.multiplier) {
+    if (service === "Managed Redis") {
+      assert.equal(rule.multiplier ?? 1, sku.endsWith(", high availability") ? 2 : 1, key);
+      assert.equal(rule.apiUnit, "1 Hour", key);
+      assert.equal(rule.meter, rule.apiSku + " Cache Instance", key);
+    } else if (rule.multiplier) {
       assert.equal(rule.apiSku, "1 vCore", key);
       assert.equal(rule.apiUnit, "1 Hour", key);
       assert.equal(Number(sku.match(/\d+(?= vCores)|(?<=[A-Z])\d+/)[0]), rule.multiplier, key);
@@ -126,7 +130,7 @@ test("serverless request units and two-node Standard caches keep their native ch
     { ...cache, ...quote(cache, standard), id: "cache" }
   ])).total, 5150);
   for (const service of ["Cosmos DB", "SQL Database", "SQL Managed Instance", "SQL Elastic Pool",
-    "DocumentDB", "Managed Instance for Apache Cassandra", "Managed Redis"]) {
+    "DocumentDB", "Managed Instance for Apache Cassandra"]) {
     assert.throws(() => retail.request(row(service)), /quote/, service);
   }
 });
@@ -163,4 +167,42 @@ test("DocumentDB combines an M30 quote with regional storage by billed shard, le
   assert.equal(review.inspect(restored).linked,1);
   assert.equal(model.calculate(plan(restored)).total,146400);
   assert.equal(model.calculate(files.open(files.save(project),now+86400000).project).total,null);
+});
+
+test("Managed Redis PAYG pairs use one base meter per size with explicit whole-cache pricing",()=>{
+  const tiers = {
+    "Memory Optimized":["M", "10 20 50 100 150 250 350 500 700 1000 1500 2000"],
+    "Balanced":["B", "0 1 3 5 10 20 50 100 150 250 350 500 700 1000"],
+    "Compute Optimized":["X", "3 5 10 20 50 100 150 250 350 500 700"],
+    "Flash Optimized":["A", "250 500 700 1000 1500 2000 4500"]
+  };
+  const drafts=[], results=[], urls=new Set();
+  for (const [tier,[prefix,sizes]] of Object.entries(tiers)) for(const size of sizes.split(" ")){
+    const name=prefix+size, product="Azure Managed Redis - "+tier;
+    const response=page("Redis Cache",product,name,name+" Cache Instance","1 Hour",0.125);
+    for (const ha of [false,true]){
+      const sku=tier+" "+name+(ha?", high availability":", non-HA");
+      const input={...row("Managed Redis",sku),id:"cache-"+drafts.length,quantity:3,usage:10.5};
+      const req=retail.request(input);
+      urls.add(retail.url(req));
+      results.push(retail.select(req,response,checkedAt,now));
+      drafts.push(input);
+      assert.equal(quote(input,response).rate,ha?0.25:0.125);
+      for(const wrong of [{productName:"Azure Redis Cache Standard"},{skuName:"X1"},
+        {unitOfMeasure:"1 GB"},{meterName:name+" Shard"},{armRegionName:"westus"},{type:"Reservation"}]){
+        assert.throws(()=>quote(input,{...response,Items:[{...response.Items[0],...wrong}]}));
+      }
+    }
+  }
+  assert.equal(urls.size,44);
+  assert.equal(retail.options("Managed Redis").length,88);
+  const review=retail.preview(drafts,{kind:retail.resultsKind,results:results.reverse()},now);
+  assert.equal(review.matched.length,88);
+  const rows=retail.apply(drafts,review.matched,now);
+  const totals=model.calculate(plan(rows));
+  assert.equal(totals.total,44*(394+788));
+  assert.ok(totals.rows.every((r,i)=>r.cost===(i%2?788:394) && r.billed===31.5));
+  for (const sku of ["B3","Balanced B3","Compute Optimized X1, high availability","Standard C1"]) {
+    assert.throws(()=>retail.request(row("Managed Redis",sku)));
+  }
 });

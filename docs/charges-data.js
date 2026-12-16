@@ -92,9 +92,9 @@
     // https://learn.microsoft.com/en-us/azure/redis/private-link
     // https://learn.microsoft.com/en-us/azure/redis/how-to-active-geo-replication
     "Managed Redis": guide("managed-redis",
-      "Use the whole Balanced B3 two-node high availability price per cache-hour. Enter each cache once in its region. Azure currently absorbs geo-replication traffic charges.", [
+      "Count each cache once. The high availability offer includes both billing units. Use non-HA only for a single-node deployment. Check preview availability and price each geo-replicated cache separately.", [
         endpoint
-      ], "Count caches. The high availability price covers both nodes in each cache."),
+      ], "Count caches once. Check the availability mode and use the whole cache-hour price."),
     // https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-private-link
     "Cache for Redis": guide("cache",
       "Use the existing Standard C1 cache-hour quote through cutover. It includes primary and replica. Check retirement dates and price any concurrent Managed Redis deployment separately.", [

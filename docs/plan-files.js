@@ -237,7 +237,7 @@
           (targets ? " · prior link " + targets : "") + (item.reason ? " · prior reason " + item.reason : "");
       entry.details.push(item.label + " — " + explanation);
     }
-    return { summary, byId };
+    return { summary, byId, grants:review.grantReview(items) };
   }
 
   function relatedFields(record, counts, prefix = "") {
@@ -265,6 +265,10 @@
     if (current.rows.some(r=>r.parentService) || comparison?.before.rows.some(r=>r.parentService)) columns.push("ParentService");
     if (current.rows.some(r=>r.scope) || comparison?.before.rows.some(r=>r.scope)) columns.push("PricingGroup","AdditionalTiers");
     if (current.rows.some(r=>r.usageBasis) || comparison?.before.rows.some(r=>r.usageBasis)) columns.push("UsageBasis");
+    if (active.grants.byId.size || previous?.grants.byId.size) {
+      columns.push("AllowanceReview");
+      if (previous) columns.push("BaselineAllowanceReview");
+    }
     if (active.summary.total || previous?.summary.total) {
       const related = ["OpenRelated", "LinkedRelated", "ExcludedRelated", "RelatedDetails"];
       columns.push(...related);
@@ -293,6 +297,7 @@
         ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter, PrimaryMeterRegion: row.primaryRegion,
         PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil, QuoteReference:row.quoteRef, QuoteExpiresUTC:row.quoteUntil,
         Status: row.previousRate ? "Price held ("+row.previousRate.reason+")" : row.scopeIssue || (missing.length ? "Missing " + missing.join(" and ") : row.scope ? "Group share" : "Priced"),
+        AllowanceReview: active.grants.byId.get(row.id), BaselineAllowanceReview: previous?.grants.byId.get(row.id),
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
       };
       for (const column of COLUMNS) record[column] = row[INPUTS[column]];
@@ -318,6 +323,9 @@
         BudgetRemainingUSD: plan.budgetDelta, BaselineMonthlyUSD: deltas?.before.total,
         MonthlyDeltaUSD: deltas?.delta, AnnualDeltaUSD: deltas?.annualDelta
       };
+      const grants=plan===current ? active.grants : previous.grants;
+      if (grants.pending) summary.AllowanceReview="Check for duplicate allowance";
+      if (deltas && previous.grants.pending) summary.BaselineAllowanceReview="Check for duplicate allowance";
       relatedFields(summary, checks);
       if (deltas) relatedFields(summary, previous.summary, "Baseline");
       append(summary);

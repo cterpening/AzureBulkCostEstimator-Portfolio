@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 from check_allowances import run_allowances
 from check_alternate_units import run_alternate_units
+from check_bandwidth import run_bandwidth
 from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
 from check_capacity_offers import run_capacity_offers
@@ -20,6 +21,7 @@ from check_cosmos import run_cosmos
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
 from check_fabric import run_fabric
+from check_grant_review import run_grant_review
 from check_groups import run_groups
 from check_list_offers import run_list_offers
 from check_offer_search import run_file_shares, run_offer_search
@@ -28,6 +30,7 @@ from check_price_search import run_price_search
 from check_quote_editor import run_quote_editor
 from check_quote_help import run_quote_help
 from check_quote_inventory import run_quote_inventory
+from check_redis import run_redis
 from check_retail import run_retail
 from check_reviews import run_reviews
 from check_sheet import run_sheet
@@ -79,6 +82,9 @@ with sync_playwright() as p:
     run_reviews(new, upload, download, submit)
     run_split_links(new, upload, download, submit)
     run_cosmos(new, upload, download, submit)
+    run_bandwidth(new, upload, download, submit)
+    run_grant_review(new, upload, download, submit)
+    run_redis(new, upload, download, submit)
     run_list_offers(new, upload, download, submit)
     run_regions(new, upload, download, submit)
     run_fabric(new, upload, download, submit)

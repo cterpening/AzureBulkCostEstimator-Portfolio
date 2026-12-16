@@ -11,6 +11,27 @@
     if (thresholds) offer.thresholds = Object.freeze(thresholds);
     offers.push(Object.freeze(offer));
   }
+  // https://azure.microsoft.com/en-us/pricing/details/bandwidth/
+  // https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/routing-preference-overview
+  // The API's later MGN thresholds differ from the public decimal TB
+  // table. Validate every tier but stop costing before they diverge.
+  for (const [route,product,thresholds,maxUsage] of [
+    ["Microsoft network","Rtn Preference: MGN",[100,10335,51295,153695,512095],10100],
+    ["routing preference Internet","Bandwidth - Routing Preference: Internet",[100,10100,50100,150100],500000]
+  ]) {
+    const limit=maxUsage.toLocaleString("en-US");
+    offers.push(Object.freeze({
+      service:"Bandwidth",sku:"Internet outbound, "+route,unit:"GB",apiService:"Bandwidth",
+      product,apiSku:"Standard",meter:"Standard Data Transfer Out",apiUnit:"1 GB",
+      freeFirst:true,regionalPair:true,thresholds:Object.freeze(thresholds),maxUsage,
+      allowanceScope:"the entire eligible monthly billing scope",
+      usageNote:"Use gross outbound GB in the source region. Share the first 100 GB once per month. "+
+        (maxUsage===10100?"Use the Microsoft network route. Later API tiers disagree with the pricing table. ":
+          "Confirm transit ISP routing is enabled. ")+
+        "Use a quote above "+limit+" GB or if the same allowance spans regions or routes."
+    }));
+  }
+
   // https://azure.microsoft.com/en-us/pricing/details/private-link/
   for (const [flow, direction] of [["Ingress","inbound"], ["Egress","outbound"]]) {
     add("Private Link", "Private endpoint", "GB processed "+direction,

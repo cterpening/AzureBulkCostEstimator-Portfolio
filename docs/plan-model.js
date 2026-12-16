@@ -114,6 +114,17 @@
     if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
     else if (entries.some(e => e.gross === null || e.row.rate === null)) problem = "Complete every row in this pricing group.";
     else if (entries.some(e => quote(e.row) !== schedule)) problem = "Use one rate schedule and source for this pricing group.";
+    // Recheck the complete group's volume after every edit, including
+    // returned usage against a previously verified retail schedule.
+    const gross = problem ? null : entries.reduce((n,e) => n + e.gross, 0n);
+    if (!problem && first.source==="lookup" && !first.meterId && first.bands) {
+      const retail = globalThis.PlanRetail || require("./plan-retail.js");
+      const rule = retail.options(first.service).find(r=>r.unit===first.unit && r.sku===first.sku);
+      if (rule?.maxUsage && gross>BigInt(rule.maxUsage)*1_000_000n) {
+        problem = "Above "+rule.maxUsage.toLocaleString("en-US")+" "+first.unit+
+          " in this group. Use a verified quote for the full volume.";
+      }
+    }
     if (problem) {
       for (const entry of entries) {
         entry.cost = entry.billed = null;
@@ -121,7 +132,6 @@
       }
       return {...summary, issue:problem};
     }
-    const gross = entries.reduce((n,e) => n + e.gross, 0n);
     let free = 0n, amount = 0n, start = 0n, price = fixed(first.rate, "Rate", 1_000_000, 9);
     function addBand(stop) {
       const units = stop - start, usd = units * price;

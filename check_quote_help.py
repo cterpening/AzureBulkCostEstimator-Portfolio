@@ -11,7 +11,7 @@ def run_quote_help(new, upload, download, submit):
     missing = pg.evaluate("""() => Object.values(PlanServices.profiles).filter(({name,unit}) =>
         !PlanRetail.linuxUnits[name] && !PlanRetail.options(name).some(r => r.unit===unit)
     ).map(({name,unit}) => [name,unit])""")
-    assert len(missing) == 25
+    assert len(missing) == 23
     pg.click("#first-add")
     pg.locator("#lookup-title").click()
     notes = {}
@@ -33,14 +33,14 @@ def run_quote_help(new, upload, download, submit):
     assert "Flexible" in guide["NetApp Files · GiB-hour"]
     book.close()
     pg.click("#cancel")
-    sample = b"Name,Service,Region,Unit,Quantity,Monthly usage each\nShared,Managed Redis,eastus,cache-hour,2,100"
+    sample = b"Name,Service,Region,Unit,Quantity,Monthly usage each\nShared,DocumentDB,eastus,node-hour,2,100"
     upload(pg, "quote.csv", sample)
     pg.wait_for_selector("#submit:enabled")
     submit(pg)
     assert pg.inner_text("#monthly") == "—"
     pg.click("#retail")
-    assert notes["Managed Redis"] in pg.inner_text("#retail-list")
-    assert pg.locator("#retail-list a").get_attribute("href").endswith("/managed-redis/")
+    assert notes["DocumentDB"] in pg.inner_text("#retail-list")
+    assert pg.locator("#retail-list a").get_attribute("href").endswith("/documentdb/")
     pg.click("[data-fix]")
     pg.fill("#rate", "0.25")
     submit(pg)

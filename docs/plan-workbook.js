@@ -148,6 +148,9 @@
       [plan.rows.length, plan.samples, plan.missing, money(plan.missing===plan.rows.length ? null : plan.known)]
     ];
     if (plan.missing) rows.push([["Check unfinished pricing groups and missing quantities, usage or rates.", "note"]]);
+    if (review.items.some(i=>i.allowance && i.state==="open")) {
+      rows.push([["Check for repeated free units on Pricing groups before using the subtotal.", "attention"]]);
+    }
     if (plan.samples || comparison?.before.samples) {
       rows.push([["Sample rates are fictional. Replace them before budgeting.", "note"]]);
     }
@@ -190,37 +193,42 @@
     return sheet("Charges", "Monthly usage and costs", scoped?"Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price.":"Each charge receives its included units once per month.",
       [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[])], rows, true);
   }
-  function changes(comparison) {
-    const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
+  function changes(comparison,grants,prior) {
+    const marked=grants.byId.size || prior.byId.size;
+    const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID",
+      ...(marked?["Baseline allowance review","Current allowance review"]:[])])];
     const before = new Set(comparison.before.rows.map(row => row.id));
     const after = new Set(comparison.after.rows.map(row => row.id));
     for (const c of comparison.changes) {
       const status = !before.has(c.id) ? "Added" : !after.has(c.id) ? "Removed" :
         c.delta == null ? "Incomplete" : c.delta === 0 ? "Same cost" : c.delta > 0 ? "Higher" : "Lower";
-      rows.push([c.name, status, money(c.before), money(c.after), money(c.delta), c.id]);
+      rows.push([c.name, status, money(c.before), money(c.after), money(c.delta), c.id,
+        ...(marked?[prior.byId.get(c.id)||null,grants.byId.get(c.id)||null]:[])]);
     }
     return sheet("Comparison", "Monthly change from baseline", `Baseline plan “${comparison.before.name}”`,
-      [38, 20, 24, 24, 24, 42], rows, true);
+      [38, 20, 24, 24, 24, 42,...(marked?[38,38]:[])], rows, true);
   }
 
-  function pricingGroups(groups) {
+  function pricingGroups(groups,grants) {
     const rows=[headings(["Pricing group","Status","Rows","Service","Source","Billing unit",
-      "Tier start","Units in tier","USD per unit","Tier USD (exact)","Free units","Billed units","Monthly group USD"])];
+      "Tier start","Units in tier","USD per unit","Tier USD (exact)","Free units","Billed units","Monthly group USD",...(grants.byScope.size?["Allowance review"]:[])])];
     for (const group of groups) {
+      const reviewColumn=grants.byScope.size?[grants.byScope.get(group.scope.toLowerCase())||null]:[];
       if (group.issue) {
-        rows.push([group.scope,group.issue,group.count]);
+        rows.push([group.scope,group.issue,group.count,...Array(10).fill(null),...reviewColumn]);
         continue;
       }
       for (const tier of group.tiers) {
         rows.push([group.scope,"Tier",null,group.service,group.source,group.unit,
-          ...[tier.start,tier.usage,tier.rate,tier.usd].map(value=>[value,"text"]),null]);
+          ...[tier.start,tier.usage,tier.rate,tier.usd].map(value=>[value,"text"]),null,null,null,...reviewColumn]);
       }
       rows.push([group.scope,"Group total",group.count,group.service,group.source,group.unit,
-        null,[group.units,"text"],null,null,[group.free,"text"],[group.billed,"text"],money(group.cost,"total")]);
+        null,[group.units,"text"],null,null,[group.free,"text"],[group.billed,"text"],money(group.cost,"total"),
+        ...reviewColumn]);
     }
     return sheet("Pricing groups","Monthly price breakdown",
       "Tier values use exact decimal text. Round each group once. Charges already includes these costs allocated by usage.",
-      [30,45,11,30,14,28,20,24,21,34,21,21,25],rows,true);
+      [30,45,11,30,14,28,20,24,21,34,21,21,25,...(grants.byScope.size?[38]:[])],rows,true);
   }
 
   // Uncompressed ZIP entries can exceed the reader's size limit if five
@@ -283,12 +291,13 @@
   function build(project, baseline = null) {
     const comparison = baseline == null ? null : model.compare(baseline, project);
     const plan = comparison ? comparison.after : model.calculate(project);
-    const {inspect, linkIds} = globalThis.PlanReview || require("./plan-review.js");
+    const {inspect, linkIds, grantReview} = globalThis.PlanReview || require("./plan-review.js");
     const review = inspect(plan.rows);
     const previous = comparison && inspect(comparison.before.rows);
     const sheets = { Summary: summary(plan, comparison, review, previous), Charges: charges(plan) };
-    if (plan.pricingGroups) sheets["Pricing groups"]=pricingGroups(plan.pricingGroups);
-    if (comparison) sheets.Comparison = changes(comparison);
+    const grants=grantReview(review.items);
+    if (plan.pricingGroups) sheets["Pricing groups"]=pricingGroups(plan.pricingGroups,grants);
+    if (comparison) sheets.Comparison = changes(comparison,grants,grantReview(previous.items));
     if (review.total || previous?.total) sheets["Related charges"] = relatedCharges(review, previous, linkIds);
     const groups = locations().breakdown(plan, review);
     if (groups.length > 1) sheets["Regional costs"] = regionalCosts(groups);

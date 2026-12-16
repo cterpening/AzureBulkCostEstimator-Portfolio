@@ -398,6 +398,11 @@ dialog details[open] summary {margin-bottom:12px}
 #review-selected:not(:empty) {padding:10px 12px;margin:8px 0;border:1px solid var(--border);border-radius:8px}
 #review-selected strong {color:var(--ink)}
 #review-detail .inline {gap:8px}
+#grant-groups>div {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;border-bottom:1px solid var(--border);padding:10px 0;font-size:14px}
+#grant-groups small {grid-column:1/-1;color:var(--muted)}
+#grant-groups strong,#grant-groups small {overflow-wrap:anywhere}
+#grant-pages {margin:8px 0;font-size:14px}
+#review-merge select {max-width:100%;text-overflow:ellipsis}
 @media(max-width:600px){
   #charge-review .review-filters {grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
   .review-filters label:last-child {grid-column:1/-1}

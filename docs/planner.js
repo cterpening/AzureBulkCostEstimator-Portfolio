@@ -147,7 +147,9 @@
     $('inventory-tools').hidden=!rows.length;
     $('coverage').hidden=!review.total;
     text('coverage-summary',qty(review.open)+' open · '+qty(review.linked)+' linked · '+qty(review.excluded)+' excluded');
-    text('coverage-note',review.open?'Totals and budget cover entered rows only. Link a matching row, add a draft or explain an exclusion.':
+    const repeats=review.items.filter(i=>i.allowance && i.state==='open');
+    text('coverage-note',repeats.length?
+      'Check for a repeated free allowance in '+[...new Set(repeats.map(i=>i.service))].join(', ')+'. Confirm separate billing scopes or combine compatible groups.':review.open?'Totals and budget cover entered rows only. Link a matching row, add a draft or explain an exclusion.':
       'All listed checks have decisions. Confirm pricing, shared use and any costs outside these guides.');
     text('sum-label',missing||review.open?'Priced subtotal':'Monthly estimate');
     text('monthly',money(missing===rows.length?null:missing?known:total));
@@ -489,7 +491,9 @@
   function exportPlan() {
     checkPrices();
     function refresh() {
-      text('report-note',`${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${PlanReview.inspect(result.rows).open?'Related charges still need review. Amounts cover entered rows only. ':''}Reports include any manual quote references and dates. Keep reports private.`);
+      const review=PlanReview.inspect(result.rows);
+      const grantWarning=review.items.some(i=>i.allowance && i.state==='open')?'Check repeated free allowances before using this subtotal. ':'';
+      text('report-note',`${grantWarning}${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${review.open?'Related charges still need review. Amounts cover entered rows only. ':''}Reports include any manual quote references and dates. Keep reports private.`);
     }
     dialog('Export estimate',`<p id="report-note" role="status"></p>
       <label>Report format<select id="format"><option value="excel">Excel workbook (.xlsx)</option><option value="csv">CSV report</option></select></label>

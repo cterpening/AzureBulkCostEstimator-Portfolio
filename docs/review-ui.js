@@ -1,7 +1,7 @@
 // One decision at a time. Only the explicit batch action may update other owners.
 (()=>{
   'use strict';
-  const {$,esc,qty,text,click,dialog,error,modal,current,commitRows,id,issues}=PlannerUI;
+  const {$,esc,qty,money,options,text,click,dialog,error,modal,current,commitRows,id,issues}=PlannerUI;
   const api=PlanReview;
   const targetLimit=80;
   const hasDecision=item=>!!(item.link || item.links || item.reason || item.retired);
@@ -10,7 +10,7 @@
   const reference=row=>[row.service,row.unit,row.region,row.sku,row.origin,row.id].filter(Boolean).join(' · ');
 
   function show() {
-    let review, filtered, selected, position=0, targets, batch, regional, references, byID, split;
+    let review, filtered, selected, position=0, targets, batch, regional, references, byID, split, grantGroups;
     const initial=api.inspect(current().rows);
     function present(data,filters,anchor,message='') {
       review=data;
@@ -76,7 +76,7 @@
       filtered=review.items.filter(item=>{
         if (pending && item.state!=='open' || service && item.row.service!==service) return false;
         if (!query.length) return true;
-        const haystack=[describe(item.row),item.row.service,item.row.origin,item.label,item.service,item.unit,...api.linkIds(item)].join(' ').toLowerCase();
+        const haystack=[describe(item.row),item.row.service,item.row.origin,item.label,item.service,item.unit,...(item.allowance?.scopes||[]),...api.linkIds(item)].join(' ').toLowerCase();
         return query.every(word=>haystack.includes(word));
       });
       const index=anchor && filtered.findIndex(i=>i.row.id===anchor.row.id && i.label===anchor.label);
@@ -103,6 +103,7 @@
         $('review-detail').innerHTML=`<p class="help-box">${empty}</p>`;
         return;
       }
+      if (selected.allowance) return showGrant();
       const {row,label,unit,service,hint,state,detail,reason}=selected;
       targets=selected.retired?[]:current().rows.filter(r=>api.matches(selected,r));
       // A changed meter can reopen a previous decision. Keep that evidence
@@ -178,6 +179,111 @@
       refreshPrices();
     }
 
+    function showGrant() {
+      const {allowance,detail,state,reason}=selected;
+      const labels=options(allowance.scopes);
+      const status=state==='open'?'Pending':'Excluded as a duplicate risk';
+      const plan=PlanModel.calculate(current());
+      grantGroups=new Map(plan.pricingGroups.map(g=>[g.scope.toLowerCase(),g]));
+      const examples=new Map(plan.rows.filter(r=>r.scope).map(r=>[r.scope.toLowerCase(),r]));
+      $('review-detail').innerHTML=`
+        <div class="help-box">
+          <strong id="review-label">${esc(selected.label)}</strong>
+          <small>${esc(allowance.service)} · ${esc(allowance.meters.join(' · '))}</small>
+          <p>${esc(selected.hint)}</p>
+        </div>
+        <label ${allowance.scopes.length>5?'':'hidden'}>Find a group<input type="search" id="grant-search" placeholder="Group, region or SKU"></label>
+        <div id="grant-groups"></div>
+        <div class="bar" id="grant-pages" hidden>
+          <button type="button" class="text-button" id="grant-prev">Previous</button>
+          <small id="grant-range" role="status"></small>
+          <button type="button" class="text-button" id="grant-next">Next</button>
+        </div>
+        <div id="review-current"><strong>${status}</strong> · ${esc(detail)}</div>
+        <label>Decision<select id="review-action">
+          <option value="">Choose an action…</option>
+          <option value="merge">Combine two pricing groups</option>
+          <option value="exclude">Confirm independent allowances</option>
+          ${reason?'<option value="reset">Clear this decision</option>':''}
+        </select></label>
+        <div id="review-merge" hidden>
+          <label>Move all charges from<select id="grant-from">${labels}</select></label>
+          <label>Into pricing group<select id="grant-to">${labels}</select></label>
+          <p class="help-box" id="grant-preview" role="status"></p>
+          <label class="inline"><input type="checkbox" id="grant-confirm">
+            <span>These charges share one allowance for the same billing month. Combine the groups and recalculate.</span></label>
+        </div>
+        <div id="review-exclude" hidden>
+          <label>Why does each group qualify separately?<input id="review-reason" maxlength="160"
+            value="${esc(reason||'')}" placeholder="e.g. Separate eligible accounts"></label>
+          <small>Confirm all ${qty(allowance.scopes.length)} groups, including those outside the current search. Reasons are included in exports. Leave out confidential details.</small>
+        </div>`;
+      let matches=allowance.scopes, offset=0;
+      function showGroups() {
+        $('grant-groups').innerHTML=matches.slice(offset,offset+5).map(label=>{
+          const id=label.toLowerCase(), row=examples.get(id), group=grantGroups.get(id);
+          return `<div><strong>${esc(label)}</strong><b>${money(group.cost)}</b>
+            <small>${esc(row.region)} · ${esc(row.sku)} · ${qty(group.count)} ${group.count===1?'row':'rows'}</small>
+            <small>${group.units} ${esc(group.unit)} total − ${group.free} free = ${group.billed} billed</small></div>`;
+        }).join('')||'<small>No matching pricing group.</small>';
+        $('grant-pages').hidden=matches.length<=5;
+        text('grant-range',qty(offset+1)+'–'+qty(Math.min(offset+5,matches.length))+' of '+qty(matches.length));
+        $('grant-prev').disabled=!offset;
+        $('grant-next').disabled=offset+5>=matches.length;
+      }
+      $('grant-search').oninput=()=>{
+        const words=terms('grant-search');
+        matches=allowance.scopes.filter(name=>{
+          const row=examples.get(name.toLowerCase());
+          const text=[name,row.region,row.sku].join(' ').toLowerCase();
+          return words.every(word=>text.includes(word));
+        });
+        offset=0;
+        showGroups();
+      };
+      $('grant-search').onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+      click('grant-prev',()=>{offset-=5;showGroups();});
+      click('grant-next',()=>{offset+=5;showGroups();});
+      showGroups();
+      $('grant-to').selectedIndex=1;
+      $('review-action').onchange=$('grant-from').onchange=$('grant-to').onchange=previewGrant;
+      $('grant-confirm').onchange=$('review-reason').oninput=validate;
+      validate();
+    }
+    function mergedRows() {
+      return api.mergeAllowance(current().rows,selected.allowance.key,$('grant-from').value,$('grant-to').value);
+    }
+    function previewGrant() {
+      const action=$('review-action').value;
+      $('review-merge').hidden=action!=='merge';
+      $('review-exclude').hidden=action!=='exclude';
+      $('grant-confirm').checked=false;
+      $('grant-confirm').disabled=true;
+      if (action==='merge') {
+        try {
+          const rows=mergedRows(), scope=$('grant-to').value.toLowerCase();
+          const plan=PlanModel.calculate({...current(),rows});
+          const prior=grantGroups.get(scope).cost+grantGroups.get($('grant-from').value.toLowerCase()).cost;
+          const group=plan.pricingGroups.find(g=>g.scope.toLowerCase()===scope);
+          const row=rows.find(r=>r.scope?.toLowerCase()===scope);
+          text('grant-preview',`${row.region} · ${row.sku} · ${qty(group.count)} rows. ${group.units} ${group.unit} total − ${group.free} free = ${group.billed} billed. Monthly cost changes from ${money(prior)} to ${money(group.cost)}. Row IDs and usage stay the same.`);
+          $('grant-confirm').disabled=false;
+        } catch(e) { text('grant-preview',e.message); }
+      }
+      validate();
+    }
+    function saveGrant() {
+      const action=$('review-action').value;
+      const change=action==='exclude'?{reason:$('review-reason').value.trim()}:{reset:true};
+      const rows=action==='merge'?mergedRows():api.apply(current().rows,[{id:selected.row.id,label:selected.label,...change}]);
+      const filters={mode:$('review-filter').value,service:$('review-service').value,search:$('review-search').value};
+      commitRows(rows);
+      const message=action==='merge'?'Combined two groups. Each row keeps its share of the new cost.':
+        action==='exclude'?'Confirmed separate allowances for these groups.':'Cleared this decision.';
+      present(api.inspect(current().rows),filters,selected,message);
+      (selected?$('review-action'):$('review-filter')).focus({preventScroll:true});
+    }
+
     function describeTarget(row) {
       const others=(references.get(row.id)||[]).filter(i=>i!==selected);
       const note=others.length?
@@ -187,6 +293,7 @@
 
     function refreshPrices() {
       if (!selected) return;
+      if (selected.allowance) return previewGrant();
       byID=new Map(current().rows.map(row=>[row.id,row]));
       $('review-reference').innerHTML=api.linkIds(selected).map(key=>{
         const row=byID.get(key);
@@ -354,6 +461,14 @@
     function validate() {
       error();
       const action=$('review-action').value;
+      if (selected.allowance) {
+        const reason=$('review-reason').value.trim();
+        const ready=action==='merge'?$('grant-confirm').checked && !$('grant-confirm').disabled:
+          action==='exclude'?!!reason && (selected.state!=='excluded'||reason!==selected.reason):action==='reset';
+        text('submit',action==='merge'?'Combine groups':action==='exclude'?'Confirm allowances':action==='reset'?'Clear decision':'Save decision');
+        $('submit').disabled=!ready;
+        return;
+      }
       let ready=false, title='Save decision';
       if (action==='link') {
         title=$('review-share').checked?'Link '+qty(regional.length)+' rows':'Link row';
@@ -386,6 +501,7 @@
     function save() {
       validate();
       if ($('submit').disabled) return;
+      if (selected.allowance) return saveGrant();
       const action=$('review-action').value;
       const multiple=action==='link' && $('review-share').checked || action==='draft' && $('review-many').checked;
       const owners=action==='exclude' && $('review-batch').checked && batch.length>1?batch:
@@ -416,7 +532,8 @@
       modal.scrollTop=scroll;
       (selected?$('review-action'):$('review-filter')).focus({preventScroll:true});
     }
-    present(initial,{mode:initial.open?'pending':'all',service:'',search:''});
+    present(initial,{mode:initial.open?'pending':'all',service:'',search:''},
+      initial.items.find(item=>item.allowance && item.state==='open'));
   }
   globalThis.ReviewUI=Object.freeze({show});
 })();

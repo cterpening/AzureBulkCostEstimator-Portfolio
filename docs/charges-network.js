@@ -30,7 +30,7 @@
   globalThis.ChargesNetwork = Object.freeze({
     __proto__: null,
     "Bandwidth": guide("bandwidth",
-      "Quote Internet egress per GB by source, routing choice and volume band. Apply the eligible first 100 GB once per monthly billing scope. Check service-specific transfer pricing first.", [
+      "Use gross Internet egress by source and route. Apply the eligible first 100 GB once per monthly billing scope. Quote mixed routes or source regions sharing that allowance. Check service-specific pricing.", [
         meter("Inter-region transfer", "GB inter-region outbound",
           "Use the source and destination rate for separate inter-region traffic. Exclude any GB already covered by peering or another transfer row.")
       ]),

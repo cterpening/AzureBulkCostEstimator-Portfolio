@@ -40,10 +40,8 @@
   // charge for this service does have a retail match.
   const quoteNotes=Object.freeze({
     __proto__:null,
-    "Bandwidth":"Confirm the source, route, volume bands and shared allowance with the provider.",
     "Virtual Desktop":"Check the session host OS and license terms. Price the host VM once and confirm external access separately.",
     "Azure Migrate":"Confirm which replication days exceed each machine’s included period. Use the applicable migration offer.",
-    "Managed Redis":"Confirm cache size, node count and high availability. Check that the price covers the entire cache.",
     "DocumentDB":"Use a node-hour quote for your tier and failover configuration. Verify General Purpose Storage separately in provisioned GiB-months.",
     "Power BI Pro":"Check bundled seats and the subscription term. Use a monthly equivalent for each paid user.",
     "DDoS Protection":"Verify Network Protection plan scope and the included IP count. Exclude overlapping IP Protection charges.",
@@ -131,6 +129,7 @@
   function allowance(rule) {
     if (!rule?.freeFirst) return '';
     const where=rule.publishedGrant?'Microsoft pricing guide':'Retail API';
+    if (rule.maxUsage) return rule.usageNote;
     return where+' · First '+rule.thresholds[0].toLocaleString('en-US')+' '+rule.unit+
       ' free per month for '+rule.allowanceScope+'. Use gross usage and one group. Check eligibility.';
   }
@@ -142,6 +141,62 @@
     if (rule?.thresholds && (!row.scope?.trim() || row.included)) {
       throw Error('Name the monthly pricing group and leave included units at zero for this graduated offer. '+allowance(rule));
     }
+  }
+  // A pricing group only consumes a grant if its entire schedule is active,
+  // its members agree and there is positive gross usage. Check these inputs
+  // on both project rows and calculated rows, without changing any prices.
+  function usesAllowance(members,rule,now) {
+    const first=members[0];
+    if (first.source!=='lookup' || first.meterId || first.rate!==0 || !first.bands) return false;
+    try {
+      request(first);
+      model.meterId(first.matchedMeter);
+      if (first.primaryRegion!==undefined && (!rule.regionalPair || first.primaryRegion!=='Global')) return false;
+      const bands=model.tierText(first.bands).split(' | ');
+      if (bands.length!==rule.thresholds.length || bands.some((band,i)=>{
+        const [start,rate]=band.split('=').map(Number);
+        return start!==rule.thresholds[i] || rate<=0;
+      })) return false;
+    } catch { return false; }
+    let gross=0;
+    for (const row of members) {
+      if (row.scopeIssue || row.source!=='lookup' || row.rate!==0 || row.included!==0 || row.meterId ||
+          row.service!==first.service || row.sku!==first.sku || row.unit!==first.unit || row.region!==first.region ||
+          row.matchedMeter!==first.matchedMeter || row.primaryRegion!==first.primaryRegion || row.bands!==first.bands ||
+          !(Date.parse(row.checkedAt)<=now && model.expiry(row)>now) ||
+          !Number.isInteger(row.quantity) || row.quantity<1 || !Number.isFinite(row.usage) || row.usage<0) return false;
+      // Compare the volume cap in millionths, matching the planner's reading precision.
+      gross+=Math.round(row.usage*1e6)*(row.usageBasis==='combined'?1:row.quantity);
+      if (rule.maxUsage && gross>rule.maxUsage*1e6) return false;
+    }
+    return gross>0;
+  }
+  // Group names are local labels. Multiple groups might be legitimate
+  // independent accounts, so report a review risk and never merge them.
+  function allowanceRisks(rows,now=Date.now()) {
+    const groups=new Map(), grants=new Map();
+    for (const row of rows) {
+      const scope=typeof row.scope==='string' && row.scope.trim().toLowerCase();
+      if (!scope) continue;
+      if (!groups.has(scope)) groups.set(scope,[]);
+      groups.get(scope).push(row);
+    }
+    for (const members of groups.values()) {
+      const first=members[0], rule=byKey.get(signature(first));
+      if (!rule?.freeFirst || !usesAllowance(members,rule,now)) continue;
+      // Internet egress can draw on one allowance across routes and regions.
+      // Other reviewed grants are specific to the SKU and billing unit.
+      const {service,sku,unit}=rule;
+      const shared=service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
+      const key=tuple(service,shared?'*':sku,unit);
+      if (!grants.has(key)) grants.set(key,{key,service,meters:[],scopes:[],
+        units:rule.thresholds[0],unit,scopeLabel:rule.allowanceScope,rowIds:[]});
+      const risk=grants.get(key);
+      if (!risk.meters.includes(sku)) risk.meters.push(sku);
+      risk.scopes.push(first.scope.trim());
+      for (const row of members) risk.rowIds.push(row.id);
+    }
+    return [...grants.values()].filter(risk=>risk.scopes.length>1);
   }
   function groups(rows) {
     const found=new Map(), unsupported=new Map();
@@ -294,10 +349,15 @@
   }
   // Never infer graduation just from the number of API rows. Only paired
   // schedules with reviewed units and exact breakpoints are eligible.
-  function validateSchedule(req,item,tiers,checkedAt,now,regionalItem) {
+  function validateSchedule(req,item,tiers,checkedAt,now,regionalItem,regionalTiers) {
     const rule = req.meterId ? null : byKey.get(signature(req));
     const thresholds = rule?.thresholds;
     const first = validateItem(req,item,checkedAt,now,0,regionalItem);
+    if (regionalItem && thresholds) {
+      if (!Array.isArray(regionalTiers) || regionalTiers.length!==thresholds.length) {
+        throw Error('Incomplete or unexpected regional price tiers.');
+      }
+    } else if (regionalTiers!==undefined) throw Error('Unexpected regional tiers.');
     if (rule?.publishedGrant) {
       // Some APIs report a single paid rate. The documented monthly
       // allowance is a planning rule, never a fabricated API item.
@@ -315,7 +375,8 @@
       // A million operations is ten API packs of 100K. Convert both the
       // price AND the threshold. The planning schedule stays in row units.
       const minimum=thresholds[i]*(rule.multiplier||1);
-      const quote=validateItem(req,next,checkedAt,now,minimum);
+      const quote=validateItem(req,next,checkedAt,now,minimum,regionalTiers?.[i]);
+      if (quote.primaryRegion!==first.primaryRegion) throw Error('All tiers must confirm the same billing region.');
       if (quote.matchedMeter!==first.matchedMeter || next.effectiveStartDate!==item.effectiveStartDate ||
           quote.validUntil!==first.validUntil) throw Error('Price tiers have different meter IDs or validity periods.');
       return thresholds[i]+'='+model.decimalText(quote.rate);
@@ -330,7 +391,7 @@
         page.NextPageLink!==null || !Array.isArray(page.Items) || page.Items.length!==page.Count) {
       throw Error('Use one complete page of public USD retail prices.');
     }
-    let item, tiers, regionalItem;
+    let item, tiers, regionalItem, regionalTiers;
     const schedule=!req.meterId && byKey.get(signature(req));
     // Even a primary-only SQL query can return a nonprimary copy of the
     // same meter. Only the primary is billable. Do not discard conflicting
@@ -339,17 +400,30 @@
     if (schedule?.regionalPair) {
       const local=page.Items.filter(row=>row?.armRegionName===req.region);
       const global=page.Items.filter(row=>row?.armRegionName==='Global');
-      if (local.length!==1 || global.length>1 || local.length+global.length!==page.Items.length) {
-        throw Error('Expected one record for the requested region and at most one Global primary.');
+      const starts=[0,...(schedule.thresholds||[])];
+      if (local.length!==starts.length || (global.length && global.length!==starts.length) ||
+          local.length+global.length!==page.Items.length) {
+        throw Error('Expected one complete schedule for the requested region and at most one Global primary schedule.');
       }
+      const ascending=(a,b)=>a.tierMinimumUnits-b.tierMinimumUnits;
+      local.sort(ascending);
+      global.sort(ascending);
       if (local[0].isPrimaryMeterRegion===false) {
+        if (!global.length) throw Error('Missing Global primary for the regional billing record.');
         regionalItem=local[0];
+        if (schedule.thresholds) regionalTiers=local.slice(1);
         candidates=global;
       } else {
-        // A separate Global meter must never compete with the regional price.
-        if (global.length) {
-          primaryPrice(req,global[0],'Global',checkedAt,utc(checkedAt),now,0);
-          if (model.meterId(global[0].meterId)===model.meterId(local[0].meterId)) throw Error('Conflicting primary regions for one meter.');
+        // A distinct Global price can coexist with a direct regional one.
+        // Check its identity before discarding the entire unused schedule.
+        for (const [i,other] of global.entries()) {
+          const price=primaryPrice(req,other,'Global',checkedAt,utc(checkedAt),now,starts[i]);
+          if (price.matchedMeter===model.meterId(local[0].meterId) ||
+              price.matchedMeter!==model.meterId(global[0].meterId) ||
+              other.effectiveStartDate!==global[0].effectiveStartDate ||
+              other.effectiveEndDate!==global[0].effectiveEndDate) {
+            throw Error('Conflicting primary regions, tiers or dates for one meter.');
+          }
         }
         candidates=local;
       }
@@ -376,7 +450,7 @@
       if (candidates.length!==1) throw Error('No single flat rate. Check availability, tiers and multiple offers.');
       [item]=candidates;
     }
-    validateSchedule(req,item,tiers,checkedAt,now,regionalItem);
+    validateSchedule(req,item,tiers,checkedAt,now,regionalItem,regionalTiers);
     // Only retain the matching offer's validation fields, never the raw response.
     const keys=[...dimensions,'armRegionName','type','currencyCode','isPrimaryMeterRegion','tierMinimumUnits',
       'retailPrice','unitPrice','meterId','effectiveStartDate','effectiveEndDate','serviceFamily','armSkuName'];
@@ -384,6 +458,7 @@
     const retain=m=>Object.fromEntries(keys.filter(k=>m[k]!==undefined).map(k=>[k,m[k]]));
     const result={request:req,checkedAt,item:retain(item)};
     if(regionalItem) result.regionalItem=retain(regionalItem);
+    if(regionalTiers) result.regionalTiers=regionalTiers.map(retain);
     if(tiers) result.tiers=tiers.map(retain);
     return result;
   }
@@ -403,9 +478,9 @@
     const req=request(row);
     if (linux(req) && page?.schema===1) return catalog.readQuote(text,req.region,req.sku,now);
     const checkedAt=new Date(now).toISOString();
-    const {item,tiers,regionalItem}=select(req,page,checkedAt,now);
+    const {item,tiers,regionalItem,regionalTiers}=select(req,page,checkedAt,now);
     verifyRow(row,item);
-    return validateSchedule(req,item,tiers,checkedAt,now,regionalItem);
+    return validateSchedule(req,item,tiers,checkedAt,now,regionalItem,regionalTiers);
   }
   function preview(rows,results,now=Date.now()) {
     if(results?.kind!==resultsKind || !Array.isArray(results.results) || !results.results.length ||
@@ -423,9 +498,9 @@
       if (!group) throw Error('A returned request has no matching unpriced row in this plan. Download a fresh request file.');
       try {
         if (entry.error) throw Error(String(entry.error).slice(0,240));
-        const quote=validateSchedule(group.req,entry.item,entry.tiers,entry.checkedAt,now,entry.regionalItem);
+        const quote=validateSchedule(group.req,entry.item,entry.tiers,entry.checkedAt,now,entry.regionalItem,entry.regionalTiers);
         for(const row of group.rows) verifyRow(row,entry.item);
-        matched.push({...group,quote,item:entry.item,tiers:entry.tiers,regionalItem:entry.regionalItem});
+        matched.push({...group,quote,item:entry.item,tiers:entry.tiers,regionalItem:entry.regionalItem,regionalTiers:entry.regionalTiers});
       } catch(err) { failures.push({...group,reason:err.message}); }
     }
     for(const group of ready) if(!seen.has(key(group.req))) failures.push({...group,reason:'No result returned.'});
@@ -436,7 +511,7 @@
     if (byId.size!==rows.length) throw Error('Duplicate planner row ID.');
     const changed=new Set();
     for(const group of selected) {
-      const quote=validateSchedule(group.req,group.item,group.tiers,group.quote.checkedAt,now,group.regionalItem);
+      const quote=validateSchedule(group.req,group.item,group.tiers,group.quote.checkedAt,now,group.regionalItem,group.regionalTiers);
       for(const original of group.rows) {
         const row=byId.get(original.id);
         if (!row || row.rate!==null || row.scope!==original.scope || changed.has(row.id) || key(request(row))!==key(group.req)) {
@@ -455,6 +530,6 @@
     return next;
   }
   globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,options,request,url,groups,makeRequests,
-    alternatives,assignOffer,canAssign,quoteAdvice,allowance,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
+    alternatives,assignOffer,canAssign,quoteAdvice,allowance,allowanceRisks,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

@@ -22,7 +22,7 @@ unit, price input and outstanding cost checks for every guide.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
 - **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 125 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 127 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -180,6 +180,14 @@ With a first price of 0 and `100=0.1 | 250=0.08`, the first 100 GB are free, the
 
 One plan represents one month. Use separate plans for different months. Check actual daily or hourly minima, time bands, reservation terms and volume discounts that reprice earlier units separately. Do not combine a per-row allowance with a group. The planner cannot determine billing scope or eligibility from a resource name.
 
+### Check a repeated free allowance
+
+When two or more priced groups use the same built-in retail grant, the planner flags **Duplicate free allowance** under **Review charges**. It checks groups with positive usage and active, matching schedules. Review their regions, usage, free units and charges. Search the group list for a name, SKU or region. The Excel **Pricing groups** tab and CSV cost report flag each affected group. A baseline comparison keeps the earlier review status separate.
+
+- **Combine two pricing groups** when they share an allowance. Preview the revised charge and confirm the change. Row IDs, quantities and usage stay intact. For example, two 80 GB groups that each used a 100 GB allowance showed zero cost. Combined, they have 60 billable GB. At a fictional $0.10 per GB, that is $6 for the group.
+- **Confirm independent allowances** if every group qualifies separately. Give a non-sensitive reason. The check reopens when the group membership or billing details change. Keep the saved plan and row IDs when returning a priced sheet.
+- Different routes, regions and price schedules cannot be merged. Obtain an applicable quote if they share an allowance. Review manual grants and per-row deductions yourself. A group name alone cannot prove entitlement.
+
 ## Find retail rates
 
 [Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) or open a plan. For example, try these lines.
@@ -196,13 +204,37 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,135 SKU and unit combinations for 119 guides plus six Linux VM compute guides. Of the 135 guides, 110 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other 10, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,225 SKU and unit combinations for 121 guides plus six Linux VM compute guides. Of the 135 guides, 112 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other eight, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
-- **Guidance** in the workbook also explains those cases. For example, a Managed Redis quote should cover the selected availability mode and node count. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
+- **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
 - **Add related charges** keeps the selected Azure Files, Front Door, Managed Grafana and SignalR tiers on matching drafts. Enter quantities and usage separately. A generated line has no price until you verify it.
 
 For an [Azure Files provisioned v2](https://azure.microsoft.com/en-us/pricing/details/storage/files/) example, paste `1 Azure Files | eastus | Provisioned v2, SSD LRS (730 h)`. Select the applicable performance, snapshot and soft deletion charges. Divide each actual hourly usage sum by 730 for these offers. For instance, 100 GiB provisioned for 365 hours is 50 GiB-months. The planner multiplies the hourly price by 730. Deduct eligible performance allowances per share before combining usage. Keep transfer charges separate.
+
+### Estimate outbound bandwidth
+
+For a shared allowance, paste these two sources. Enter gross outbound GB on each row. Leave **Included units** at zero.
+
+```text
+1 Bandwidth | eastus | Internet outbound, Microsoft network | GB | | March traffic
+1 Bandwidth | eastus | Internet outbound, Microsoft network | GB | | March traffic
+```
+
+Choose the actual source region and [routing preference](https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/routing-preference-overview). A lookup requires the complete schedule. A Global primary must match every regional tier. Keep inter-region, peering, ExpressRoute and service-specific charges separate.
+
+| Offer | Maximum automatic monthly volume | Reason |
+|---|---:|---|
+| Internet outbound, Microsoft network | 10,100 GB | The API starts the next paid band at 10,335 GB. The pricing page uses 100 GB plus 10 decimal TB. |
+| Internet outbound, routing preference Internet | 500,000 GB | Transit ISP routing must be enabled. Microsoft directs larger volumes to sales. |
+
+Above these limits the entire group needs a quote, even after a spreadsheet edit. Check the [published bandwidth terms](https://azure.microsoft.com/en-us/pricing/details/bandwidth/) for eligibility. Never split a group to bypass a limit. Use a quote if multiple regions or routes draw on one allowance.
+
+### Estimate Managed Redis
+
+Paste `3 Managed Redis | eastus | Balanced B3, high availability`. For 630 billed minutes per cache, enter 10.5 hours each. The row uses **31.5 cache-hours**. The high-availability lookup includes two billing units per cache. Enter the cache count once. Select **Balanced B3, non-HA** for a single-node deployment. Split rows when the size, region or availability mode changes.
+
+[Managed Redis pricing](https://azure.microsoft.com/en-us/pricing/details/managed-redis/) lists separate PAYG columns. The planner supports both modes for 44 sizes. Verify preview and regional availability. Azure [bills by the minute](https://learn.microsoft.com/en-us/azure/redis/planning-faq) from creation to deletion. Review private endpoints and any geo-replicated caches separately. Reserved pricing requires a quote.
 
 ### Price Cosmos DB across regions
 
@@ -321,6 +353,8 @@ Microsoft and Azure are trademarks of the Microsoft group of companies. This ind
 ## Run the checks
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
+
+To recheck the Managed Redis multipliers, run `python check_managed_redis.py --live` with Node.js available. It reads Microsoft’s PAYG table and one East US Retail Prices response. It checks the hourly rate and calculated cost of each choice in memory and saves no prices.
 
 With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from the repository root.
 
