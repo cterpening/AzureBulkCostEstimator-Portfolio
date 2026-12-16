@@ -190,8 +190,8 @@
     {
       name: "Microsoft Fabric", category: "Analytics", unit: "capacity-hour", sku: "F2, pay as you go",
       quantity: "Fabric capacities", usage: "Hours per capacity",
-      hint: "Use each capacity’s pause and resume history. Total active hours for each F size across all workspaces sharing it.",
-      check: "Match the price to the whole F size. Check OneLake storage, outstanding usage at pause and Power BI licenses.",
+      hint: "Count active hours from pause, resume and resize history. Split F sizes. Count a shared capacity once, even across multiple workspaces.",
+      check: "Enter active hours per capacity. Each F-size rate already covers its capacity units. Check pause settlements, OneLake storage and Power BI licenses separately.",
       aliases: ["Fabric", "Fabric Capacity", "Microsoft.Fabric/capacities"],
       url: fabric
     },

@@ -59,7 +59,6 @@
     "Update Manager":"For the monthly offer, use billable connected days divided by 31 and verify benefit eligibility.",
     "Managed Instance for Apache Cassandra":"Confirm compute per managed node. An API vCore meter alone does not establish node cost. Check for duplicate disk charges.",
     "NetApp Files":"The retail pool offer uses GiB-hours. Use actual provisioned capacity by hour and check cool storage separately.",
-    "Microsoft Fabric":"Confirm the full capacity price for your F SKU. Storage rates cover a separate charge.",
     "DNS":"Confirm zone count, bands and daily proration. Query rates cover a separate meter.",
     "Firewall Manager":"The retail analytics offer uses enabled policy-hours. Check shared policy fees separately.",
     "Foundry Agent Service":"Confirm the CPU allocation and runtime. Memory and model tokens need separate prices.",
@@ -230,7 +229,7 @@
   // Convert API packs and per-vCore compute to the selected offer exactly,
   // rejecting unrepresentable rates instead of rounding them to zero.
   function scale(rate,multiplier=1) {
-    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,730,1000,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
+    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,256,512,730,1000,1024,2048,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
     const [whole,fraction='']=model.decimalText(rate).split('.');
     const digits=BigInt(whole+fraction)*BigInt(multiplier);
     const units=10n**BigInt(fraction.length);

@@ -191,8 +191,10 @@
       ], "Count pools only when usage is per pool. The vCore-hour total already includes each node and core."),
     // https://learn.microsoft.com/en-us/fabric/enterprise/pause-resume
     // https://learn.microsoft.com/en-us/fabric/enterprise/capacity-overage-overview
+    // https://learn.microsoft.com/en-us/fabric/enterprise/azure-billing
+    // https://learn.microsoft.com/en-us/fabric/enterprise/licenses
     "Microsoft Fabric": guide("microsoft-fabric",
-      "Use the entire F2 capacity-hour price, covering two CUs. Check any outstanding smoothed usage billed at pause separately. F2 Power BI sharing requires appropriate publisher and viewer licenses.", [
+      "Use active hours for each F size. The lookup multiplies the base Compute Pool rate by the capacity units once. Exclude workload breakdowns from the base charge. Check pause settlements, storage and Power BI licenses separately.", [
         meter("OneLake storage", "GB-month",
           "Count billable hot storage once across workspaces. Check mirroring allowances, other tiers and retained data on OneLake.", "OneLake"),
         meter("Capacity overage", "CU-hour of capacity overage",
@@ -203,8 +205,9 @@
           "Use the separate Fabric SQL storage meter if present. Exclude any duplicated OneLake storage."),
         meter("Fabric SQL backups", "GB-month of SQL backup",
           "Use separately billed Fabric SQL backup GB-months. Keep database data and backup storage distinct."),
-        pro
-      ], "Count F2 capacities. Multiple workspaces and users can share a single capacity."),
+        meter("Power BI Pro licenses","user-month",
+          "Check publishers separately. Below F64, verify each viewer’s eligible Power BI license. On F64 and larger, free users with the workspace Viewer role can view content. Count only additional paid seats.", "Power BI Pro")
+      ], "Count capacities of the same F size. Multiple workspaces and users can share a single capacity."),
     // https://learn.microsoft.com/en-us/azure/data-explorer/pricing-calculator
     "Data Explorer": guide("data-explorer",
       "Use production markup per engine vCore-hour only. Exclude data management cores from markup. Use VM-only rates for infrastructure to avoid repeating markup in a combined instance price.", [

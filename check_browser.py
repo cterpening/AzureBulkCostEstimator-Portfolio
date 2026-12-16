@@ -18,6 +18,7 @@ from check_catalog import run_catalog, run_mixed_inventory
 from check_companions import run_companions
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
+from check_fabric import run_fabric
 from check_groups import run_groups
 from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
@@ -74,6 +75,7 @@ with sync_playwright() as p:
     run_usage(new, upload, download, submit)
     run_reviews(new, upload, download, submit)
     run_regions(new, upload, download, submit)
+    run_fabric(new, upload, download, submit)
     run_groups(new, upload, download, submit)
     run_allowances(new, upload, download, submit)
     run_capacity_offers(new, upload, download, submit)

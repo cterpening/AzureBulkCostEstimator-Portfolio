@@ -47,6 +47,7 @@
     function preview() {
       const rule=choices.find(c=>c.sku===$('offer-choice').value);
       text('offer-detail',rule?`${rule.product} · ${rule.meter} · ${rule.apiUnit}${rule.multiplier?' × '+qty(rule.multiplier):''} per ${rule.unit}`:'');
+      if (rule?.usageNote) $('offer-detail').append(' · '+rule.usageNote);
       const scoped=!!rule?.thresholds;
       const noGrant=rule?.service==='Functions' && rule.apiSku==='Always Ready';
       $('offer-group').hidden=!scoped && !noGrant;
@@ -266,9 +267,10 @@
             ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
         }
         const vm=api.linux(group.req);
-        const grant=group.req.meterId?'':api.allowance(api.options(group.req.service).find(rule=>
-          rule.sku===group.req.sku && rule.unit===group.req.unit));
-        const notice=grant?'<small>'+esc(grant)+'</small>':'';
+        const rule=group.req.meterId?null:api.options(group.req.service).find(r=>
+          r.sku===group.req.sku && r.unit===group.req.unit);
+        const note=rule?.usageNote || api.allowance(rule);
+        const notice=note?'<small>'+esc(note)+'</small>':'';
         if(!results) return `<details class="retail-group"><summary>${title}</summary>${notice}
           <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
           <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>

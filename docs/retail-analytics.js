@@ -67,8 +67,19 @@
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/
-  // The capacity usage meters below charge per CU, never per F2 capacity.
+  // https://learn.microsoft.com/en-us/fabric/enterprise/azure-billing
+  // Compute Pool is the base provisioned capacity. Only its regional
+  // PAYG CU-hour price can be scaled to a whole F-size capacity-hour.
+  // Exclude workload breakdowns, overage and reserved capacity.
   const fabric = "Microsoft Fabric";
+  for (const multiplier of [2,4,8,16,32,64,128,256,512,1024,2048]) {
+    rules.push(Object.freeze({
+      service:fabric, sku:"F"+multiplier+", pay as you go", unit:"capacity-hour",
+      apiService:fabric, product:"Fabric Capacity", apiSku:"Compute Pool Capacity Usage",
+      meter:"Compute Pool Capacity Usage CU", apiUnit:"1 Hour", multiplier,
+      usageNote:"Each capacity-hour covers "+multiplier+" CUs. Enter active hours once per capacity. Exclude workload usage already covered."
+    }));
+  }
   for (const [service, sku, unit] of [
     ["OneLake", "OneLake Storage Hot", "GB-month"],
     ["OneLake", "OneLake Storage Cool", "GB-month of cool data"],

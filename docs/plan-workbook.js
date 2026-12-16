@@ -304,7 +304,7 @@
       for (const rule of retail.options(service)) {
         const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
         rows.push([service,rule.sku,rule.unit,where,
-          rule.product+" · "+rule.meter+(rule.freeFirst?" · "+retail.allowance(rule):
+          rule.product+" · "+rule.meter+(rule.usageNote?" · "+rule.usageNote:rule.freeFirst?" · "+retail.allowance(rule):
             rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
       }
     }

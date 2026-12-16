@@ -8,7 +8,7 @@ const components=require("./docs/plan-components.js");
 const model=require("./docs/plan-model.js");
 
 test("analytics offers match a documented guide or component and keep billing locations explicit",()=>{
-  assert.equal(rules.length,66);
+  assert.equal(rules.length,77);
   for (const rule of rules) {
     const {service,unit,sku}=rule;
     const units=[profiles[service].unit,...(components[service]||[]).filter(c=>!c.service).map(c=>c.unit)];
@@ -20,7 +20,9 @@ test("analytics offers match a documented guide or component and keep billing lo
     assert.ok(filter.includes("meterName eq '"+rule.meter+"'"));
     assert.throws(()=>retail.request({...rule,region:rule.global?"eastus":"Global"}));
   }
-  assert.equal(rules.some(r=>r.service==="Microsoft Fabric" && r.unit==="capacity-hour"),false);
+  const capacities=rules.filter(r=>r.service==="Microsoft Fabric" && r.unit==="capacity-hour");
+  assert.equal(capacities.length,11);
+  assert.ok(capacities.every(r=>r.meter==="Compute Pool Capacity Usage CU" && r.multiplier>1));
   assert.equal(rules.some(r=>r.apiSku.startsWith("Self Hosted") && r.unit==="DIU-hour"),false);
   assert.equal(rules.some(r=>/Trial|SSIS|Wrangling|Photon/.test(r.apiSku+r.product)),false);
 });

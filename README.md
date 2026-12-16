@@ -191,13 +191,19 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,120 SKU and unit combinations for 118 guides plus six Linux VM compute guides. Of the 135 guides, 108 have a lookup for the starting unit. Another 16 support another unit or a separate charge. For the other 11, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,131 SKU and unit combinations for 118 guides plus six Linux VM compute guides. Of the 135 guides, 109 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other 11, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a Managed Redis quote should cover the selected availability mode and node count. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
 - **Add related charges** keeps the selected Azure Files, Front Door, Managed Grafana and SignalR tiers on matching drafts. Enter quantities and usage separately. A generated line has no price until you verify it.
 
 For an [Azure Files provisioned v2](https://azure.microsoft.com/en-us/pricing/details/storage/files/) example, paste `1 Azure Files | eastus | Provisioned v2, SSD LRS (730 h)`. Select the applicable performance, snapshot and soft deletion charges. Divide each actual hourly usage sum by 730 for these offers. For instance, 100 GiB provisioned for 365 hours is 50 GiB-months. The planner multiplies the hourly price by 730. Deduct eligible performance allowances per share before combining usage. Keep transfer charges separate.
+
+### Estimate Fabric capacity across workspaces
+
+Paste `1 Microsoft Fabric | eastus | F8, pay as you go`. Confirm **Quantity** as 1 shared capacity and enter the hours it was active. For 40 active hours the lookup uses 8 × 40 = **320 CU-hours**. Enter **40** in the sheet. Count a shared capacity once and separate periods spent at other sizes. The helper reuses the same regional Compute Pool response across the supported [F2 to F2048 sizes](https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/).
+
+[Fabric billing](https://learn.microsoft.com/en-us/fabric/enterprise/azure-billing) breaks consumption down by workload. Adding that usage to the base charge would count it twice. Check pause settlements, OneLake storage, overage, autoscale for Spark and [Power BI licensing](https://learn.microsoft.com/en-us/fabric/enterprise/licenses) separately. Use a verified quote for reserved capacity.
 
 ### Set one offer on a group of similar rows
 

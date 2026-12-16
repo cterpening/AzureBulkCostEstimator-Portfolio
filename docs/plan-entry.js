@@ -411,7 +411,7 @@
         const offer=offers[idx];
         const why=row.meterId?'Exact meter ID':vm?'Linux VM · hourly':
           `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}`;
-        const grant=PlanRetail.allowance(offer);
+        const grant=offer?.usageNote || PlanRetail.allowance(offer);
         text('lookup-status',[why+'.',grant,'Open the filtered query at Microsoft and paste the fresh, complete JSON response.'].filter(Boolean).join(' '));
         $('vm-url').disabled=false;
       } catch(e) {

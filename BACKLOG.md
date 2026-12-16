@@ -37,7 +37,7 @@ private inventories, credentials and price data outside the repository.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
-- [x] Match 1,120 SKU and unit combinations for 118 guides plus Linux VM
+- [x] Match 1,131 SKU and unit combinations for 118 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
@@ -58,8 +58,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 27
-  starting units without a built-in match. Verify 1,120 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the 26
+  starting units without a built-in match. Verify 1,131 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
   service, SKU or individual row. Download only matching queries and
@@ -76,8 +76,12 @@ private inventories, credentials and price data outside the repository.
 - [x] Preserve manual quote references and UTC expiries, require review for
   changed terms and hold expired rates. Check [individual and bulk edits](check_quote_editor.py),
   [10,000 quoted rows](check_quote_inventory.py) and [mixed currencies](currency-returns.test.js).
+- [x] Price 11 Fabric PAYG capacity sizes from the regional Compute Pool
+  meter. [Check the conversions](fabric-capacity.test.js) and [mobile workflow](check_fabric.py).
+  Verify F2 through F2048 cost calculation and saved rates from one
+  East US response. Keep overage and storage separate.
 - [ ] Expand coverage for the 11 guides without built-in offers and the
-  16 that only cover another unit. Prioritize grant and tier calculations,
+  15 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.
