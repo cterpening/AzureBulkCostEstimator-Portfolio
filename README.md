@@ -11,6 +11,8 @@
 3. Use **Review charges** to connect shared costs, add missing meters or record exclusions. **View costs** under Regions opens monthly subtotals. Choose a location to filter the inventory.
 4. Download the input sheet for further edits. Save the plan for private use. Export a report for a snapshot of prices, usage, open checks and costs.
 
+Try a [16-row example with fictional quotes](QUOTE-SCENARIOS.md) for Power BI Pro, Entra ID, Entra Workload ID, Azure Migrate, DDoS Protection and Communication Services. It includes the CSV, expected costs, row links and licensing checks.
+
 ## Find services
 
 The [service coverage tracker](SERVICE-COVERAGE.md) lists the starting meter,
@@ -20,7 +22,7 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 368 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 129 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
@@ -183,13 +185,32 @@ With a first price of 0 and `100=0.1 | 250=0.08`, the first 100 GB are free, the
 
 One plan represents one month. Use separate plans for different months. Check actual daily or hourly minima, time bands, reservation terms and volume discounts that reprice earlier units separately. Do not combine a per-row allowance with a group. The planner cannot determine billing scope or eligibility from a resource name.
 
+Return edited pricing groups to the **original saved plan**. If you only rename a group and leave the tier cells empty, the planner keeps its existing schedule. When you change the meter and return its old first rate without the paid tiers, the planner holds the price for review. A detached sheet cannot reveal which tiers went missing. Verify any flat zero before relying on it.
+
 ### Check a repeated free allowance
 
-When two or more priced groups use the same built-in retail grant, the planner flags **Duplicate free allowance** under **Review charges**. It checks groups with positive usage and active, matching schedules. Review their regions, usage, free units and charges. Search the group list for a name, SKU or region. The Excel **Pricing groups** tab and CSV cost report flag each affected group. A baseline comparison keeps the earlier review status separate.
+Under **Review charges**, look for **Duplicate free allowance** on named groups or **Repeated included units** on individual deductions. Checks cover positive usage on active manual quotes and retail schedules, including overlaps between them. Known allowances can span regions and, for internet egress, routes. For other quotes, checks require matching meter details, region and schedule. The Excel **Charges** and **Pricing groups** tabs and CSV report flag affected rows or groups. Baseline comparisons retain the earlier review status.
+
+- **Share one allowance across these rows** converts compatible individual manual deductions into a named group. Give it a new name, preview the total and confirm only if the quote covers those rows together.
 
 - **Combine two pricing groups** when they share an allowance. Preview the revised charge and confirm the change. Row IDs, quantities and usage stay intact. For example, two 80 GB groups that each used a 100 GB allowance showed zero cost. Combined, they have 60 billable GB. At a fictional $0.10 per GB, that is $6 for the group.
 - **Confirm independent allowances** if every group qualifies separately. Give a non-sensitive reason. The check reopens when the group membership or billing details change. Keep the saved plan and row IDs when returning a priced sheet.
-- Different routes, regions and price schedules cannot be merged. Obtain an applicable quote if they share an allowance. Review manual grants and per-row deductions yourself. A group name alone cannot prove entitlement.
+- Different routes, regions and price schedules cannot be merged. Obtain an applicable quote if they share an allowance. Review partial allowances, different schedules and mixed groups manually. A group name alone cannot prove entitlement.
+
+### Estimate Service Bus and Relay
+
+Paste these lines into **Paste a list**. Use **Add related charges** to select the other meters you need.
+
+```text
+1 Service Bus | eastus | Standard | subscription-hour
+1 Relay | eastus | Hybrid Connections | listener-month
+```
+
+- For Standard, count hours with at least one active namespace once per Azure subscription. Use separate monthly pricing groups for operations and connections. Enter gross billable operations **in millions**. UAE North and UAE Central charge from the first operation. Other supported regions include 13 million operations. Sum the hourly peaks of concurrent brokered connections and divide by 730. Enter this total before the 1,000 included connections.
+- For Hybrid Connections, divide billed listener-hours by 730 per listener. Check partial hours against actual usage. In one monthly transfer group, enter **gross GB** across eligible listeners, including connection and keep-alive traffic. The first 5 GB apply once. Keep **Included units** at zero. Remove any separate net overage for that traffic.
+- Check the [Microsoft pricing terms](https://azure.microsoft.com/en-us/pricing/details/service-bus/) for your subscription. Confirm the deployment region even for Basic, Premium and hourly Relay. If a shared allowance spans differently priced regions, reconcile it against your agreement. The planner cannot infer the correct allocation across rates.
+
+Run `python check_messaging_prices.py --live` to compare current Microsoft price tables and retail records in memory. [Service coverage](SERVICE-COVERAGE.md) records verified combinations and gaps.
 
 ## Find retail rates
 
@@ -207,7 +228,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,228 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 114 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,233 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 116 have a lookup for the starting unit. Another 13 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.

@@ -268,7 +268,7 @@
             ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
         }
         const vm=api.linux(group.req);
-        const rule=group.req.meterId?null:api.options(group.req.service).find(r=>
+        const rule=group.req.meterId?null:api.options(group.req.service,group.req.region).find(r=>
           r.sku===group.req.sku && r.unit===group.req.unit);
         const note=vm && group.req.service==='Virtual Desktop'?api.desktopNote:rule?.usageNote || api.allowance(rule);
         const notice=note?'<small>'+esc(note)+'</small>':'';

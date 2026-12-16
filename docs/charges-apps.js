@@ -176,17 +176,19 @@
       ]),
 
     "Communication Services": guide("communication-services",
-      "For IP calls sum connected minutes per billable Azure participant. Exclude eligible Teams app users. Quote recording by its actual mode. PSTN, carrier messaging, leased numbers and streaming require separate quotes.", [
+      "For IP calls sum connected minutes per billable Azure participant. Keep fractional minutes to millisecond precision. Exclude eligible Teams app users. The IP call rate includes data transfer. PSTN, carrier messaging, leased numbers and streaming require separate quotes.", [
         meter("Mixed recording", "mixed recording minute",
           "Use recorded duration once per mixed recording. Match audio-only or audio-video pricing and split recordings of different types."),
+        meter("Unmixed audio recording", "recorded participant-minute",
+          "Sum recorded minutes per participant for unmixed audio. Keep mixed recordings separate and count the same track once."),
         meter("Closed captions", "caption minute",
           "Use separately billed minutes of captions from the usage report. Check whether the call offer includes this feature."),
         meter("Chat messages", "chat message sent",
           "Count chargeable Azure chat messages sent. Exclude free Teams app activity, phone messages and email."),
         meter("Email sends", "email sent",
-          "Count billable outgoing emails. Include the email transfer row for the volume charge, even when using the same resource."),
+          "Count one send per recipient. Sending a message to 100 recipients means 100 sends. Add the transfer charge separately."),
         meter("Email transfer", "MB of email data",
-          "Sum billed email size in MB including attachments. This is in addition to the send charge. Check existing email volume rows.")
+          "Sum MB per recipient including headers, content and attachments. A 0.2 MB email sent to 100 recipients adds 20 MB. Count that transfer once.")
       ]),
 
     "Notification Hubs": guide("notification-hubs",
@@ -200,9 +202,9 @@
       ], "Count distinct paid namespaces. Several notification hubs can share a namespace and its base charge."),
 
     "Relay": guide("service-bus",
-      "For Hybrid Connections convert billed whole hours to listener-months on the 730-hour basis. Confirm how the included 5 GB applies across listeners before pricing overage. WCF Relay uses different meters.", [
-        meter("Hybrid data overage", "GB of hybrid transfer overage",
-          "Enter only transfer above the confirmed allowance in GB. Check the listener grouping on your bill and apply the allowance just once.")
+      "Divide billed listener-hours by 730 for listener-months. Verify partial hours from usage records. Apply the included 5 GB once across all eligible listeners. WCF Relay uses different meters.", [
+        meter("Hybrid data overage", "GB of total hybrid transfer",
+          "Use gross metered GB including connection and keep-alive traffic. Leave included units at zero. Use one monthly group and skip any duplicate net overage. Confirm shared cross-region allowances separately.")
       ]),
 
     "Fluid Relay": guide("fluid-relay",

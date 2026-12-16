@@ -90,8 +90,8 @@
     [['7 days',7],['30 days',30]]);
   add(operations,'Azure Migrate',['Migrate','Azure Catalyst','Catalyst'],
     'azure-migrate','instance-month','Extended server replication','Replicating servers','Billable months per server',
-    'Compare each replication start date with the included migration period. Use only time outside that period.',
-    'Verify whether any replication fee applies. Check appliance resources and storage separately.');
+    'Exclude the first 180 days of replication for each machine. Use billed instance-months from usage records for partial periods.',
+    'Check appliance resources, storage, transactions and transfer from day one.');
   add(developer,'Azure DevOps',['DevOps','ADO','Visual Studio Team Services','VSTS'],
     'devops','user-month','Basic access','Organizations','Paid user-months per organization',
     'Check organization billing for paid Basic users after entitlements and shared user billing.',

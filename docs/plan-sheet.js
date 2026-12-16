@@ -143,7 +143,7 @@
   function listOffers(row) {
     if (!offerKey(row)) return [];
     const retail=globalThis.PlanRetail || require('./plan-retail.js');
-    return retail.options(row.service).filter(rule=>{
+    return retail.options(row.service,row.region).filter(rule=>{
       if (rule.unit!==row.unit) return false;
       try { retail.request({...row,sku:rule.sku}); return true; }
       catch { return false; }

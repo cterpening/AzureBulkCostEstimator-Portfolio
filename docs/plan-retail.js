@@ -23,17 +23,26 @@
     ...(globalThis.RetailData || require('./retail-data.js')),
     ...(globalThis.RetailApps || require('./retail-apps.js'))
   ]);
-  const byName=new Map(), byKey=new Map();
+  const byName=new Map(), byKey=new Map(), regionalServices=new Set();
   const tuple=(...parts)=>JSON.stringify(parts);
   const key=r=>r.meterId?tuple(r.region,r.meterId):tuple(r.region,r.service,r.sku,r.unit);
   const signature=r=>tuple(r.service,r.sku,r.unit);
   for(const rule of rules) {
     if (!catalog.profiles[rule.service] || byKey.has(signature(rule))) throw Error('Invalid or duplicate retail mapping '+signature(rule));
     byKey.set(signature(rule),rule);
+    if (rule.regions) regionalServices.add(rule.service);
     if (!byName.has(rule.service)) byName.set(rule.service,[]);
     byName.get(rule.service).push(rule);
   }
-  const options=service=>byName.get(service)||[];
+  function regional(rule,region) {
+    return rule?.regions && Object.hasOwn(rule.regions,region)
+      ? Object.freeze({...rule,...rule.regions[region]}) : rule;
+  }
+  const pricingRule=row=>regional(byKey.get(signature(row)),row.region);
+  function options(service,region) {
+    const offers=byName.get(service)||[];
+    return region && regionalServices.has(service)?offers.map(rule=>regional(rule,region)):offers;
+  }
   const linux=row=>Object.hasOwn(compute.linux,row.service) && compute.linux[row.service]===row.unit;
   // Keep the OS-qualified SKU in each request and its saved evidence.
   // Only the underlying Microsoft VM query and response use the bare ARM size.
@@ -60,7 +69,6 @@
     "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
     "Communication Services":"Confirm the call type and billable participants. Check telephony destinations, recording and messaging separately.",
-    "Service Bus":"Verify the Standard base charge once per subscription. Premium capacity and operations use other meters.",
     "Container Instances":"The retail CPU offer uses vCPU-hours. Convert your usage from seconds before selecting that unit.",
     "Azure Local":"The retail host fee uses physical core-days. Verify trial dates and count only billable days for that offer.",
     "Application Insights":"Check workspace ingestion first. Avoid duplicating Log Analytics charges. Retention uses a separate rate.",
@@ -72,7 +80,6 @@
     "Foundry Agent Service":"Confirm the CPU allocation and runtime. Memory and model tokens need separate prices.",
     "Integration Accounts":"The retail offer uses account-months. Verify partial-month billing before switching units.",
     "Notification Hubs":"Confirm the namespace base price and subscription-wide push allowance separately from add-ons.",
-    "Relay":"The retail offer uses billed listener-hours. Check the transfer allowance separately.",
     "IoT Central":"The retail offer uses device-hours after per-app hourly allowances. Check message allocations separately."
   });
   function quoteAdvice({service,unit,meterId}) {
@@ -95,7 +102,7 @@
       if(!unit || !sku) throw Error('Enter the exact retail SKU name and billing unit for this meter ID.');
       return {region,meterId:model.meterId(meterId)};
     }
-    const rule=byKey.get(signature(row));
+    const rule=pricingRule(row);
     if (!rule && !linux(row)) {
       const advice=quoteAdvice(row);
       if (advice) throw Error(advice);
@@ -122,7 +129,7 @@
     else {
       const target=request(req);
       if (linux(target)) return catalog.query(target.region,vmSize(target));
-      const rule=byKey.get(signature(target));
+      const rule=pricingRule(target);
       regionalPair=rule.regionalPair===true;
       Object.assign(fields,{serviceName:rule.apiService,productName:rule.product,skuName:rule.apiSku,meterName:rule.meter});
     }
@@ -144,7 +151,7 @@
       ' free per month for '+rule.allowanceScope+'. Use gross usage and one group. Check eligibility.';
   }
   function checkScope(row) {
-    const rule=!row.meterId && byKey.get(signature(row));
+    const rule=!row.meterId && pricingRule(row);
     if (rule?.service==='Functions' && rule.apiSku==='Always Ready' && row.included) {
       throw Error('Flex Always Ready has no free grant. Set included units to zero.');
     }
@@ -155,31 +162,46 @@
   // A pricing group only consumes a grant if its entire schedule is active,
   // its members agree and there is positive gross usage. Check these inputs
   // on both project rows and calculated rows, without changing any prices.
+  // A null clock is reserved for closed baselines, whose evidence does
+  // not age with the active plan. It must still describe a valid period.
   function usesAllowance(members,rule,now) {
-    const first=members[0];
-    if (first.source!=='lookup' || first.meterId || first.rate!==0 || !first.bands) return false;
+    const first=members[0], manual=first.source==='manual';
+    if (first.rate!==0 || !first.bands || (!manual && (first.source!=='lookup' || !rule?.freeFirst || first.meterId))) return false;
+    let schedule, units;
     try {
-      request(first);
-      model.meterId(first.matchedMeter);
-      if (first.primaryRegion!==undefined && (!rule.regionalPair || first.primaryRegion!=='Global')) return false;
-      const bands=model.tierText(first.bands).split(' | ');
-      if (bands.length!==rule.thresholds.length || bands.some((band,i)=>{
-        const [start,rate]=band.split('=').map(Number);
-        return start!==rule.thresholds[i] || rate<=0;
-      })) return false;
+      schedule=model.tierText(first.bands);
+      const bands=schedule.split(' | ').map(band=>band.split('=').map(Number));
+      // A quote can include multiple initial zero-rate tiers. A wholly
+      // free schedule has no finite grant that another group could repeat.
+      units=bands.find(([,rate])=>rate>0)?.[0];
+      if (!units) return false;
+      if (manual) {
+        if (first.matchedMeter!==undefined || first.primaryRegion!==undefined) return false;
+        if (first.meterId) model.meterId(first.meterId);
+      } else {
+        request(first);
+        model.meterId(first.matchedMeter);
+        if (first.primaryRegion!==undefined && (!rule.regionalPair || first.primaryRegion!=='Global')) return false;
+        if (bands.length!==rule.thresholds.length || bands.some(([start,rate],i)=>
+          start!==rule.thresholds[i] || rate<=0)) return false;
+      }
     } catch { return false; }
     let gross=0;
     for (const row of members) {
-      if (row.scopeIssue || row.source!=='lookup' || row.rate!==0 || row.included!==0 || row.meterId ||
+      const start=manual && row.checkedAt===undefined ? -Infinity : Date.parse(row.checkedAt);
+      const end=model.expiry(row);
+      if (row.scopeIssue || row.source!==first.source || row.rate!==0 || row.included!==0 || row.meterId!==first.meterId ||
           row.service!==first.service || row.sku!==first.sku || row.unit!==first.unit || row.region!==first.region ||
           row.matchedMeter!==first.matchedMeter || row.primaryRegion!==first.primaryRegion || row.bands!==first.bands ||
-          !(Date.parse(row.checkedAt)<=now && model.expiry(row)>now) ||
+          row.quoteRef!==first.quoteRef || row.quoteUntil!==first.quoteUntil || row.previousRate!==undefined ||
+          (manual ? row.validUntil!==undefined : row.quoteRef!==undefined || row.quoteUntil!==undefined) ||
+          !(now===null ? start<end : start<=now && end>now) ||
           !Number.isInteger(row.quantity) || row.quantity<1 || !Number.isFinite(row.usage) || row.usage<0) return false;
       // Compare the volume cap in millionths, matching the planner's reading precision.
       gross+=Math.round(row.usage*1e6)*(row.usageBasis==='combined'?1:row.quantity);
-      if (rule.maxUsage && gross>rule.maxUsage*1e6) return false;
+      if (!manual && rule.maxUsage && gross>rule.maxUsage*1e6) return false;
     }
-    return gross>0;
+    return gross>0 && {units,schedule};
   }
   // Group names are local labels. Multiple groups might be legitimate
   // independent accounts, so report a review risk and never merge them.
@@ -191,22 +213,43 @@
       if (!groups.has(scope)) groups.set(scope,[]);
       groups.get(scope).push(row);
     }
-    for (const members of groups.values()) {
-      const first=members[0], rule=byKey.get(signature(first));
-      if (!rule?.freeFirst || !usesAllowance(members,rule,now)) continue;
+    function record(members,rule,grant) {
+      const first=members[0];
       // Internet egress can draw on one allowance across routes and regions.
-      // Other reviewed grants are specific to the SKU and billing unit.
-      const {service,sku,unit}=rule;
-      const shared=service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
-      const key=tuple(service,shared?'*':sku,unit);
+      // A quote can change the paid tiers without changing this entitlement.
+      // For an unrecognised grant compare only identical meters and schedules.
+      const {service,sku,unit,meterId,region}=first;
+      const known=!meterId && rule?.freeFirst && grant.units===rule.thresholds[0];
+      const shared=known && service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
+      const key=known ? tuple(service,shared?'*':sku,unit) : tuple(service,sku,unit,region,meterId,grant.schedule);
+      const scopeLabel=known ? rule.allowanceScope : 'the quoted monthly billing scope';
       if (!grants.has(key)) grants.set(key,{key,service,meters:[],scopes:[],
-        units:rule.thresholds[0],unit,scopeLabel:rule.allowanceScope,rowIds:[]});
+        units:grant.units,unit,scopeLabel,rowIds:[]});
       const risk=grants.get(key);
-      if (!risk.meters.includes(sku)) risk.meters.push(sku);
-      risk.scopes.push(first.scope.trim());
+      const meter=sku || meterId || unit;
+      if (!risk.meters.includes(meter)) risk.meters.push(meter);
+      if (first.scope) risk.scopes.push(first.scope.trim());
+      else (risk.individualIds??=[]).push(first.id);
       for (const row of members) risk.rowIds.push(row.id);
     }
-    return [...grants.values()].filter(risk=>risk.scopes.length>1);
+    for (const members of groups.values()) {
+      const rule=pricingRule(members[0]);
+      const grant=usesAllowance(members,rule,now);
+      if (grant) record(members,rule,grant);
+    }
+    // A positive flat rate with included units describes the same free
+    // band as a zero first rate followed by the quoted price. Index both
+    // representations together, without changing any of the inputs.
+    for (const row of rows) {
+      if (row.scope || row.bands || !(row.included>0 && row.rate>0 && row.quantity>0 && row.usage>0) ||
+          (row.source!=='manual' && row.source!=='lookup')) continue;
+      const start=row.source==='manual' && !row.checkedAt ? -Infinity : Date.parse(row.checkedAt);
+      const end=model.expiry(row);
+      if (!(now===null ? start<end : start<=now && now<end)) continue;
+      const schedule=model.decimalText(row.included)+'='+model.decimalText(row.rate);
+      record([row],pricingRule(row),{units:row.included,schedule});
+    }
+    return [...grants.values()].filter(risk=>risk.scopes.length+(risk.individualIds?.length||0)>1);
   }
   function groups(rows) {
     const found=new Map(), unsupported=new Map();
@@ -232,7 +275,7 @@
     !row.scope && !row.meterId && !row.matchedMeter;
   function alternatives(row) {
     if (!canAssign(row) || !row.unit || !row.region || linux(row)) return [];
-    const offers=options(row.service).filter(rule=>rule.unit===row.unit);
+    const offers=options(row.service,row.region).filter(rule=>rule.unit===row.unit);
     const existing=offers.find(rule=>rule.sku===row.sku);
     return offers.filter(rule=>{
       // An exact tiered SKU can still be missing its billing group.
@@ -316,7 +359,7 @@
     const fetched=utc(checkedAt);
     if (fetched>now || now-fetched>=86400000) throw Error('Refresh the lookup. Results must be less than 24 hours old.');
     const paired=regionalItem!==undefined;
-    if (paired && (req.meterId || !byKey.get(signature(req))?.regionalPair ||
+    if (paired && (req.meterId || !pricingRule(req)?.regionalPair ||
         regionalItem?.armRegionName!==req.region || regionalItem.isPrimaryMeterRegion!==false ||
         pairFields.some(k=>regionalItem[k]!==item?.[k]))) {
       throw Error('The regional record must match the Global primary meter, price and validity period.');
@@ -339,7 +382,7 @@
     if (utc(item.effectiveStartDate)>fetched || (item.effectiveEndDate!==undefined && utc(item.effectiveEndDate)<=now)) {
       throw Error('The offer is inactive. Refresh the lookup.');
     }
-    const rule=byKey.get(signature(req));
+    const rule=pricingRule(req);
     if (req.meterId) {
       if (matchedMeter!==req.meterId) throw Error('The returned meter ID does not match.');
     } else if (linux(req)) {
@@ -360,7 +403,7 @@
   // Never infer graduation just from the number of API rows. Only paired
   // schedules with reviewed units and exact breakpoints are eligible.
   function validateSchedule(req,item,tiers,checkedAt,now,regionalItem,regionalTiers) {
-    const rule = req.meterId ? null : byKey.get(signature(req));
+    const rule = req.meterId ? null : pricingRule(req);
     const thresholds = rule?.thresholds;
     const first = validateItem(req,item,checkedAt,now,0,regionalItem);
     if (regionalItem && thresholds) {
@@ -402,17 +445,31 @@
       throw Error('Use one complete page of public USD retail prices.');
     }
     let item, tiers, regionalItem, regionalTiers;
-    const schedule=!req.meterId && byKey.get(signature(req));
+    const schedule=!req.meterId && pricingRule(req);
     // Even a primary-only SQL query can return a nonprimary copy of the
     // same meter. Only the primary is billable. Do not discard conflicting
     // dimensions, another ID, a missing flag or an unpaired price tier.
     let candidates=page.Items.filter(row=>row?.isPrimaryMeterRegion!==false);
     if (schedule?.regionalPair) {
-      const local=page.Items.filter(row=>row?.armRegionName===req.region);
-      const global=page.Items.filter(row=>row?.armRegionName==='Global');
+      // The API has no documented unit filter. Standard Base Unit includes
+      // a separate monthly meter. Never accept it as hourly evidence.
+      const records=schedule.siblingUnit ? page.Items.filter(row=>{
+        if (row?.unitOfMeasure!==schedule.siblingUnit) return true;
+        const id=model.meterId(row.meterId);
+        if (!id || row.type!=='Consumption' || row.currencyCode!=='USD' ||
+            ![req.region,'Global'].includes(row.armRegionName) ||
+            row.serviceName!==schedule.apiService || row.productName!==schedule.product ||
+            row.skuName!==schedule.apiSku || row.meterName!==schedule.meter ||
+            page.Items.some(other=>other?.unitOfMeasure===schedule.apiUnit && model.meterId(other.meterId)===id)) {
+          throw Error('Conflicting billing units for this meter.');
+        }
+        return false;
+      }) : page.Items;
+      const local=records.filter(row=>row?.armRegionName===req.region);
+      const global=records.filter(row=>row?.armRegionName==='Global');
       const starts=[0,...(schedule.thresholds||[])];
       if (local.length!==starts.length || (global.length && global.length!==starts.length) ||
-          local.length+global.length!==page.Items.length) {
+          local.length+global.length!==records.length) {
         throw Error('Expected one complete schedule for the requested region and at most one Global primary schedule.');
       }
       const ascending=(a,b)=>a.tierMinimumUnits-b.tierMinimumUnits;

@@ -137,7 +137,7 @@
     web('Communication Services', 'communication-services', ['ACS', 'Microsoft.Communication/communicationServices'],
       'user-minute', 'Voice and video over IP', 'Calling apps', 'User-minutes per app',
       'Sum connected minutes for billable participants in each call. Two users on a 15-minute call contribute 30 user-minutes.',
-      'Check Teams participant eligibility. Separate phone calls, recording, messages and email.',
+      'Check eligibility. Onboarding restrictions for retiring services began 23 October 2026. Standalone retirement is due 30 September 2028. Check Teams and Dynamics scenarios separately.',
       [['50 calls × 2 users × 10 minutes', 1000], ['200 calls × 3 users × 20 minutes', 12000]]),
 
     web('Notification Hubs', 'notification-hubs', ['Notification Hub', 'Microsoft.NotificationHubs/namespaces'],
@@ -147,8 +147,8 @@
 
     web('Relay', 'service-bus', ['Hybrid Connections', 'Microsoft.Relay/namespaces'],
       'listener-month', 'Hybrid Connections', 'Listeners', 'Months per listener',
-      'Count each running listener instance on a hybrid connection. Use one month for a continuously connected listener.',
-      'Check partial connection time and data transfer above the included amount for each listener.'),
+      'Count each running Hybrid Connections listener. Divide its billed hours by 730 to get listener-months. Check partial hours against usage records.',
+      'Share the monthly 5 GB transfer allowance across all eligible listener units.'),
 
     web('Fluid Relay', 'fluid-relay', ['Azure Fluid Relay', 'Microsoft.FluidRelay/fluidRelayServers'],
       'million inbound operations', 'Operations in', 'Servers', 'Millions of inbound operations per server',

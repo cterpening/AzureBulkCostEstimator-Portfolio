@@ -22,6 +22,7 @@
       <p id="paste-help"></p>
       <textarea id="pasted" aria-label="Resources to paste" maxlength="2000000"></textarea>
       <button type="button" class="text-button" id="try-list">Try an example list</button>
+      <small id="paste-example" hidden><a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/blob/main/QUOTE-SCENARIOS.md#try-the-inventory" target="_blank" rel="noopener noreferrer">Open a 16-row CSV example with fictional quotes</a> to see how to enter shared allowances, tiers and license costs.</small>
       <details id="find-types"><summary>Find a service or search ${qty(PlanSheet.typeCount)} resource types</summary>
         <input type="search" id="type-search" aria-label="Find Azure services and resource types" maxlength="128" placeholder="e.g. virtual network, OpenAI, Microsoft.Web">
         <small id="type-status" role="status"></small>
@@ -462,6 +463,7 @@
       $('paste-preview').hidden=true;
       findLines.value='';
       text('list-offer-note','');
+      $('paste-example').hidden=!table || !!$('pasted').value.trim();
       $('find-types').hidden=table;
       $('list-region-wrap').hidden=table;
       $('try-list').hidden=table || !!$('pasted').value.trim();
@@ -618,6 +620,7 @@
           <button type="button" id="return-next" aria-label="Next results">›</button>
         </div>
       </div>
+      ${result.heldSchedules?.size?`<p class="issues">${qty(result.heldSchedules.size)} returned starting rates are missing their tiers. Prices stay on hold. Supply the full schedule for the new offer or enter a verified flat price in the row editor.</p>`:''}
       ${result.heldQuotes.size?`<p class="issues">${qty(result.heldQuotes.size)} manual quotes have expired or have a future entry date. These returned prices will stay on hold. Check the deadline and source before replacing a price.</p>`:''}
       ${result.heldLookups.size?'<p class="issues">Copied lookup prices are on hold. Check the meter in Find retail rates or enter a current quote. Reopen the saved plan to retain its matching verified prices.</p>':''}
       <small>Changing a service, region, SKU, unit, pricing group or meter ID puts the old price on hold. For a new quote, clear the lookup details and set Rate source to manual, or enter the price in the plan.</small>

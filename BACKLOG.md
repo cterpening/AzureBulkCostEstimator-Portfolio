@@ -16,12 +16,12 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 366 extra charges for 126 guides, with 59 quantity checks. The
+- [x] Offer 368 extra charges for 126 guides, with 59 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
-- [x] Exercise all 135 starting meters and 366 optional charges in a
+- [x] Exercise all 135 starting meters and 368 optional charges in a
   [10,000-row browser test](check_catalog.py). Synthetic inputs produced
   the same $15,149.32 monthly total in CSV and Excel with every ID intact.
 - [x] Check mismatched currencies, usage units and billing quantities on
@@ -34,18 +34,21 @@ private inventories, credentials and price data outside the repository.
 - [x] Review the starting offer and optional meters for all 135 guides.
   The nine single-meter cases have explicit scope notes. Verify the editor
   and Cost checks worksheet in [Chromium](check_companions.py).
+- [x] Publish [six quote scenarios](QUOTE-SCENARIOS.md) and [check their CSV](quote-scenarios.test.js).
+  Cover P2 reviewers, paid seats, replication, one plan allowance, recording
+  modes and per-recipient email charges. Keep actual contract terms manual.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
 - [x] Run [separate inventories](check_inventories.js) for each guide,
   covering 1,350,000 synthetic rows with quote expiry, reordered CSV
   returns, saved plans and independent cost checks.
-- [x] Match 1,228 SKU and unit combinations for 122 guides plus VM
+- [x] Match 1,233 SKU and unit combinations for 122 guides plus VM
   compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,228 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,233 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -67,8 +70,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 21
-  starting units without a built-in match. Verify 1,228 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the 19
+  starting units without a built-in match. Verify 1,233 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
   service, SKU or individual row. Download only matching queries and
@@ -114,8 +117,15 @@ private inventories, credentials and price data outside the repository.
   for explicit Windows 10 and 11 SKUs at Linux compute rates.
   Verify a shared query, [mobile OS selection](check_avd.py), held prices
   and 10,000 rows. Keep Windows Server and Azure Local on quotes.
+- [x] Price [Standard Service Bus and Relay](messaging-pricing.test.js)
+  from regional evidence. Test separate operation, connection and transfer
+  groups, local tier exceptions and 10,000 operation rows. Compare the
+  [published prices](check_messaging_prices.py) and verify [mobile returns](check_messaging.py).
+  Require regional evidence on Basic, Premium and hourly Relay. The live
+  check matched 442 of 464 combinations. Track the [22 exceptions](SERVICE-COVERAGE.md#what-the-checks-establish)
+  and revisit them when Microsoft publishes consistent regional evidence.
 - [ ] Expand coverage for the six guides without built-in offers and the
-  15 that only cover another unit. Prioritize grant and tier calculations,
+  13 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.
@@ -240,7 +250,7 @@ Blob Storage
 
   Passed in [Chromium](check_usage.py) and [10,000 reordered rows](usage-answers.test.js).
   A missing or unconfirmed count also requires a choice for ambiguous readings.
-  The [mixed inventory](check_catalog.py) exercises both bases for all 501 meters.
+  The [mixed inventory](check_catalog.py) exercises both bases for all 503 meters.
 
 - [x] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each
@@ -249,7 +259,7 @@ Blob Storage
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
 
-  Verified all 366 decisions in [model tests](plan-review.test.js), including
+  Verified all 368 decisions in [model tests](plan-review.test.js), including
   changed or missing targets. [Browser tests](check_reviews.py) cover shared
   links, bulk exclusions, per-row drafts, reports and repeated imports.
   The [10,000-row review workbook](review-workbook.test.js) includes 50,000
@@ -281,8 +291,12 @@ Blob Storage
   [Bandwidth checks](check_bandwidth.py) cover the 100 GB allowance and
   volume limits across repeated Excel and CSV returns.
 
-  Explicit month boundaries across periods and overlap checks on manual
-  grants remain open. Use separate plans for different months. Check
+  [Quote checks](manual-grants.test.js) now cover matching named and
+  per-row grants, including mixed manual and retail prices. [Pool compatible
+  rows](check_row_grants.py) only after preview and confirmation. [Hold
+  incomplete schedules](check_schedule_return.py) on a changed meter when
+  the original plan is available. Explicit month boundaries, partial grants
+  and detecting equivalent allowances on different quoted meters remain open. Use separate plans for different months. Check
   cross-route and cross-region allowances against an authorized quote.
 
 ## Later · Local scripts and optional chat

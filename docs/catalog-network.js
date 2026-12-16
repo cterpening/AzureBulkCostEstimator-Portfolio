@@ -223,7 +223,7 @@
       name: "Entra Workload ID", category: "Identity", unit: "identity-month", sku: "Premium",
       quantity: "Licensed identities", usage: "Months per identity",
       hint: "Use the eligible workload identity list in Entra. Check license coverage dates for the service principals you plan to protect.",
-      check: "Exclude managed identities and Microsoft apps. Check any separate user licenses for access reviewers.",
+      check: "Exclude Microsoft apps. Managed identities need licenses for access reviews. Check P2 coverage for reviewers.",
       aliases: ["Microsoft Entra Workload ID", "Workload ID Premium"],
       url: "https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-faqs"
     }

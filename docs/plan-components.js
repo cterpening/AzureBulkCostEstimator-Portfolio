@@ -155,7 +155,9 @@
     ],
     "Service Bus": [
       meter("Messaging operations", "million operations",
-        "Use the billable operation count in millions for the selected tier. Apply any included operations once.")
+        "Enter total billable operations in millions, including sends, receives and settlements. Use one monthly group per subscription. UAE Central and UAE North charge from the first operation. Elsewhere confirm the 13 million allowance before grouping."),
+      meter("Brokered connections", "connection-month",
+        "Sum the hourly peak concurrent brokered connections for the subscription and divide by 730. Use the gross total before the 1,000 included connections. Give connections and operations separate monthly groups.")
     ],
     "Log Analytics": [retention, exportLogs],
     "Monitor": [retention, exportLogs],

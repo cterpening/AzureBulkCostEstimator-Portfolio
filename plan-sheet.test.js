@@ -137,7 +137,8 @@ test('each optional charge remains separate, unpriced and linked to its input wi
   for(const [i,r] of first.rows.entries()) {
     assert.equal(r.origin,'List line '+first.review[i].line);
     if(!r.name.includes(' · line ') || r.name.includes(' × ')) continue;
-    assert.deepEqual([r.quantity,r.usage,r.rate,r.sku],[null,null,null,'']);
+    const sku=r.parentService==='Entra Workload ID' && r.service==='Entra ID'?'P2':'';
+    assert.deepEqual([r.quantity,r.usage,r.rate,r.sku],[null,null,null,sku]);
   }
   const base=sheet.build(draft,new Map(),new Map(),randomUUID);
   assert.equal(base.rows.length,135);

@@ -184,7 +184,13 @@
       const labels=options(allowance.scopes);
       const status=state==='open'?'Pending':'Excluded as a duplicate risk';
       const plan=PlanModel.calculate(current());
-      grantGroups=new Map(plan.pricingGroups.map(g=>[g.scope.toLowerCase(),g]));
+      grantGroups=new Map((plan.pricingGroups||[]).map(g=>[g.scope.toLowerCase(),g]));
+      const individuals=allowance.individualIds || [];
+      const memberIds=new Set(individuals);
+      const entries=allowance.scopes.map(name=>({name})).concat(
+        plan.rows.filter(r=>memberIds.has(r.id)).map(row=>({name:row.name,row})));
+      const canPool=individuals.length && !allowance.scopes.length && entries.every(e=>e.row.source==='manual');
+      const nouns=individuals.length?'entries':'groups';
       const examples=new Map(plan.rows.filter(r=>r.scope).map(r=>[r.scope.toLowerCase(),r]));
       $('review-detail').innerHTML=`
         <div class="help-box">
@@ -192,7 +198,7 @@
           <small>${esc(allowance.service)} · ${esc(allowance.meters.join(' · '))}</small>
           <p>${esc(selected.hint)}</p>
         </div>
-        <label ${allowance.scopes.length>5?'':'hidden'}>Find a group<input type="search" id="grant-search" placeholder="Group, region or SKU"></label>
+        <label ${entries.length>5?'':'hidden'}>Find ${nouns}<input type="search" id="grant-search" placeholder="Name, row ID, region or SKU"></label>
         <div id="grant-groups"></div>
         <div class="bar" id="grant-pages" hidden>
           <button type="button" class="text-button" id="grant-prev">Previous</button>
@@ -202,28 +208,33 @@
         <div id="review-current"><strong>${status}</strong> · ${esc(detail)}</div>
         <label>Decision<select id="review-action">
           <option value="">Choose an action…</option>
-          <option value="merge">Combine two pricing groups</option>
+          ${canPool?'<option value="pool">Share one allowance across these rows</option>':
+            !individuals.length?'<option value="merge">Combine two pricing groups</option>':''}
           <option value="exclude">Confirm independent allowances</option>
           ${reason?'<option value="reset">Clear this decision</option>':''}
         </select></label>
         <div id="review-merge" hidden>
-          <label>Move all charges from<select id="grant-from">${labels}</select></label>
-          <label>Into pricing group<select id="grant-to">${labels}</select></label>
+          <label ${individuals.length?'hidden':''}>Move all charges from<select id="grant-from">${labels}</select></label>
+          <label ${individuals.length?'hidden':''}>Into pricing group<select id="grant-to">${labels}</select></label>
+          <label ${canPool?'':'hidden'}>New pricing group<input id="grant-name" maxlength="64" placeholder="e.g. March traffic" autocomplete="off"></label>
           <p class="help-box" id="grant-preview" role="status"></p>
           <label class="inline"><input type="checkbox" id="grant-confirm">
-            <span>These charges share one allowance for the same billing month. Combine the groups and recalculate.</span></label>
+            <span>These charges share one allowance for the same billing month. ${canPool?'Replace individual deductions with a single free tier and keep the same quoted price above it.':'Combine the groups and recalculate.'}</span></label>
         </div>
         <div id="review-exclude" hidden>
-          <label>Why does each group qualify separately?<input id="review-reason" maxlength="160"
+          <label>Why does each ${individuals.length?'entry':'group'} qualify separately?<input id="review-reason" maxlength="160"
             value="${esc(reason||'')}" placeholder="e.g. Separate eligible accounts"></label>
-          <small>Confirm all ${qty(allowance.scopes.length)} groups, including those outside the current search. Reasons are included in exports. Leave out confidential details.</small>
+          <small>Confirm all ${qty(entries.length)} ${nouns}, including those outside the current search. Reasons are included in exports. Leave out confidential details.</small>
         </div>`;
-      let matches=allowance.scopes, offset=0;
+      let matches=entries, offset=0;
       function showGroups() {
-        $('grant-groups').innerHTML=matches.slice(offset,offset+5).map(label=>{
-          const id=label.toLowerCase(), row=examples.get(id), group=grantGroups.get(id);
+        $('grant-groups').innerHTML=matches.slice(offset,offset+5).map(({name:label,row:single})=>{
+          const id=label.toLowerCase(), row=single||examples.get(id), group=grantGroups.get(id);
+          if (single) return `<div><strong>${esc(label)}</strong><b>${money(row.cost)}</b>
+            <small>${esc(row.id)} · ${esc(row.region)} · ${esc(row.sku)} · ${esc(row.source)}</small>
+            <small>${qty(row.gross)} ${esc(row.unit)} total · ${qty(row.included)} included · ${qty(row.billed)} billed</small></div>`;
           return `<div><strong>${esc(label)}</strong><b>${money(group.cost)}</b>
-            <small>${esc(row.region)} · ${esc(row.sku)} · ${qty(group.count)} ${group.count===1?'row':'rows'}</small>
+            <small>${esc(row.region)} · ${esc(row.sku)} · ${esc(row.source)} · ${qty(group.count)} ${group.count===1?'row':'rows'}</small>
             <small>${group.units} ${esc(group.unit)} total − ${group.free} free = ${group.billed} billed</small></div>`;
         }).join('')||'<small>No matching pricing group.</small>';
         $('grant-pages').hidden=matches.length<=5;
@@ -233,9 +244,9 @@
       }
       $('grant-search').oninput=()=>{
         const words=terms('grant-search');
-        matches=allowance.scopes.filter(name=>{
-          const row=examples.get(name.toLowerCase());
-          const text=[name,row.region,row.sku].join(' ').toLowerCase();
+        matches=entries.filter(({name,row:single})=>{
+          const row=single||examples.get(name.toLowerCase());
+          const text=[name,row.id,row.region,row.sku].join(' ').toLowerCase();
           return words.every(word=>text.includes(word));
         });
         offset=0;
@@ -246,6 +257,8 @@
       click('grant-next',()=>{offset+=5;showGroups();});
       showGroups();
       $('grant-to').selectedIndex=1;
+      $('grant-name').oninput=previewGrant;
+      $('grant-name').onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
       $('review-action').onchange=$('grant-from').onchange=$('grant-to').onchange=previewGrant;
       $('grant-confirm').onchange=$('review-reason').oninput=validate;
       validate();
@@ -255,11 +268,21 @@
     }
     function previewGrant() {
       const action=$('review-action').value;
-      $('review-merge').hidden=action!=='merge';
+      $('review-merge').hidden=action!=='merge' && action!=='pool';
       $('review-exclude').hidden=action!=='exclude';
       $('grant-confirm').checked=false;
       $('grant-confirm').disabled=true;
-      if (action==='merge') {
+      if (action==='pool') {
+        try {
+          const scope=$('grant-name').value.trim();
+          if (!scope) throw Error('Name the shared monthly pricing group.');
+          const {group}=api.poolIncluded(current().rows,selected.token,scope);
+          const members=new Set(selected.allowance.individualIds);
+          const prior=PlanModel.calculate(current()).rows.reduce((n,r)=>members.has(r.id)?n+r.cost:n,0);
+          text('grant-preview',`${qty(group.count)} rows. ${group.units} ${group.unit} total − ${group.free} free = ${group.billed} billed. Monthly cost changes from ${money(prior)} to ${money(group.cost)}. Row IDs, usage and quote details stay the same.`);
+          $('grant-confirm').disabled=false;
+        } catch(e) { text('grant-preview',e.message); }
+      } else if (action==='merge') {
         try {
           const rows=mergedRows(), scope=$('grant-to').value.toLowerCase();
           const plan=PlanModel.calculate({...current(),rows});
@@ -275,10 +298,12 @@
     function saveGrant() {
       const action=$('review-action').value;
       const change=action==='exclude'?{reason:$('review-reason').value.trim()}:{reset:true};
-      const rows=action==='merge'?mergedRows():api.apply(current().rows,[{id:selected.row.id,label:selected.label,...change}]);
+      const rows=action==='pool'?api.poolIncluded(current().rows,selected.token,$('grant-name').value.trim()).rows:
+        action==='merge'?mergedRows():api.apply(current().rows,[{id:selected.row.id,label:selected.label,...change}]);
       const filters={mode:$('review-filter').value,service:$('review-service').value,search:$('review-search').value};
       commitRows(rows);
-      const message=action==='merge'?'Combined two groups. Each row keeps its share of the new cost.':
+      const message=action==='pool'?'Applied one shared allowance to the quoted rows.':
+        action==='merge'?'Combined two groups. Each row keeps its share of the new cost.':
         action==='exclude'?'Confirmed separate allowances for these groups.':'Cleared this decision.';
       present(api.inspect(current().rows),filters,selected,message);
       (selected?$('review-action'):$('review-filter')).focus({preventScroll:true});
@@ -463,9 +488,9 @@
       const action=$('review-action').value;
       if (selected.allowance) {
         const reason=$('review-reason').value.trim();
-        const ready=action==='merge'?$('grant-confirm').checked && !$('grant-confirm').disabled:
+        const ready=action==='merge'||action==='pool'?$('grant-confirm').checked && !$('grant-confirm').disabled:
           action==='exclude'?!!reason && (selected.state!=='excluded'||reason!==selected.reason):action==='reset';
-        text('submit',action==='merge'?'Combine groups':action==='exclude'?'Confirm allowances':action==='reset'?'Clear decision':'Save decision');
+        text('submit',action==='pool'?'Share allowance':action==='merge'?'Combine groups':action==='exclude'?'Confirm allowances':action==='reset'?'Clear decision':'Save decision');
         $('submit').disabled=!ready;
         return;
       }

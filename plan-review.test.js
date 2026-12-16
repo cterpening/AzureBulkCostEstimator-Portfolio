@@ -31,7 +31,7 @@ const expected = owners.flatMap(owner => (parts[owner.service] || []).map(meter 
 
 test("every starting guide exposes only its own pending checks and each accepts an explicit exclusion", () => {
   assert.equal(owners.length, 135);
-  assert.equal(expected.length, 366);
+  assert.equal(expected.length, 368);
   const initial = review.inspect(owners);
   assert.equal(initial.open, expected.length);
   assert.equal(initial.total, initial.open);
@@ -60,7 +60,7 @@ test("serverless request units and hourly listeners retain their storage and tra
   assert.deepEqual(checks.items.map(c => [c.row.id, c.label, c.unit]), [
     ["cosmos", "Transactional storage", "GB-month of data"],
     ["cosmos", "Analytical storage", "GB-month of analytical data"],
-    ["relay", "Hybrid data overage", "GB of hybrid transfer overage"]
+    ["relay", "Hybrid data overage", "GB of total hybrid transfer"]
   ]);
   for (const input of inputs) {
     assert.equal(review.choices(input), parts[input.service]);
@@ -72,11 +72,11 @@ test("serverless request units and hourly listeners retain their storage and tra
   assert.equal(cost(drafts).total, null);
   assert.equal(cost(drafts).known, 4000);
   assert.deepEqual(drafts.slice(2).map(d => [d.region, d.included, d.usage, d.rate]), [
-    ["eastus", 0, null, null], ["eastus", 0, null, null], ["Global", 0, null, null]
+    ["eastus", 0, null, null], ["eastus", 0, null, null], ["", 0, null, null]
   ]);
   // A fictional listener group used 7 GB with 5 GB included. Enter the
-  // excess once and leave the transfer row's included units at zero.
-  const transfer = {...drafts[4], quantity:1, usage:2, rate:0.2, source:"manual"};
+  // gross transfer once and apply the shared allowance in a named group.
+  const transfer = {...drafts[4], region:"eastus", quantity:1, usage:7, scope:"Listeners", bands:"5=0.2", rate:0, source:"manual"};
   const linked = review.apply([relay, transfer], [{id:relay.id, label:"Hybrid data overage", link:transfer.id}]);
   assert.equal(cost(linked).total, 3040);
   assert.equal(review.inspect(linked).linked, 1);
@@ -108,7 +108,7 @@ test("alternate guidance is specific to the service and billing unit", () => {
 
 test("each optional charge can link to an exact existing meter, with no new quantity or duplicate cost", () => {
   const targets = expected.map(({service, unit}, i) => row("target-" + i, service, {
-    unit, region: ["Cosmos DB","DocumentDB"].includes(service) ? "eastus" : "westus", quantity: i + 1
+    unit, sku:expected[i].label==="Access reviewers"?"P2":"Example", region: ["Cosmos DB","DocumentDB"].includes(service) ? "eastus" : "westus", quantity: i + 1
   }));
   const before = Object.freeze([...owners, ...targets]);
   const changes = expected.map(({id, label}, i) => ({id, label, link: targets[i].id}));
@@ -141,7 +141,7 @@ test("draft creation preserves every charge's service and unit without copying c
     assert.equal(target.service, service);
     assert.equal(target.unit, unit);
     assert.equal(target.region, service === owner.service ? owner.region : "");
-    assert.equal(target.sku, "");
+    assert.equal(target.sku, expected[index].label === "Access reviewers" ? "P2" : "");
     assert.equal(target.source, "missing");
     assert.equal(target.included, 0);
     for (const field of ["quantity", "usage", "rate"]) assert.equal(target[field], null);

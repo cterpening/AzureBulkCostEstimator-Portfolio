@@ -8,7 +8,8 @@
   function productRules(service, apiService = service, global = false) {
     return (sku, unit, apiSku, meter, apiUnit, multiplier) => {
       const item = {service, sku, unit, apiService, product:apiService, apiSku, meter, apiUnit};
-      if (global) item.global = true;
+      if (apiService === "Service Bus") item.regionalPair = true;
+      else if (global) item.global = true;
       if (multiplier) item.multiplier = multiplier;
       rules.push(Object.freeze(item));
     };
@@ -64,13 +65,13 @@
   // https://azure.microsoft.com/en-us/pricing/details/service-bus/
   // Basic operations and Premium capacity are alternate tiers. Standard has
   // a shared subscription fee, two base meter units and volume bands.
-  const bus = globalRules("Service Bus");
+  const bus = productRules("Service Bus");
   bus("Basic messaging operations", "million operations", "Basic", "Basic Messaging Operations", "1M");
   bus("Premium (confirm billed units across partitions and daily peak)", "messaging unit-hour",
     "Premium", "Premium Messaging Unit", "1/Hour");
   // Hybrid Connections are metered by Service Bus. Never apply this rate
   // to listener-months or to data transfer above the shared allowance.
-  const relay = globalRules("Relay", "Service Bus");
+  const relay = productRules("Relay", "Service Bus");
   relay("Hybrid Connections (whole hours)", "listener-hour", "Hybrid Connections",
     "Hybrid Connections Listener Unit", "1 Hour");
 

@@ -163,5 +163,7 @@ test("all 1,000 charges appear in the filter range", () => {
   const [summary, charges] = report({ ...plan, rows });
   assert.equal(value(summary, "B6"), "2470");
   assert.equal(value(charges, "Q1005"), "item-999");
-  assert.match(charges, /autoFilter ref="B5:Q1005"/);
+  assert.match(charges, /autoFilter ref="B5:R1005"/);
+  assert.match(charges, /Allowance review/);
+  assert.equal((charges.match(/Check for duplicate allowance/g)||[]).length,1000);
 });

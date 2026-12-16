@@ -229,7 +229,7 @@
           "Sum data governance processing units per run at each Basic, Standard or Advanced performance level. Price levels separately.")
       ], "Count accounts only for per-account usage. Deduplicate governed assets within each billing day."),
     "Power BI Pro": guide("https://www.microsoft.com/en-us/microsoft-fabric/features/power-bi/pricing",
-      "Annual Pro subscription only. Use the monthly equivalent per paid user. Exclude bundled rights such as eligible E5 licenses. Shared reports add no seat charge for users already licensed. Price Fabric capacity separately.", []),
+      "Annual Pro subscription only. Use the monthly equivalent per paid user. Exclude bundled rights such as Microsoft 365 E5 or Office 365 E5. Shared reports add no seat charge for users already licensed. Price Fabric capacity separately.", []),
     "Power BI Embedded": guide("power-bi-embedded",
       "Use the A1 hourly node price with runtime measured in seconds. Count shared nodes once. Check publisher rights and any source system costs. External app viewers do not each need Pro.", [
         pro

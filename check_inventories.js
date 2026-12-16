@@ -60,7 +60,7 @@ function fixture(service) {
     for (const extra of charges.choices(owner)) {
       const link = add({
         service: extra.service || service, parentService: service,
-        unit: extra.unit, sku: extra.label
+        unit: extra.unit, sku: extra.label==="Access reviewers"?"P2":extra.label
       }, 1000);
       links.push({ id, label: extra.label, link });
     }

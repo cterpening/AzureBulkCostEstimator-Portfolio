@@ -409,7 +409,7 @@
       const host=desktop && PlanRetail.desktopSize(row.sku);
       $('host-os-wrap').hidden=!host;
       $('host-os').value=host?.[1]||'';
-      const offers=PlanRetail.options(row.service);
+      const offers=PlanRetail.options(row.service,row.region);
       const idx=offers.findIndex(r=>r.sku===row.sku && r.unit===row.unit);
       $('offer').value=idx>=0 && !row.meterId ? String(idx) : '';
       const quoteOnly=PlanRetail.quoteAdvice(row);

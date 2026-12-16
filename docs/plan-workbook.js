@@ -149,7 +149,8 @@
     ];
     if (plan.missing) rows.push([["Check unfinished pricing groups and missing quantities, usage or rates.", "note"]]);
     if (review.items.some(i=>i.allowance && i.state==="open")) {
-      rows.push([["Check for repeated free units on Pricing groups before using the subtotal.", "attention"]]);
+      const perRow=review.items.some(i=>i.allowance?.individualIds && i.state==="open");
+      rows.push([[perRow?"Check repeated included units on Charges before using the subtotal.":"Check for repeated free units on Pricing groups before using the subtotal.", "attention"]]);
     }
     if (plan.samples || comparison?.before.samples) {
       rows.push([["Sample rates are fictional. Replace them before budgeting.", "note"]]);
@@ -173,7 +174,7 @@
       "Entered charges only. Update the plan and export again to recalculate.";
     return sheet("Summary", plan.name, note, [36, 24, 24, 28], rows);
   }
-  function charges(plan) {
+  function charges(plan,grants) {
     const scoped=plan.rows.some(r=>r.scope);
     const related=plan.rows.some(r=>r.parentService);
     const withBasis=plan.rows.some(r=>r.usageBasis);
@@ -182,16 +183,16 @@
     const quoted=plan.rows.some(r=>r.quoteRef || r.quoteUntil);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
       "Unit", "Quantity", withBasis ? "Monthly usage" : "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[])])];
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[]),...(grants.byId.size?["Allowance review"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
         r.cost == null ? [r.previousRate?"Price held ("+r.previousRate.reason+")":r.scopeIssue||"Incomplete", "warning"] : r.scope ? "Group share" : "Priced", r.id,
-        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(paired?[r.primaryRegion||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[])]);
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(paired?[r.primaryRegion||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[]),...(grants.byId.size?[grants.byId.get(r.id)||null]:[])]);
     }
     return sheet("Charges", "Monthly usage and costs", scoped?"Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price.":"Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[])], rows, true);
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[]),...(grants.byId.size?[38]:[])], rows, true);
   }
   function changes(comparison,grants,prior) {
     const marked=grants.byId.size || prior.byId.size;
@@ -288,14 +289,15 @@
       [32, 18, 21, 17, 18, 26], rows, true);
   }
 
-  function build(project, baseline = null) {
+  function build(project, baseline = null, now = Date.now()) {
+    project = model.reviewPrices(project, now);
     const comparison = baseline == null ? null : model.compare(baseline, project);
     const plan = comparison ? comparison.after : model.calculate(project);
     const {inspect, linkIds, grantReview} = globalThis.PlanReview || require("./plan-review.js");
-    const review = inspect(plan.rows);
-    const previous = comparison && inspect(comparison.before.rows);
-    const sheets = { Summary: summary(plan, comparison, review, previous), Charges: charges(plan) };
+    const review = inspect(plan.rows, now);
+    const previous = comparison && inspect(comparison.before.rows, null);
     const grants=grantReview(review.items);
+    const sheets = { Summary: summary(plan, comparison, review, previous), Charges: charges(plan,grants) };
     if (plan.pricingGroups) sheets["Pricing groups"]=pricingGroups(plan.pricingGroups,grants);
     if (comparison) sheets.Comparison = changes(comparison,grants,grantReview(previous.items));
     if (review.total || previous?.total) sheets["Related charges"] = relatedCharges(review, previous, linkIds);
@@ -318,7 +320,7 @@
       for (const rule of retail.options(service)) {
         const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
         rows.push([service,rule.sku,rule.unit,where,
-          rule.product+" · "+rule.meter+(rule.usageNote?" · "+rule.usageNote:rule.freeFirst?" · "+retail.allowance(rule):
+          rule.product+" · "+rule.meter+(rule.regionNote?" · "+rule.regionNote:rule.usageNote?" · "+rule.usageNote:rule.freeFirst?" · "+retail.allowance(rule):
             rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
       }
     }

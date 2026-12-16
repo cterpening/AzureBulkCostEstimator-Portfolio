@@ -160,6 +160,15 @@
     if (checkedAt) row.checkedAt = checkedAt;
   }
 
+  function holdForMeter(row, scopeOnly = false) {
+    // A quote that was already expired can also change meters. Record
+    // that change so a later renewal cannot inherit the old meter's tiers.
+    if (!scopeOnly && row.previousRate?.source === "manual" && row.previousRate.bands) {
+      return { ...row, previousRate: { ...row.previousRate, reason: "meter" } };
+    }
+    return model.holdPrice(row, "meter");
+  }
+
   function review(currentRows, headerCells, records, now = Date.now()) {
     const mapping = columns(headerCells);
     const importer = globalThis.PlanImport || require("./plan-import.js");
@@ -168,6 +177,7 @@
     const current = new Map(currentRows.map(row => [row.id, model.validateRow(row)]));
     if (currentRows.length !== current.size) throw new Error("Duplicate row ID in the current plan.");
     const locations = new Map(), sampleInputs = new Set(), heldLookups = new Set(), heldQuotes = new Set();
+    const heldSchedules = new Set();
     const updates = [], additions = [], unchanged = [], conflicts = [];
     const draft = { region: "", sku: "", unit: "", quantity: null, usage: null, included: 0, rate: null, source: "missing" };
 
@@ -207,21 +217,32 @@
         } else if (values.rate !== undefined) {
           // A blank cell preserves terms, even if an older sheet comes
           // back after expiry. Clearing terms requires the row editor.
-          const prior = values.source !== "manual" ? undefined :
-            row?.source === "manual" ? row : row?.previousRate?.source === "manual" ? row.previousRate : undefined;
-          // An expired schedule still has paid tiers. A blank return cell
-          // cannot turn a zero first tier into an unlimited free quote.
-          const sameMeter = !meterChanges.length && (!prior?.reason || prior.reason==="expired");
-          const schedule = bands || (sameMeter ? prior?.bands : undefined);
+          const previous = row?.previousRate || row;
+          const prior = values.source === "manual" && previous?.source === "manual" ? previous : undefined;
+          // A pricing group is a local label. Moving a quote still needs
+          // consent, but a blank tier cell keeps the complete schedule.
+          const sameOffer = meterChanges.every(field => field === "scope") &&
+            (!prior?.reason || prior.reason === "expired" || prior.reason === "unverified");
+          const schedule = bands || (sameOffer ? prior?.bands : undefined);
+          // An old starting price alone is not a flat rate for another
+          // offer. Keep the original evidence on the row even if every
+          // conflict is accepted or this sheet is returned a second time.
+          if (!schedule && previous?.bands && (values.rate === 0 || values.rate === previous.rate)) {
+            heldSchedules.add(id);
+          }
           const reference = quoteRef || prior?.quoteRef, end = quoteUntil || prior?.quoteUntil;
           const changed = prior && (prior.rate !== values.rate || schedule !== prior.bands ||
             reference !== prior.quoteRef || end !== prior.quoteUntil);
           // Do not carry an old entry timestamp onto an edited quote.
-          const stamp = changed && manualAt === prior.checkedAt ? undefined : manualAt;
+          const stamp = changed && manualAt === prior.checkedAt ? undefined :
+            manualAt || (!changed && sameOffer ? prior?.checkedAt : undefined);
           replaceRate(candidate, values.rate, values.source, stamp, schedule, reference, end);
         } else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
         let incoming = model.validateRow(candidate);
-        if (incoming.source === "manual" && values.rate !== undefined) {
+        if (heldSchedules.has(id)) {
+          delete values.rate;
+          delete values.source;
+        } else if (incoming.source === "manual" && values.rate !== undefined) {
           incoming = model.reviewPrices({rows:[incoming]},now).rows[0];
           if (incoming.previousRate) {
             heldQuotes.add(id);
@@ -306,7 +327,7 @@
             conflicts.push(conflict);
           }
         }
-        if (filledMeter && hadPrice) current.set(id, model.holdPrice(row, "meter"));
+        if (filledMeter && (hadPrice || row.previousRate?.bands)) current.set(id, holdForMeter(row));
         if (changed) updates.push(current.get(id));
         else if (conflicts.length === priorConflicts) unchanged.push(row);
       } catch (cause) {
@@ -318,7 +339,7 @@
     const absent = rows.filter(row => !locations.has(row.id));
     rows.push(...additions);
     model.calculate({ name: "Preview", budget: null, rows });
-    return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs, heldLookups, heldQuotes };
+    return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs, heldLookups, heldQuotes, heldSchedules };
   }
 
   function apply(preview, selected, now = Date.now()) {
@@ -329,7 +350,7 @@
     for (const [index, { id, field, after }] of preview.conflicts.entries()) {
       if (!billing.has(field)) continue;
       if (choices.has(index)) {
-        const row = model.holdPrice(byId.get(id), "meter");
+        const row = holdForMeter(byId.get(id), field === "scope");
         row[field] = after;
         if (field === "scope" && row.included) row.included = 0;
         if (field === "unit" || field === "service") {

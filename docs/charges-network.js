@@ -249,7 +249,7 @@
     "DDoS Protection": guide("ddos-protection",
       "Quote Network Protection per plan-month across linked networks and subscriptions in a tenant. Skip IP Protection for the same resources. Check protected Application Gateway WAF benefits.", [
         meter("Additional protected IPs", "protected IP-month",
-          "Count covered public IP resources across the plan. Apply the first 100 once per plan before pricing excess IPs.")
+          "Enter all eligible IP-months for one Network Protection plan in one pricing group. Set the first rate to zero and start the excess rate at 100. Exclude separate IP Protection coverage.")
       ]),
     "Defender for Cloud": guide("defender-for-cloud",
       "Quote protected server-hours under Plan 1 or Plan 2 for each server. Check trials and prepaid commitments first. Verify each additional workload plan and its own billing unit.", [
@@ -328,9 +328,9 @@
           "Check the quote for active users in eligible external tenants with Go-Local enabled in Australia or Japan.")
       ], "Count subscriptions and enter monthly active users across all linked tenants per subscription."),
     "Entra ID": guide("https://www.microsoft.com/en-us/security/microsoft-entra-pricing",
-      "Quote P1 per licensed user-month at the applicable commitment term. Exclude rights already included with Microsoft 365 or a higher tier. Sign-ins have no separate P1 seat fee."),
+      "Quote P1 or P2 separately per licensed user-month at the applicable term. Workload identity reviewers require P2. Exclude existing rights, including eligible Microsoft 365 subscriptions."),
     "Entra Workload ID": guide("https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-faqs",
-      "Quote Premium identity-months for eligible apps and service principals using premium features. Check the managed identity access review exception and the tenant’s licensing inventory.", [
+      "Quote Premium identity-months for eligible apps and service principals using premium features. For managed identity access reviews count the managed identities in the graph. Check existing tenant licenses.", [
         meter("Access reviewers", "user-month",
           "Quote Entra ID P2 for reviewers who lack coverage. Confirm the SKU is P2 before pricing.", "Entra ID")
       ])

@@ -57,7 +57,7 @@
     try {
       retail.request(row);
       retail.checkScope(row);
-      const rule = !row.meterId && retail.options(row.service).find(r => r.sku === row.sku && r.unit === row.unit);
+      const rule = !row.meterId && retail.options(row.service,row.region).find(r => r.sku === row.sku && r.unit === row.unit);
       if (row.primaryRegion && !rule?.regionalPair) return false;
       if ((row.rate === 0) !== !!rule?.freeFirst) return false;
       if (rule?.thresholds || row.bands) {
@@ -221,9 +221,9 @@
 
   // Inspect current and baseline links independently. A target removed in
   // the current inventory can still satisfy a check in the original plan.
-  function coverage(rows) {
+  function coverage(rows, now=Date.now()) {
     const review = globalThis.PlanReview || require("./plan-review.js");
-    const { items, ...summary } = review.inspect(rows);
+    const { items, ...summary } = review.inspect(rows, now);
     const byId = new Map();
     for (const item of items) {
       const id = item.row.id;
@@ -247,11 +247,12 @@
     record[prefix + "RelatedDetails"] = counts?.details?.join(" | ");
   }
 
-  function exportCSV(project, baseline = null) {
+  function exportCSV(project, baseline = null, now = Date.now()) {
+    project = model.reviewPrices(project, now);
     const comparison = baseline === null ? null : model.compare(baseline, project);
     const current = comparison ? comparison.after : model.calculate(project);
-    const active = coverage(current.rows);
-    const previous = comparison && coverage(comparison.before.rows);
+    const active = coverage(current.rows, now);
+    const previous = comparison && coverage(comparison.before.rows, null);
     const columns = [
       "Project", "Record", "ID", ...COLUMNS, "GrossUnits", "BilledUnits", "Status",
       "IncompleteRows", "MissingRates", "SampleRates"

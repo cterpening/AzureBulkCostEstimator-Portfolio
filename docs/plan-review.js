@@ -21,7 +21,7 @@
     quantity:"Connected listeners", usage:"Hours per listener",
     hint:"Enter billed whole hours for each Hybrid Connections listener. Count running listener instances separately.",
     combinedHint:"Sum the billed whole hours across all Hybrid Connections listeners on this row for the month.",
-    caution:"Check how the included 5 GB applies across listeners. Enter only excess GB on the transfer row and leave Included per row at zero."
+    caution:"Use total transfer before the 5 GB shared allowance. Leave Included per row at zero. Verify partial hours from usage records and use the deployment region for both meters."
   });
   const hourlyDevices = Object.freeze({
     quantity:"Applications", usage:"Billable device-hours per app",
@@ -212,7 +212,7 @@
 
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
-  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps"]);
+  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay"]);
   const sameTier = new Set([...sameRegion,"SignalR Service","Front Door","Managed Grafana","Logic Apps"]);
   function tierLinked(row) {
     return sameTier.has(row.service) || capacityGuides[row.service]?.unit===row.unit;
@@ -248,10 +248,17 @@
     return retail.options("OpenAI").some(r=>r.sku===row.sku && r.unit===row.unit) ? row.sku : "";
   }
 
+  function reviewerLicense(row,service,unit) {
+    return row.service==="Entra Workload ID" && service==="Entra ID" && unit==="user-month";
+  }
   // A cross-service offer or a Standard hosting plan needs its own
   // location. Global Consumption usage says nothing about the host.
   function companionDefaults(row,meter) {
+    if (reviewerLicense(row,meter.service,meter.unit)) return {region:"",sku:"P2"};
     if (meter.service || (row.service==="Container Instances" && meter.unit==="licensed vCPU-hour")) {
+      return {region:"",sku:""};
+    }
+    if (row.service==="Relay" && row.region==="Global" && meter.unit==="GB of total hybrid transfer") {
       return {region:"",sku:""};
     }
     const separateHost=row.service==="Logic Apps" && row.region==="Global" &&
@@ -261,11 +268,13 @@
 
   function matches(item, row) {
     if (!row || item.retired || item.allowance || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
+    if (reviewerLicense(item.row,item.service,item.unit)) return /^(?:(?:Microsoft )?Entra ID )?P2$/i.test(row.sku);
     if (["DocumentDB","Cosmos DB"].includes(item.row.service) && item.row.service===row.service &&
         item.row.region!==row.region) return false;
     if (tierLinked(item.row) && item.row.service===row.service) {
       const expected=companionSku(item.row,item.unit);
-      if (expected && (sameRegion.has(item.row.service) || item.unit==="GiB-hour" && item.row.service==="Logic Apps")
+      if (expected && !(item.row.service==="Relay" && item.row.region==="Global") &&
+          (sameRegion.has(item.row.service) || item.unit==="GiB-hour" && item.row.service==="Logic Apps")
           && row.region!==item.row.region) return false;
       if (expected && row.sku && row.sku!==expected) {
         const retail=globalThis.PlanRetail || require("./plan-retail.js");
@@ -301,32 +310,41 @@
   }
   // A repeated grant has one review, regardless of how many rows draw on
   // it. Attach the decision to a stable ID and sign every member's scope,
-  // route and meter so a later regrouping requires a fresh review.
-  const grantLabel="Duplicate free allowance";
+  // meter, applicable tiers and dated evidence. A renewed quote or lookup
+  // requires a fresh decision even if membership did not change.
+  const grantLabel="Duplicate free allowance", deductionLabel="Repeated included units";
+  const isGrant=label=>label===grantLabel || label===deductionLabel;
   function repeatedGrants(rows,byId,now) {
     const owners=new Map();
-    if (!rows.some(r=>r.source==="lookup" && r.rate===0 && r.scope && r.bands)) return owners;
+    if (!rows.some(r=>(r.source==='lookup' || r.source==='manual') && (r.included>0 || r.rate===0 && r.scope && r.bands))) return owners;
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
     for (const allowance of retail.allowanceRisks(rows,now)) {
       const ids=allowance.rowIds.slice().sort();
       const token=fingerprint(JSON.stringify([allowance.key,allowance.units,ids.map(id=>{
         const row=byId.get(id);
-        return [id,row.scope.trim().toLowerCase(),row.region,row.sku,row.matchedMeter];
+        return [id,row.scope?.trim().toLowerCase(),row.region,row.sku,row.meterId,row.matchedMeter,row.primaryRegion,
+          row.source,row.bands,row.checkedAt,row.validUntil,row.quoteRef,row.quoteUntil,row.included,row.rate];
       })]));
-      const hint=allowance.scopes.length+" pricing groups each start a free tier of "+
-        allowance.units.toLocaleString("en-US")+" "+allowance.unit+" for "+allowance.scopeLabel+
+      const perRow=allowance.individualIds?.length;
+      const hint=perRow ? perRow+" individual deductions and "+allowance.scopes.length+" pricing groups may share one allowance of "+
+        allowance.units.toLocaleString("en-US",{maximumFractionDigits:6})+" "+allowance.unit+
+        ". Pool compatible manual rows or correct overlapping deductions in the inventory. Confirm separate allowances only if each qualifies." :
+        allowance.scopes.length+" pricing groups each start a free tier of "+
+        allowance.units.toLocaleString("en-US",{maximumFractionDigits:6})+" "+allowance.unit+" for "+allowance.scopeLabel+
         ". Combine matching groups billed together or confirm separate entitlements. "+
         "If one allowance spans different meters or regions, use a verified quote.";
-      owners.set(ids[0],{label:grantLabel,service:allowance.service,unit:allowance.unit,hint,allowance,token});
+      owners.set(ids[0],{label:perRow?deductionLabel:grantLabel,service:allowance.service,unit:allowance.unit,hint,allowance,token});
     }
     return owners;
   }
   function mergeAllowance(rows,key,fromScope,toScope,now=Date.now()) {
+    if (now===null) throw Error("A historical baseline cannot be merged.");
     const byId=new Map(rows.map(row=>[row.id,row]));
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
     const entry=[...repeatedGrants(rows,byId,now)].find(([,v])=>v.allowance.key===key);
     if (!entry) throw Error("The allowance changed. Review the current groups.");
     const [owner,{allowance}]=entry;
+    if (allowance.individualIds) throw Error("Check the individual deductions before combining groups.");
     if (fromScope===toScope || !allowance.scopes.includes(fromScope) || !allowance.scopes.includes(toScope)) {
       throw Error("Choose two different current pricing groups.");
     }
@@ -345,6 +363,39 @@
     const group=plan.pricingGroups.find(g=>g.scope.toLowerCase()===to);
     if (!group || group.issue) throw Error(group?.issue || "Check these groups before combining.");
     return updated;
+  }
+
+  // Limit pooling to a single unambiguous manual quote. Never rewrite
+  // retail evidence or add usage to an unrelated existing group.
+  function poolIncluded(rows,token,name,now=Date.now()) {
+    if (now===null) throw Error("A historical baseline cannot be pooled.");
+    const byId=new Map(rows.map(r=>[r.id,r]));
+    if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
+    const entry=[...repeatedGrants(rows,byId,now).values()].find(item=>item.token===token);
+    const allowance=entry?.allowance;
+    if (!allowance?.individualIds || allowance.scopes.length) {
+      throw Error("Review the current deductions and any existing pricing groups separately.");
+    }
+    const scope=model.safeText(name,"Pricing group",64);
+    if (rows.some(r=>r.scope?.trim().toLowerCase()===scope.toLowerCase())) {
+      throw Error("Use a new pricing group name.");
+    }
+    const ids=new Set(allowance.individualIds);
+    const updated=rows.map(row=>{
+      if (!ids.has(row.id)) return row;
+      if (row.source!=="manual") throw Error("Only matching manual quotes can be pooled. Review retail prices separately.");
+      const bands=model.tierText(model.decimalText(row.included)+"="+model.decimalText(row.rate));
+      const next={...row,scope,bands,included:0,rate:0};
+      if (row.checks) {
+        next.checks=row.checks.filter(c=>!isGrant(c.label));
+        if (!next.checks.length) delete next.checks;
+      }
+      return next;
+    });
+    const plan=model.calculate({name:"Shared allowance",budget:null,rows:updated});
+    const group=plan.pricingGroups.find(g=>g.scope===scope);
+    if (!group || group.issue) throw Error(group?.issue || "Check the quoted prices and billing group.");
+    return {rows:updated,group};
   }
 
   // One reviewed decision may cover thousands of groups and rows. For
@@ -377,7 +428,8 @@
           state:"open", detail:"Confirm whether this charge applies."};
         if (meter.allowance) {
           item.allowance=meter.allowance;
-          item.detail="Verify that each pricing group has its own allowance.";
+          if (meter.allowance.individualIds) item.token=meter.token;
+          item.detail=meter.allowance.individualIds?"Verify the included units on each row.":"Verify that each pricing group has its own allowance.";
         }
         const check = checks.find(c=>c.label===label);
         if (check) {
@@ -396,7 +448,7 @@
       for (const record of checks) {
         // A settled or expired grant no longer consumes two allowances.
         // Its prior justification cannot cover a different set of scopes.
-        if (record.label===grantLabel || list.some(c=>c.label===record.label)) continue;
+        if (isGrant(record.label) || list.some(c=>c.label===record.label)) continue;
         result.items.push({row,label:record.label,unit:"",service:"",retired:true,
           ...decisionFields(record),state:"open",hint:"Clear this old decision. Review any existing charge separately.",
           detail:"This charge is no longer in the selected guide."});
@@ -426,14 +478,14 @@
       if (actions.length!==1 || !exactFields(change,["id","label",...actions]) || (reset!==undefined && reset!==true)) {
         throw Error("Choose one action for this charge.");
       }
-      if (label===grantLabel) grants??=repeatedGrants(rows,byId,now);
-      const meter=label===grantLabel ? grants.get(id) : choices(row).find(m=>m.label===label);
+      if (isGrant(label)) grants??=repeatedGrants(rows,byId,now);
+      const meter=isGrant(label) ? grants.get(id) : choices(row).find(m=>m.label===label);
       const prior=changed.get(id)||row;
       const checks=(prior.checks||[]).filter(c=>c.label!==label);
       if (reset) {
         if (!prior.checks?.some(c=>c.label===label)) throw Error("No existing decision to clear.");
       } else {
-        if (!meter) throw Error("Choose a related charge from the current guide.");
+        if (!meter || meter.label!==label) throw Error("Choose a related charge from the current guide.");
         if (meter.allowance && reason===undefined) throw Error("Confirm separate allowances with a reason or combine compatible groups.");
         const record={label,owner:meter.token||stamp(row,label)};
         if (reason!==undefined) record.reason=reason;
@@ -472,6 +524,6 @@
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,mergeAllowance,grantReview,matches,validate,linkIds,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
+  globalThis.PlanReview=Object.freeze({inspect,apply,mergeAllowance,poolIncluded,grantReview,matches,validate,linkIds,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();

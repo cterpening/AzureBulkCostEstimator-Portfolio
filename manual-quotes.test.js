@@ -103,7 +103,7 @@ test("saved plans hold expired tiers, keep the baseline historical and redact ed
     files.inventory(opened.project, true, true)]) {
     assert.doesNotMatch(files.csvTable(headers, records), /Synthetic|2026-|50=0\.2|0\.25|manual/);
   }
-  const [head, item] = importer.csv(files.exportCSV(original));
+  const [head, item] = importer.csv(files.exportCSV(original,null,before));
   for (const [key, value] of [["QuoteReference",reference], ["QuoteExpiresUTC",expires], ["PriceCheckedUTC",entered]]) {
     assert.equal(item.cells[head.cells.indexOf(key)], value);
   }

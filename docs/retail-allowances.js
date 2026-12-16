@@ -23,6 +23,42 @@
   swa("Standard bandwidth","GB of total bandwidth","Standard Bandwidth Usage","1 GB",
     grant(100,"eligible Static Web Apps in one subscription"));
 
+  // https://azure.microsoft.com/en-us/pricing/details/service-bus/
+  // "Standard Base Unit" also has a 1/Month record under a different ID.
+  // Select only the hourly meter after validating the sibling unit locally.
+  const messaging = (service,sku,unit,apiSku,meter,apiUnit,options) =>
+    offer(service,sku,unit,"Service Bus","Service Bus",apiSku,meter,apiUnit,{regionalPair:true,...options});
+  const bus = (sku,unit,meter,apiUnit,options) =>
+    messaging("Service Bus",sku,unit,"Standard",meter,apiUnit,options);
+  bus("Standard","subscription-hour","Standard Base Unit","1/Hour",{
+    siblingUnit:'1/Month',usageNote:"Count each hour with an active Standard namespace once per subscription. Check cross-region billing before grouping."
+  });
+  // These regional primaries have distinct published schedules. A
+  // shorter response from a different region must never select one.
+  const uaeOps=Object.freeze({regionalPair:false,thresholds:Object.freeze([87,2487]),freeFirst:false,
+    usageNote:"UAE Standard operations are charged from the first operation. Group total millions by subscription. No 13 million deduction."});
+  const localGrant=n=>Object.freeze({regionalPair:false,thresholds:Object.freeze([n])});
+  const connections=localGrant(1000);
+  function standardBands(starts,scope,regions,regionNote) {
+    return {thresholds:Object.freeze(starts),freeFirst:true,allowanceScope:scope+" in one Standard subscription",
+      regions:Object.freeze(regions),regionNote};
+  }
+  bus("Standard operations","million operations","Standard Messaging Operations","1M",
+    standardBands([13,100,2500],"billable operations",
+      {malaysiawest:localGrant(13),uaecentral:uaeOps,uaenorth:uaeOps},
+      "Use gross millions in one monthly group per subscription. UAE Central and UAE North charge from the first operation. Other supported regions include 13 million. Malaysia West has one paid band."));
+  bus("Standard brokered connections","connection-month","Standard Brokered Connection","1",
+    standardBands([1000,100000,500000],"prorated hourly connection peaks",
+      {malaysiawest:connections,southafricanorth:connections,southafricawest:connections},
+      "Share 1,000 connections across a subscription. Malaysia West, South Africa North and South Africa West have one paid band."));
+
+  // The monthly estimate is 730 billed listener hours. Transfer takes
+  // gross GB. Keep older manually quoted net overages out of this lookup.
+  messaging("Relay","Hybrid Connections","listener-month","Hybrid Connections",
+    "Hybrid Connections Listener Unit","1 Hour",{multiplier:730});
+  messaging("Relay","Hybrid transfer","GB of total hybrid transfer","Hybrid Connections",
+    "Hybrid Connections Data Transfer","1 GB",grant(5,"all listener units sharing a Hybrid Connections allowance"));
+
   // https://azure.microsoft.com/en-us/pricing/details/automation/
   // A monthly credit or flat discount can exclude these grants.
   const accounts = "all eligible Automation accounts in one subscription";

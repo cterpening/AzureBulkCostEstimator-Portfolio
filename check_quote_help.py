@@ -2,16 +2,20 @@
 
 import json
 from io import BytesIO
+from pathlib import Path
 
 import openpyxl
 
+from check_retail import _page
+
 
 def run_quote_help(new, upload, download, submit):
+    _worked_example(new, upload, download, submit)
     pg = new(390)
     missing = pg.evaluate("""() => Object.values(PlanServices.profiles).filter(({name,unit}) =>
         !PlanRetail.linuxUnits[name] && !PlanRetail.options(name).some(r => r.unit===unit)
     ).map(({name,unit}) => [name,unit])""")
-    assert len(missing) == 21
+    assert len(missing) == 19
     pg.click("#first-add")
     pg.locator("#lookup-title").click()
     notes = {}
@@ -52,3 +56,56 @@ def run_quote_help(new, upload, download, submit):
     assert not pg.input_value("#rate") and "excluded" in pg.inner_text("#price-note")
     pg.close()
     print(f"Quote and alternate-unit guidance passed for {len(missing)} starting meters. Changed quote held.")
+
+
+def _worked_example(new, upload, download, submit):
+    example = Path(__file__).with_name("QUOTE-SCENARIOS.md").read_text(encoding="utf-8")
+    inventory = example.split("```csv\n")[1].split("\n```")[0]
+    pg = _page(new, 390)
+    pg.click("#paste")
+    assert not pg.is_visible("#paste-example")
+    pg.select_option("#paste-kind", "table")
+    assert pg.is_visible("#paste-example")
+    assert pg.locator("#paste-example a").get_attribute("href").endswith("QUOTE-SCENARIOS.md#try-the-inventory")
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    pg.fill("#pasted", inventory)
+    assert not pg.is_visible("#paste-example")
+    submit(pg)
+    pg.wait_for_selector("#return-list")
+    assert pg.inner_text('[data-group="additions"] strong') == "16"
+    submit(pg)
+    saved = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert len(saved) == 16 and all(row["source"] == "manual" for row in saved)
+    assert pg.inner_text("#monthly") == "$517.00" and pg.inner_text("#sum-label") == "Priced subtotal"
+    pg.click("#input-sheet")
+    pg.select_option("#input-format", "xlsx")
+    pg.check("#share-rates")
+    book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
+    sheet = book["Inventory"]
+    headings = [cell.value for cell in sheet[5]]
+    records = list(sheet.iter_rows(min_row=6))
+    assert len(records) == 16
+    for cells in records:
+        row = dict(zip(headings, cells, strict=True))
+        if row["Planner row ID"].value == "ip-b":
+            assert row["Additional tiers"].value == "100=5"
+            row["Monthly usage"].value = 60
+    for first, last in zip(records[0], records[-1], strict=True):
+        first.value, last.value = last.value, first.value
+    edited = BytesIO()
+    book.save(edited)
+    book.close()
+    for changes in (1, 0):
+        upload(pg, "quotes.xlsx", edited.getvalue(), "#import")
+        pg.wait_for_selector("#return-list")
+        assert pg.inner_text('[data-group="unchanged"] strong') == str(16 - changes)
+        if changes:
+            pg.locator("#return-list label", has_text="Monthly usage").locator("input").check()
+            submit(pg)
+        else:
+            pg.click("#cancel")
+        rows = json.loads(download(pg, "#save"))["project"]["rows"]
+        assert rows == [dict(r, usage=60) if r["id"] == "ip-b" else r for r in saved]
+        assert pg.inner_text("#monthly") == "$567.00" and pg.inner_text("#sum-label") == "Priced subtotal"
+    pg.close()
+    print("16 mobile quotes and two reordered Excel returns retained IDs and one shared IP allowance.")

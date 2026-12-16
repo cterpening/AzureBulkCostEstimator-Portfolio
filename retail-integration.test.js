@@ -25,6 +25,7 @@ test("integration selectors are read-only, price-free and tied to distinct guide
     for (const field of fields) assert.ok(r[field] && r[field] === r[field].trim(), field);
     if (r.multiplier) fields.push("multiplier");
     if (r.global) fields.push("global");
+    if (r.regionalPair) fields.push("regionalPair");
     assert.deepEqual(Object.keys(r).sort(), fields.sort());
     assert.ok(Object.isFrozen(r));
     assert.ok(r.sku.length <= 80);
@@ -104,12 +105,30 @@ test("Global Event Hubs prices namespace capacity, billable ingress and optional
 
 test("Service Bus alternatives and Relay hours never supply a Standard fee or transfer price", () => {
   const bus = forService("Service Bus");
-  assert.deepEqual(bus.map(r=>[r.apiSku,r.unit,r.apiUnit,r.global]),[
+  assert.deepEqual(bus.map(r=>[r.apiSku,r.unit,r.apiUnit,r.regionalPair]),[
     ["Basic","million operations","1M",true],["Premium","messaging unit-hour","1/Hour",true]
   ]);
   const [relay] = forService("Relay");
-  assert.deepEqual([relay.apiService,relay.unit,relay.apiUnit,relay.global],
+  assert.deepEqual([relay.apiService,relay.unit,relay.apiUnit,relay.regionalPair],
     ["Service Bus","listener-hour","1 Hour",true]);
+  for (const rule of [...bus,relay]) {
+    const local = offer(rule), global = {...local,armRegionName:"Global"};
+    assert.throws(()=>retail.request({...rule,region:"Global"}), /exact ARM region/);
+    assert.throws(()=>read(rule,global));
+    const files=require("./docs/plan-files.js");
+    const old={name:"Legacy quote",id:"one",service:rule.service,sku:rule.sku,region:"Global",unit:rule.unit,
+      rate:0.125,source:"lookup",checkedAt:new Date(at).toISOString(),matchedMeter:id,usage:10,quantity:1,included:0};
+    const plan={name:"Legacy",rows:[old],budget:null};
+    const restored=files.open(files.save(plan,plan),at);
+    assert.equal(restored.project.rows[0].rate,null);
+    assert.equal(restored.project.rows[0].previousRate.reason,"unverified");
+    assert.equal(restored.baseline.rows[0].rate,old.rate);
+    const matched=read(rule,global,{...local,isPrimaryMeterRegion:false});
+    assert.equal(matched.primaryRegion,"Global");
+    assert.equal(matched.rate,local.unitPrice);
+    const regional={...local, meterId:id.slice(0,-1)+"9", retailPrice:0.85,unitPrice:0.85};
+    assert.equal(read(rule,global,regional).rate,0.85);
+  }
   assert.throws(()=>read(relay,{...offer(relay),unitOfMeasure:"1/Month"}));
   assert.throws(()=>read(relay,{...offer(relay),meterName:"Hybrid Connections Data Transfer"}));
   for (const service of ["Service Bus","Relay"]) {
