@@ -212,7 +212,7 @@
 
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
-  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files"]);
+  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps"]);
   const sameTier = new Set([...sameRegion,"SignalR Service","Front Door","Managed Grafana","Logic Apps"]);
   function tierLinked(row) {
     return sameTier.has(row.service) || capacityGuides[row.service]?.unit===row.unit;

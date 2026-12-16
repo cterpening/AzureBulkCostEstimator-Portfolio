@@ -47,7 +47,6 @@
     "DDoS Protection":"Verify Network Protection plan scope and the included IP count. Exclude overlapping IP Protection charges.",
     "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
-    "Static Web Apps":"Verify the app tier and hourly proration basis. Check shared bandwidth before pricing any excess.",
     "Communication Services":"Confirm the call type and billable participants. Check telephony destinations, recording and messaging separately.",
     "Service Bus":"Verify the Standard base charge once per subscription. Premium capacity and operations use other meters.",
     "Container Instances":"The retail CPU offer uses vCPU-hours. Convert your usage from seconds before selecting that unit.",

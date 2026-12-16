@@ -152,11 +152,11 @@
       ]),
 
     "Static Web Apps": guide("app-service/static",
-      "Match the Standard hourly charge to the quoted 730-hour app-month estimate. Use hours on Standard divided by 730 when that basis applies. Share the 100 GB bandwidth allowance across the subscription.", [
-        meter("Bandwidth overage", "GB of bandwidth overage",
-          "Sum chargeable subscription bandwidth above the allowance once. Use the Static Web Apps overage quote and exclude duplicate egress rows."),
+      "For Standard, divide active hours by 730 per app, including fractional hours. Check the app region. Share the 100 GB monthly bandwidth allowance across the subscription.", [
+        meter("Bandwidth overage", "GB of total bandwidth",
+          "Enter total GB before the allowance. Use one monthly pricing group per subscription and zero included units. For mixed regions, verify the split with a quote. Exclude any traffic already priced as overage or other egress."),
         meter("Enterprise-grade edge", "edge app-month",
-          "Count months with the managed edge add-on per app. Confirm partial periods and avoid a second Front Door charge for this feature."),
+          "Divide hours with managed edge enabled by 730 per app. Skip a separate Front Door charge for this feature."),
         meter("Consumption API executions", "million executions",
           "Count separately billed Consumption function runs in millions. Check shared allowances and price execution memory-time in Functions.", "Functions")
       ]),

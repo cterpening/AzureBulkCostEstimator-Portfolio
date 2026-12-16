@@ -12,6 +12,17 @@
     return {thresholds:Object.freeze([amount]), freeFirst:true, allowanceScope:scope, ...options};
   }
 
+  // https://azure.microsoft.com/en-us/pricing/details/app-service/static/
+  // Observed in eastus2. Standard App is already a monthly estimate.
+  // Only the managed Front Door add-on needs a 730-hour conversion.
+  // Legacy net overage quotes must never receive a second 100 GB grant.
+  const swa = (sku, unit, meter, apiUnit, options) =>
+    offer("Static Web Apps",sku,unit,"Azure App Service","Static Web Apps","Standard",meter,apiUnit,options);
+  swa("Standard","app-month","Standard App","1/Month");
+  swa("Enterprise-grade edge","edge app-month","Standard Azure Front Door Add-on","1 Hour",{multiplier:730});
+  swa("Standard bandwidth","GB of total bandwidth","Standard Bandwidth Usage","1 GB",
+    grant(100,"eligible Static Web Apps in one subscription"));
+
   // https://azure.microsoft.com/en-us/pricing/details/automation/
   // A monthly credit or flat discount can exclude these grants.
   const accounts = "all eligible Automation accounts in one subscription";

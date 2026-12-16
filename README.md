@@ -22,7 +22,7 @@ unit, price input and outstanding cost checks for every guide.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
 - **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 127 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 128 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -39,11 +39,14 @@ New service | | Example SKU | 1K requests
 ```
 
 1. Use **Find a service** to append more lines. You can also paste unlisted names directly. For each line, the builder preserves the original text in Excel. Long labels up to 128 characters go in Resource name.
-2. Supply a region or use the default for blank locations. Select **Choose SKU** on a matching line to search offers for the same unit. Select one line or explicitly apply to matching blank SKUs across all pages. The choice respects region and pricing group and skips explicit meter IDs. **Clear SKU** removes one choice. **Undo batch** clears remaining choices from that selection across pages. Downloading the sheet still leaves usage and prices blank.
-3. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Use separate rows for different meters and a pricing group for shared monthly bands. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
-4. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
-5. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
-5. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
+2. Supply a region or use the default for blank locations. Select **Choose SKU** on a matching line to search offers for the same unit. Select one line or explicitly apply to matching blank SKUs across all pages. The choice respects region and pricing group and skips explicit meter IDs. **Clear SKU** removes one choice. **Undo batch** clears remaining choices from that selection across pages. Pricing is a separate step.
+3. Choose **Set usage** for a line with a confirmed count and billing unit. Select **Per resource** or **Combined for each line**. Check the gross total before applying it to matching blank readings. For example, 4 VMs running 176 hours each use 704 VM-hours. If 176 hours already covers the four VMs together, choose combined to keep 176. Across multiple lines, combined repeats the entered total once per line.
+4. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Use separate rows for different meters and a pricing group for shared monthly bands. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
+5. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
+6. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
+7. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
+
+On lists longer than 12 lines, use **Find lines** to search by service, region, SKU, unit, pricing group or the original line number, such as `#275`. The search filters the preview. Check the full count before applying a batch across pages. Usage batches match the same service, unit, region, SKU, meter ID and pricing group. They skip existing readings, including zero. **Clear usage** removes one reading. **Undo usage** removes the remaining readings from that batch. Download and Add to plan include the full list.
 
 The name index uses [Microsoft FinOps toolkit v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15) under its [MIT notice](docs/NOTICE.txt). It contains names and mappings only. To regenerate it, run `python build_azure_names.py`. The script verifies both release files by SHA-256. Search and workbook creation run locally.
 
@@ -204,7 +207,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,225 SKU and unit combinations for 121 guides plus six Linux VM compute guides. Of the 135 guides, 112 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other eight, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,228 SKU and unit combinations for 122 guides plus six Linux VM compute guides. Of the 135 guides, 113 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other seven, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
@@ -229,6 +232,14 @@ Choose the actual source region and [routing preference](https://learn.microsoft
 | Internet outbound, routing preference Internet | 500,000 GB | Transit ISP routing must be enabled. Microsoft directs larger volumes to sales. |
 
 Above these limits the entire group needs a quote, even after a spreadsheet edit. Check the [published bandwidth terms](https://azure.microsoft.com/en-us/pricing/details/bandwidth/) for eligibility. Never split a group to bypass a limit. Use a quote if multiple regions or routes draw on one allowance.
+
+### Estimate Static Web Apps
+
+For a Standard app, paste `1 Static Web Apps | eastus2 | Standard | app-month`. Use **Set usage** to enter 1 for a 730-hour estimate. For partial use, divide active hours by 730. Under **Add related charges**, choose the items that apply.
+
+- **Enterprise-grade edge** covers the managed Front Door add-on. Use enabled hours divided by 730 per app. Exclude a separate Front Door row for the same feature.
+- **Bandwidth overage** takes total GB before the deduction. Use the same pricing group for eligible apps in one subscription and leave included units at zero. Two apps using 80 GB each share one 100 GB allowance and pay for 60 GB together. Verify the split with a quote if the allowance spans regions. Older entries in `GB of bandwidth overage` remain net usage and require manual review. Remove any duplicate usage before adding a gross row.
+- Verify any separately billed Functions executions and memory. Check the actual region and offer on [Microsoft’s pricing page](https://azure.microsoft.com/en-us/pricing/details/app-service/static/).
 
 ### Estimate Managed Redis
 
@@ -353,6 +364,8 @@ Microsoft and Azure are trademarks of the Microsoft group of companies. This ind
 ## Run the checks
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
+
+To verify Static Web Apps, run `python check_static_prices.py --live` with Node.js available. This checks the three Standard charges in regions shared by the Microsoft pricing selector and Retail Prices API. The script reports unmatched regions separately and keeps prices in memory.
 
 To recheck the Managed Redis multipliers, run `python check_managed_redis.py --live` with Node.js available. It reads Microsoft’s PAYG table and one East US Retail Prices response. It checks the hourly rate and calculated cost of each choice in memory and saves no prices.
 

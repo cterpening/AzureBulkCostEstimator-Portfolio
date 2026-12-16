@@ -40,12 +40,12 @@ private inventories, credentials and price data outside the repository.
 - [x] Run [separate inventories](check_inventories.js) for each guide,
   covering 1,350,000 synthetic rows with quote expiry, reordered CSV
   returns, saved plans and independent cost checks.
-- [x] Match 1,225 SKU and unit combinations for 121 guides plus Linux VM
+- [x] Match 1,228 SKU and unit combinations for 122 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,225 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,228 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -67,8 +67,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 23
-  starting units without a built-in match. Verify 1,225 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the 22
+  starting units without a built-in match. Verify 1,228 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
   service, SKU or individual row. Download only matching queries and
@@ -102,7 +102,15 @@ private inventories, credentials and price data outside the repository.
   East US source routes. Require regional evidence for every Global tier.
   Block gross volumes over 10,100 GB for the Microsoft network and
   500,000 GB for transit ISP until supported by a quote.
-- [ ] Expand coverage for the eight guides without built-in offers and the
+- [x] [Search the pasted list and enter usage before Excel](check_list_usage.py).
+  Check 10,000 rows, mixed counts, combined readings, precise totals,
+  batch undo, untouched controls and sorted price returns. [Unit tests](list-usage.test.js)
+  enforce matching dimensions and preserve existing readings.
+- [x] Check [Static Web Apps](check_static_prices.py) Standard, managed
+  edge and bandwidth against the Microsoft pricing page in 18 regions.
+  Test [subscription-wide allowances](static-web.test.js) and a
+  [mobile workbook with a manual quote](check_static_web.py).
+- [ ] Expand coverage for the seven guides without built-in offers and the
   15 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.

@@ -121,7 +121,7 @@
 
     web('Static Web Apps', 'app-service/static', ['Static Web App', 'SWA', 'Microsoft.Web/staticSites'],
       'app-month', 'Standard', 'Static apps', 'Months per app',
-      'Use one month per app on Standard throughout the month. For a partial month, use the hours on Standard and your offer’s conversion.',
+      'Enter 1 for a 730-hour Standard app-month. For a different period divide active hours, including fractional hours, by 730.',
       'Check shared bandwidth overage, enterprise edge and any linked backend charges.'),
 
     web('SignalR Service', 'signalr-service', ['SignalR', 'Microsoft.SignalRService/SignalR'],

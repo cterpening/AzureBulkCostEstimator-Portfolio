@@ -44,7 +44,11 @@
         </div>
         <div class="bar review-bar"><strong id="match-count" role="status"></strong>
           <label class="inline"><input id="unmatched" type="checkbox">Only unresolved</label></div>
-        <small id="match-guide">Set a region to choose SKUs for matching lines. Use Custom meter to keep a name and fill its unit later, or finish unresolved lines in Excel.</small>
+        <div id="list-search-wrap" hidden>
+          <label>Find lines<input id="list-search" type="search" placeholder="Service, region, SKU, unit or #42" maxlength="128" autocomplete="off"></label>
+          <small id="list-hits" role="status"></small>
+        </div>
+        <small id="match-guide">Use Set usage for lines with a billing count and unit. Set a region to choose SKUs. Use Custom meter to keep a name and fill its unit later, or finish unresolved lines in Excel.</small>
         <button class="text-button" type="button" id="custom-batch" hidden></button>
         <small id="list-offer-note" role="status"></small>
         <div id="match-list"></div>
@@ -188,14 +192,24 @@
       else list.delete(label);
       sizePreview();
     };
-    function showMatches() {
+    const findLines=$('list-search');
+    findLines.oninput=()=>{page=0;showMatches(true);};
+    findLines.onkeydown=e=>{
+      if (e.key==='Enter') {
+        e.preventDefault();
+        $('match-list').querySelector('select')?.focus();
+      }
+    };
+    function showMatches(searchOnly=false) {
       const {matches,rows}=draft;
       const pending=i=>matches[i].unresolved && !choices.has(matches[i].number);
       const indexes=rows.map((_,i)=>i);
       const unknown=indexes.filter(pending);
+      const query=findLines.value.trim().toLowerCase();
+      $('list-search-wrap').hidden=rows.length<=size && !query;
       const batch=unknown.filter(i=>!matches[i].ambiguous);
       const canUndo=Array.from(choices.values()).some(c=>c.batch);
-      $('custom-batch').hidden=batch.length<2 && !canUndo;
+      $('custom-batch').hidden=!!query || (batch.length<2 && !canUndo);
       text('custom-batch',canUndo?'Undo bulk custom meters':`Keep ${qty(batch.length)} lines as custom meters`);
       click('custom-batch',()=>{
         if (canUndo) {
@@ -212,9 +226,19 @@
       filter.disabled=!unknown.length;
       text('match-count',`${qty(rows.length)} ${rows.length===1?'line':'lines'} · ${unknown.length?qty(unknown.length)+' unresolved':'Ready to add'}`);
       const batches=new Map();
+      for(const m of matches) if (m.reading) batches.set(m.reading,(batches.get(m.reading)||0)+1);
       for(const m of matches) if (m.offer) batches.set(m.offer,(batches.get(m.offer)||0)+1);
-      const visible=filter.checked?unknown:indexes;
-      page=Math.min(page,Math.ceil(visible.length/size)-1);
+      const candidates=filter.checked?unknown:indexes;
+      const words=query.split(/\s+/);
+      const visible=query?candidates.filter(i=>{
+        const {original,number}=matches[i];
+        const {row}=resolved(i);
+        const label=[original,row.service,row.region,row.sku,row.unit,row.scope].join(' ').toLowerCase();
+        return words.every(word=>/^#\d+$/.test(word)?word==='#'+number:label.includes(word));
+      }):candidates;
+      text('list-hits',query?(visible.length?qty(visible.length)+(visible.length===1?' match':' matches'):'No matching lines')+
+        '. Search only changes the preview. Batch actions, Excel and Add to plan use the full list.':'');
+      page=Math.max(0,Math.min(page,Math.ceil(visible.length/size)-1));
       const first=page*size;
       $('match-pages').hidden=visible.length<=size;
       text('match-range',`${qty(first+1)}–${qty(Math.min(first+size,visible.length))} of ${qty(visible.length)}`);
@@ -225,11 +249,12 @@
         const {row,check,needsUnit,offered}=resolved(i);
         const offers=pending(i)?[]:PlanSheet.listOffers(row);
         const batchSize=batches.get(matches[i].offer)||0;
+        const readingSize=batches.get(matches[i].reading)||0;
         const workspace=matchKey(i)==='workspace';
         const suggested=workspace?PlanImport.workspaceChoices:suggestions;
         const choicesForRow=[...new Set([...suggested,...services])];
         if (!pending(i) && !choicesForRow.includes(row.service)) choicesForRow.unshift(row.service);
-        const repeated=!ambiguous && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
+        const repeated=!query && !ambiguous && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
         const detail=workspace?'Which workspace is this? Choose the matching service and check its billing unit.':
           ambiguous?'Choose the billable service. '+(candidates||type):
           indexed?'Azure resource identified. Check the meter for '+(candidates||type)+'.':
@@ -244,12 +269,80 @@
             ${batchSize>1?`<button type="button" class="text-button" data-undo-batch="${i}">Undo batch (${qty(batchSize)})</button>`:''}</div>`:
             offers.length?`<div class="list-sku"><button class="text-button" type="button" data-offer-line="${i}" aria-label="Choose SKU for line ${number}">Choose SKU</button>
               <small>${qty(offers.length)} ${offers.length===1?'option':'options'} for this unit · optional</small></div>`:''}
+          ${!pending(i) && row.quantity && row.unit?`<div class="list-sku">
+            ${row.usage===null?`<button type="button" class="text-button" data-usage-line="${i}" aria-label="Set usage for line ${number}">Set usage</button>
+              <small>Per resource or combined</small>`:`<strong>${qty(row.usage)} ${esc(row.unit)} · ${row.usageBasis==='combined'?'combined':'per resource'}</strong>
+              <button type="button" class="text-button" data-clear-usage="${i}" aria-label="Clear usage for line ${number}">Clear usage</button>
+              ${readingSize>1?`<button type="button" class="text-button" data-undo-usage="${i}">Undo usage (${qty(readingSize)})</button>`:''}`}
+          </div>`:''}
           ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(matches[i].label)}” lines</label>`:''}
         </div>`;
       }).join('');
-      showExtras();
+      if (!searchOnly) showExtras();
+    }
+    function chooseUsage(button,i) {
+      $('list-offer-picker')?.remove();
+      $('list-usage-picker')?.remove();
+      const {row}=resolved(i), number=draft.matches[i].number;
+      const targets=PlanSheet.usageTargets(draft,choices,fallbackRegion,i);
+      const quantity=targets.reduce((n,j)=>n+draft.rows[j].quantity,0);
+      const picker=document.createElement('section');
+      picker.id='list-usage-picker';
+      picker.setAttribute('aria-label','Monthly usage for line '+number);
+      picker.innerHTML=`
+        <div class="bar"><strong>${esc(row.service)} · Line ${number}<small>${esc([row.region,row.sku,row.meterId,row.scope].filter(Boolean).join(' · '))}</small></strong>
+          <button type="button" class="text-button" id="list-usage-close">Close</button></div>
+        <div class="form-grid">
+          <label>Monthly usage (${esc(row.unit)})
+            <input type="text" inputmode="decimal" id="list-usage-value" autocomplete="off" maxlength="24"></label>
+          <label>Usage basis<select id="list-usage-basis">
+            <option value="">Choose how to count</option>
+            <option value="each">Per resource</option>
+            <option value="combined">Combined for each line</option>
+          </select></label>
+        </div>
+        <label class="inline" ${targets.length>1?'':'hidden'}><input type="checkbox" id="list-usage-all">
+          <span>Fill ${qty(targets.length)} blank readings across all pages
+          <small>Same service, billing unit, region, SKU, meter ID and pricing group.</small></span></label>
+        <small id="list-usage-preview" role="status"></small>
+        <button type="button" class="btn" id="list-usage-apply" disabled>Set usage</button>`;
+      button.closest('.match-line').after(picker);
+      const value=$('list-usage-value'), basis=$('list-usage-basis'), all=$('list-usage-all');
+      const apply=$('list-usage-apply');
+      function preview() {
+        const count=all.checked?targets.length:1, resources=all.checked?quantity:row.quantity;
+        apply.disabled=true;
+        try {
+          const total=PlanSheet.usageTotal(value.value.trim(),basis.value,count,resources);
+          const factor=basis.value==='each'?qty(resources)+(resources===1?' resource':' resources'):qty(count)+(count===1?' line':' lines');
+          const unit=total!=='1' && ['hour','day','month'].includes(row.unit)?row.unit+'s':row.unit;
+          text('list-usage-preview',`${qty(Number(value.value))} × ${factor} = ${total} ${unit} before allowances. `+
+            (basis.value==='combined'?'The same total goes on each selected line.':'Each resource uses the entered amount.'));
+          apply.disabled=false;
+        } catch(e) {
+          text('list-usage-preview',value.value.trim()?e.message:'Enter the monthly reading. Leave unknown usage blank.');
+        }
+      }
+      function close() {picker.remove();button.focus();}
+      click('list-usage-close',close);
+      picker.onkeydown=e=>{
+        if (e.key==='Escape') {e.preventDefault();close();}
+        if (e.key==='Enter' && e.target===value) {e.preventDefault();basis.focus();}
+      };
+      apply.onclick=()=>{
+        try {
+          const n=PlanSheet.setUsage(draft,choices,fallbackRegion,i,value.value.trim(),basis.value,all.checked);
+          text('list-offer-note',`Set monthly usage on ${qty(n)} ${n===1?'line':'lines'}. Prices remain blank.`);
+          showMatches();
+          $('match-list').querySelector(`[data-clear-usage="${i}"]`)?.focus();
+        } catch(e) {error(e.message);}
+      };
+      value.oninput=basis.onchange=all.onchange=preview;
+      preview();
+      value.focus();
     }
     function selectSku(button,i) {
+      $('list-usage-picker')?.remove();
       $('list-offer-picker')?.remove();
       const {row}=resolved(i);
       const rules=PlanSheet.listOffers(row);
@@ -310,6 +403,16 @@
     $('match-list').onclick=e=>{
       const button=e.target.closest('button');
       if(!button) return;
+      if (button.hasAttribute('data-usage-line')) chooseUsage(button,Number(button.dataset.usageLine));
+      if (button.hasAttribute('data-clear-usage') || button.hasAttribute('data-undo-usage')) {
+        const {clearUsage,undoUsage}=button.dataset, i=Number(clearUsage??undoUsage);
+        const batch=draft.matches[i].reading;
+        const lines=undoUsage===undefined?[draft.matches[i]]:draft.matches.filter(m=>m.reading===batch);
+        for (const m of lines) delete m.reading;
+        text('list-offer-note','Cleared usage on '+qty(lines.length)+(lines.length===1?' line.':' lines.'));
+        showMatches();
+        $('match-list').querySelector(`[data-usage-line="${i}"]`)?.focus();
+      }
       if (button.hasAttribute('data-offer-line')) selectSku(button,Number(button.dataset.offerLine));
       if (button.hasAttribute('data-undo-batch')) {
         const i=Number(button.dataset.undoBatch);
@@ -332,6 +435,10 @@
       if (!e.target.matches('select[data-index]')) return;
       const i=Number(e.target.dataset.index);
       delete draft.matches[i].offer;
+      if (draft.matches[i].reading) {
+        delete draft.matches[i].reading;
+        text('list-offer-note','Service changed. Enter usage again on line '+draft.matches[i].number+'.');
+      }
       const all=$('repeat-'+i)?.checked;
       draft.matches.forEach(({number,original,unresolved},j)=>{
         if (j===i || (all && unresolved && !choices.has(number) && matchKey(j)===matchKey(i)))
@@ -339,7 +446,7 @@
       });
       showMatches();
       const list=$('match-list');
-      (list.querySelector(`[data-index="${i}"]`) || list.querySelector('select')).focus({preventScroll:true});
+      (list.querySelector(`[data-index="${i}"]`) || list.querySelector('select') || findLines).focus({preventScroll:true});
     };
     $('unmatched').onchange=()=>{page=0;showMatches();};
     click('match-prev',()=>{page--;showMatches();$('match-count').scrollIntoView({block:'nearest'});});
@@ -353,6 +460,7 @@
         'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID | pricing group. Only the service is required.');
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
+      findLines.value='';
       text('list-offer-note','');
       $('find-types').hidden=table;
       $('list-region-wrap').hidden=table;
@@ -365,7 +473,7 @@
         const prior=new Map(draft?.matches.map(m=>[m.number,m]));
         for(const m of next.matches) {
           const old=prior.get(m.number);
-          if (old?.original===m.original) { m.ids=old.ids; m.offer=old.offer; }
+          if (old?.original===m.original) { m.ids=old.ids; m.offer=old.offer; m.reading=old.reading; }
         }
         draft=next;
         const unchanged=draft.matches.filter(m=>choices.get(m.number)?.original===m.original);

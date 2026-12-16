@@ -24,6 +24,7 @@ from check_fabric import run_fabric
 from check_grant_review import run_grant_review
 from check_groups import run_groups
 from check_list_offers import run_list_offers
+from check_list_usage import run_list_usage
 from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
 from check_price_search import run_price_search
@@ -35,6 +36,7 @@ from check_retail import run_retail
 from check_reviews import run_reviews
 from check_sheet import run_sheet
 from check_split_links import run_split_links
+from check_static_web import run_static_web
 from check_usage import run_usage
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
@@ -85,7 +87,9 @@ with sync_playwright() as p:
     run_bandwidth(new, upload, download, submit)
     run_grant_review(new, upload, download, submit)
     run_redis(new, upload, download, submit)
+    run_static_web(new, upload, download, submit)
     run_list_offers(new, upload, download, submit)
+    run_list_usage(new, upload, download, submit)
     run_regions(new, upload, download, submit)
     run_fabric(new, upload, download, submit)
     run_groups(new, upload, download, submit)

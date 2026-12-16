@@ -129,6 +129,10 @@
       if (name.length<=128) row.name=name;
       row.quantity=null;
     }
+    if (m.reading && row.usage===null && row.quantity && m.reading.service===row.service && m.reading.unit===row.unit) {
+      row.usage=m.reading.usage;
+      if (m.reading.usageBasis==="combined") row.usageBasis="combined";
+    }
     return {row,check,standard,needsUnit,offered};
   }
 
@@ -145,7 +149,7 @@
       catch { return false; }
     });
   }
-  // A list has no usage to convert. Choose only a compatible SKU. Even
+  // Offer selection preserves the existing usage unit and reading. Even
   // when one offer matches, leave pricing groups and rates for review.
   function offerTargets(draft,choices,region,index) {
     const eligible=i=>{
@@ -171,6 +175,49 @@
     const offer=Object.freeze({key,sku});
     for (const i of targets) draft.matches[i].offer=offer;
     return targets.length;
+  }
+
+  // A reading always belongs to the service and unit that the user saw.
+  // Price dimensions restrict a batch, while later pricing leaves usage intact.
+  function usageTargets(draft,choices,region,index) {
+    function identity(i) {
+      const m=draft.matches[i], choice=choices.get(m.number);
+      if (m.unresolved && !choice) return null;
+      const {row}=resolve(draft,i,choice?.service,region);
+      if (!Number.isInteger(row.quantity) || row.quantity<=0 || !row.unit || row.usage!==null) return null;
+      return JSON.stringify([row.service,row.unit,row.region,row.sku,row.meterId,row.scope]);
+    }
+    const wanted=identity(index);
+    if (!wanted) return [];
+    const lines=[];
+    for (let i=0;i<draft.rows.length;i++) if (identity(i)===wanted) lines.push(i);
+    return lines;
+  }
+
+  function usageTotal(text,basis,count,quantity) {
+    if (!["each","combined"].includes(basis)) throw Error("Choose how to count this reading.");
+    if (typeof text!=="string" || !model.numericSyntax("usage",text) || Number(text)>1_000_000_000) {
+      throw Error("Enter 0 to 1,000,000,000 with up to six decimal places.");
+    }
+    if (![count,quantity].every(n=>Number.isSafeInteger(n) && n>0)) {
+      throw Error("Confirm a positive whole count before filling usage.");
+    }
+    // Keep six places through multiplication, even above the safe integer limit.
+    const [whole,fraction=""]=text.split(".");
+    const micros=BigInt(whole+fraction.padEnd(6,"0"))*BigInt(basis==="each"?quantity:count);
+    const tail=String(micros%1000000n).padStart(6,"0").replace(/0+$/,"");
+    return (micros/1000000n).toLocaleString("en-US")+(tail?"."+tail:"");
+  }
+
+  function setUsage(draft,choices,region,index,text,basis,all=false) {
+    usageTotal(text,basis,1,1);
+    const eligible=usageTargets(draft,choices,region,index);
+    if (!eligible.length) throw Error("Confirm the service, billing unit and count on a line with blank usage.");
+    const {service,unit}=resolve(draft,index,choices.get(draft.matches[index].number)?.service,region).row;
+    const reading=Object.freeze({service,unit,usage:Number(text),usageBasis:basis});
+    const lines=all?eligible:[index];
+    for (const i of lines) draft.matches[i].reading=reading;
+    return lines.length;
   }
 
   // IDs persist for as long as the same input line stays in the paste
@@ -217,6 +264,6 @@
     return {...sheet,review};
   }
 
-  globalThis.PlanSheet=Object.freeze({prepare,resolve,build,inventory,identify,search,listOffers,offerTargets,chooseOffer,typeCount:types.size});
+  globalThis.PlanSheet=Object.freeze({prepare,resolve,build,inventory,identify,search,listOffers,offerTargets,chooseOffer,usageTargets,usageTotal,setUsage,typeCount:types.size});
   if (typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanSheet;
 })();
