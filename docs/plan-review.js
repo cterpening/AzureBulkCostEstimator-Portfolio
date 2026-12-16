@@ -228,6 +228,7 @@
   // paid coverage to that reading and its terms, even if quantity is fixed.
   function stamp(row, label) {
     const fields=[row.id,label,row.service,row.unit,row.region,row.sku,row.meterId,row.quantity,row.scope];
+    if (row.subscription || row.month) fields.push(model.billingKey(row));
     if (license(row)) fields.push(row.usage,row.usageBasis||"each",row.included,row.parentService,
       row.source,row.quoteRef,row.quoteUntil,row.checkedAt,row.matchedMeter,row.rate,row.bands);
     return fingerprint(JSON.stringify(fields));
@@ -387,6 +388,9 @@
   // A cross-service offer or a Standard hosting plan needs its own
   // location. Global Consumption usage says nothing about the host.
   function companionDefaults(row,meter) {
+    return {...model.billingFields(row),...companionOffer(row,meter)};
+  }
+  function companionOffer(row,meter) {
     if (isBase(meter.label)) {
       const sku=meter.label===protectionBase?"Network Protection (730 h)":meter.label===busBase?"Standard":meter.label===relayBase?"Hybrid Connections":companionSku(row,meter.unit);
       return {region:row.region,sku};
@@ -452,6 +456,7 @@
   }
   function matches(item, row) {
     if (!row || item.retired || item.allowance || item.overlap || item.row.id===row.id) return false;
+    if (model.billingKey(item.row)!==model.billingKey(row)) return false;
     if (item.row.service==="Microsoft Sentinel" && row.service===item.row.service) {
       if (row.region!==item.row.region) return false;
       // The Graph hourly meter cannot stand in for notebook/Spark hours.
@@ -746,7 +751,7 @@
       // every extra-hours row in the deployment check even if a group
       // name was carried over from a spreadsheet of request readings.
       const scale=label===gatewayBase && row.unit==="additional gateway unit-hour";
-      const scope=scale?null:row.scope?.trim().toLowerCase();
+      const scope=scale?null:model.scopeKey(row);
       const key=JSON.stringify([label,row.sku,row.region,row.meterId,scope || null,scope?null:row.id]);
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(row.id);
@@ -848,8 +853,9 @@
     // supplied under a workspace guide's starting quote, before a lookup.
     const simplified=row=>row.service==="Microsoft Sentinel" && row.unit==="GB" &&
       !row.meterId && row.sku==="Analytics pay-as-you-go";
+    const workspace=row=>JSON.stringify([model.billingKey(row),row.region]);
     const bundled=new Set();
-    for (const row of rows) if (row.usage>0 && simplified(row)) bundled.add(row.region);
+    for (const row of rows) if (row.usage>0 && simplified(row)) bundled.add(workspace(row));
     for (const row of rows) {
       if (!(row.usage>0)) continue;
       let label, kind;
@@ -873,7 +879,7 @@
         label=firewallOverlap;
         kind=row.service;
       } else if (model.meterService(row)==="Analytics Logs" || simplified(row) ||
-          bundled.has(row.region) && workspaceGuides.has(row.service) && row.unit==="GB" &&
+          bundled.has(workspace(row)) && workspaceGuides.has(row.service) && row.unit==="GB" &&
           !row.meterId && row.sku===services[row.service][2]) {
         label="Potential duplicate telemetry";
         kind=row.service;
@@ -893,7 +899,7 @@
         label=periodOverlap;
         kind=row.unit;
       } else continue;
-      const key=meter ? JSON.stringify([label,...meter]) : label===accessOverlap ? label :
+      const identity=meter ? JSON.stringify([label,...meter]) : label===accessOverlap ? label :
         label===licenseOverlap ? JSON.stringify([label,row.service]) : label===firewallOverlap ?
         JSON.stringify([label,row.region,row.unit.startsWith("GB")?"traffic":"deployment"]) :
         label===periodOverlap ?
@@ -901,6 +907,10 @@
         label===domainOverlap ?
         JSON.stringify([label,row.unit.startsWith("GB")?"traffic":"bundle"]) :
         JSON.stringify([label,label===dnsScope?row.unit:row.region]);
+      // User licenses can span subscriptions. A monthly charge cannot
+      // overlap the same resource's charge in another month.
+      const boundary=label===licenseOverlap || label===accessOverlap ? row.month||"" : model.billingKey(row);
+      const key=JSON.stringify([identity,boundary]);
       if (!groups.has(key)) groups.set(key,{label,kinds:new Set(),members:[]});
       const group=groups.get(key);
       group.kinds.add(kind);
@@ -965,11 +975,17 @@
       const ids=allowance.rowIds.slice().sort();
       const token=fingerprint(JSON.stringify([allowance.key,allowance.units,ids.map(id=>{
         const row=byId.get(id);
-        return [id,row.scope?.trim().toLowerCase(),row.region,row.sku,row.meterId,row.matchedMeter,row.primaryRegion,
-          row.source,row.bands,row.checkedAt,row.validUntil,row.quoteRef,row.quoteUntil,row.included,row.rate];
+        return [id,row.scope ? model.scopeKey(row) : row.month||row.subscription ? model.billingKey(row) : undefined,row.region,row.sku,row.meterId,row.matchedMeter,row.primaryRegion,
+          row.source,row.bands,row.checkedAt,row.validUntil,row.quoteRef,row.quoteUntil,row.included,row.rate,
+          ...(allowance.custom?[row.service,row.quantity,row.usage,row.usageBasis]:[])];
       })]));
       const perRow=allowance.individualIds?.length;
-      const hint=allowance.assigned ? "These entries assign "+allowance.assigned+" "+allowance.unit+
+      const hint=allowance.custom ?
+        "Different quoted meters each deduct "+allowance.units.toLocaleString("en-US",{maximumFractionDigits:6})+" "+allowance.unit+
+        ". Check each agreement. If the same benefit covers multiple charges, correct the deductions in the inventory. Confirm only independently eligible allowances." :
+        allowance.crossSubscription ?
+        "This monthly grant may cover multiple subscriptions. Check the billing account or shared plan before counting another free tier. Assign the shared usage to one billing scope, or confirm independent entitlements." :
+        allowance.assigned ? "These entries assign "+allowance.assigned+" "+allowance.unit+
         " to free usage. The monthly allowance for "+allowance.scopeLabel+" is "+
         allowance.units.toLocaleString("en-US",{maximumFractionDigits:6})+" "+allowance.unit+
         ". Keep each price separate. Check the split and correct included units or free tiers in the inventory. Confirm separate allowances only if each qualifies." :
@@ -991,23 +1007,26 @@
     const entry=[...repeatedGrants(rows,byId,now)].find(([,v])=>v.allowance.key===key);
     if (!entry) throw Error("The allowance changed. Review the current groups.");
     const [owner,{allowance}]=entry;
+    if (allowance.custom) throw Error("Different quoted meters need separate prices.");
+    if (allowance.crossSubscription) throw Error("Do not combine different subscriptions.");
     if (allowance.individualIds) throw Error("Check the individual deductions before combining groups.");
     if (fromScope===toScope || !allowance.scopes.includes(fromScope) || !allowance.scopes.includes(toScope)) {
       throw Error("Choose two different current pricing groups.");
     }
-    const from=fromScope.toLowerCase(), to=toScope.toLowerCase();
+    const from=model.scopeKey({...byId.get(owner),scope:fromScope});
+    const to=model.scopeKey({...byId.get(owner),scope:toScope});
     const updated=rows.map(row=>{
       let next=row;
       if (row.id===owner && row.checks?.some(c=>c.label===grantLabel)) {
         next={...row,checks:row.checks.filter(c=>c.label!==grantLabel)};
         if (!next.checks.length) delete next.checks;
       }
-      return row.scope?.trim().toLowerCase()===from?{...next,scope:toScope}:next;
+      return model.scopeKey(row)===from?{...next,scope:toScope}:next;
     });
     // The normal group calculation checks units, route, region, source,
     // meter identity, every tier and the combined volume ceiling.
     const plan=model.calculate({name:"Combined allowance",budget:null,rows:updated});
-    const group=plan.pricingGroups.find(g=>g.scope.toLowerCase()===to);
+    const group=plan.pricingGroups.find(g=>model.scopeKey(g)===to);
     if (!group || group.issue) throw Error(group?.issue || "Check these groups before combining.");
     return updated;
   }
@@ -1020,11 +1039,12 @@
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
     const entry=[...repeatedGrants(rows,byId,now).values()].find(item=>item.token===token);
     const allowance=entry?.allowance;
-    if (!allowance?.individualIds || allowance.scopes.length) {
+    if (!allowance?.individualIds || allowance.scopes.length || allowance.custom || allowance.crossSubscription) {
       throw Error("Review the current deductions and any existing pricing groups separately.");
     }
     const scope=model.safeText(name,"Pricing group",64);
-    if (rows.some(r=>r.scope?.trim().toLowerCase()===scope.toLowerCase())) {
+    const destination=model.scopeKey({...byId.get(allowance.individualIds[0]),scope});
+    if (rows.some(r=>model.scopeKey(r)===destination)) {
       throw Error("Use a new pricing group name.");
     }
     const ids=new Set(allowance.individualIds);
@@ -1040,7 +1060,7 @@
       return next;
     });
     const plan=model.calculate({name:"Shared allowance",budget:null,rows:updated});
-    const group=plan.pricingGroups.find(g=>g.scope===scope);
+    const group=plan.pricingGroups.find(g=>model.scopeKey(g)===destination);
     if (!group || group.issue) throw Error(group?.issue || "Check the quoted prices and billing group.");
     return {rows:updated,group};
   }
@@ -1055,7 +1075,7 @@
       if (state==="open") pending=true;
       const status=state==="open"?"Check for duplicate allowance":"Separate allowances confirmed";
       for (const id of allowance.rowIds) byId.set(id,status);
-      for (const name of allowance.scopes) byScope.set(name.toLowerCase(),status);
+      for (const key of allowance.scopeKeys || allowance.scopes.map(name=>name.toLowerCase())) byScope.set(key,status);
     }
     return {byId,byScope,pending};
   }

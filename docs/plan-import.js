@@ -15,7 +15,8 @@
     quantity: "Quantity", unit: "Billing unit", usage: "Monthly usage", usageBasis: "Usage basis",
     included: "Included units", rate: "USD unit price", source: "Rate source", meterId: "Retail meter ID",
     scope: "Pricing group", bands: "Additional tiers", quoteRef: "Quote reference",
-    quoteUntil: "Quote expires UTC", manualAt: "Manual entry UTC"
+    quoteUntil: "Quote expires UTC", manualAt: "Manual entry UTC",
+    subscription: "Subscription", month: "Billing month"
   });
 
   // Inspect the first record containing separators, ignoring quoted delimiters.
@@ -42,9 +43,18 @@
     return best;
   }
 
-  function csv(text) {
+  function isReport(header) {
+    return header[0]==="Project" && header[1]==="Record" && header[2]==="ID" &&
+      (header.includes("KnownMonthlyUSD") || header.includes("KnownPlanUSD"));
+  }
+  function csv(text,inventoryOnly=false) {
     const records=[];
+    let report=false;
     visitCsv(text,(cells,number)=>{
+      // A full report may also contain thousands of removed baseline
+      // rows and month subtotals. Never import those as new charges.
+      if (!records.length) report=inventoryOnly===true && isReport(cells);
+      else if (report && cells[1]!=="Item") return;
       if (records.length >= maxRecords) throw new RangeError("Import at most 10050 CSV records.");
       records.push({number,cells});
     });
@@ -129,7 +139,8 @@
     source: ["ratesource", "pricesource", "source"],
     meterId: ["retailmeterid", "meterid"], scope: ["pricinggroup"], bands: ["additionaltiers"],
     quoteRef: ["quotereference","quoteref","quoteid"], quoteUntil: ["quoteexpiresutc","quoteuntilutc","quoteexpiryutc","offerendsutc"],
-    manualAt: ["manualentryutc","pricecheckedutc"]
+    manualAt: ["manualentryutc","pricecheckedutc"],
+    subscription: ["subscription", "subscriptionid", "subscriptionname"], month: ["billingmonth", "forecastmonth"]
   };
 
   // Keep the headings alongside automated guesses without making them
@@ -137,12 +148,13 @@
   const guessedHeaders = new WeakMap();
   const heading = value => String(value ?? "").trim().toLowerCase().replace(/[ _./()-]/g, "");
   // Editable inventory keeps the lookup deadline separate from manual
-  // quotes. Reuse the mapped importer’s spelling variants for both.
+  // quotes. Reuse the mapped importer’s aliases for quote terms and the
+  // subscription and month to which returned prices apply.
   function evidenceField(label) {
     const key=heading(label);
     if (key==="primarymeterregion") return "primaryRegion";
     if (key==="offerendsutc") return "validUntil";
-    return ["quoteRef","quoteUntil","manualAt"].find(field=>headers[field].includes(key));
+    return ["quoteRef","quoteUntil","manualAt","subscription","month"].find(field=>headers[field].includes(key));
   }
   const currencyColumns = new Set(["currency","currencycode","billingcurrency","billingcurrencycode",
     "pricingcurrency","pricingcurrencycode","pricecurrency","pricecurrencycode","ratecurrency","ratecurrencycode",
@@ -179,6 +191,8 @@
     const mapping = {};
     for (const [key, choices] of Object.entries(headers)) {
       const match = choices.find(choice => names.includes(choice));
+      // Optional forecast dimensions do not change the mapping for legacy sheets.
+      if (!match && (key === "subscription" || key === "month")) continue;
       const index = names.indexOf(match);
       // Duplicated headers need the user's choice of column.
       mapping[key] = index === names.lastIndexOf(match) ? index : -1;
@@ -222,6 +236,12 @@
     if (!Array.isArray(head) || head.length > maxColumns) throw new Error("Choose a header of up to 150 columns.");
     const names = head.map(heading);
     const price = priceColumns(head, mapping.rate);
+    for (const key of ["subscription","month"]) {
+      const labels=headers[key];
+      if ((mapping[key] ?? -1)<0 && labels.some(label=>names.includes(label) && names.indexOf(label)!==names.lastIndexOf(label))) {
+        throw new Error("Duplicate "+fields[key]+" columns. Choose the correct column before importing.");
+      }
+    }
     const evidence = ["quoteUntil","manualAt","quoteRef","bands"].flatMap(field=>
       names.flatMap((name,i)=>headers[field].includes(name) && i!==mapping[field] ? [{field,i}] : []));
     const lookupOnly = names.flatMap((name,i) => ["matchedmeterid","lookupcheckedutc","primarymeterregion"].includes(name) ? [i] : []);
@@ -340,6 +360,7 @@
           id: "row-" + number, name: values.name || "Resource",
           service, region: regions.canonical(values.region || ""), sku: values.sku || "", unit,
           ...(basis === "combined" ? {usageBasis: basis} : {}),
+          subscription: values.subscription, month: values.month,
           meterId: values.meterId, scope: values.scope || undefined, bands: !notUSD && values.bands || undefined, quantity, usage, included, rate: notUSD ? null : rate,
           source: notUSD || rate === null ? "missing" : source
         };
@@ -393,9 +414,9 @@
     for (const [i, raw] of lines.entries()) {
       if (!raw.trim()) continue;
       const parts = raw.trim().replace(/^[-*•]\s+/, "").split("|").map(value => value.trim());
-      const [line, region = "", sku = "", unit = "", meterId = "", scope = ""] = parts;
-      if (!line || parts.length > 6 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
-        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit | meter ID | pricing group, or switch to spreadsheet mode.");
+      const [line, region = "", sku = "", unit = "", meterId = "", scope = "", subscription = "", month = ""] = parts;
+      if (!line || parts.length > 8 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
+        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit | meter ID | pricing group | subscription | YYYY-MM, or switch to spreadsheet mode.");
       }
       const match = /^(\d+)(?:\s*[x×]\s+|\s+)(.+)$/i.exec(line);
       const service = match ? match[2].trim() : line;
@@ -405,9 +426,9 @@
       // A display label may be longer than a service key. Preserve it as
       // the resource name so it can be corrected without losing its neighbors.
       const long = service.length > 64;
-      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit, meterId, scope] });
+      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit, meterId, scope, subscription, month] });
     }
-    const { rows, issues } = convertRows(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6, scope: 7 }, {}, true);
+    const { rows, issues } = convertRows(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6, scope: 7, subscription: 8, month: 9 }, {}, true);
     // Check the canonical services after alias matching. Keep preview metadata
     // separate so only validated plan fields make it into a saved row.
     const matches = records.map(({ number }, i) => ({
@@ -427,6 +448,6 @@
     return model.validateRow({ ...row, service, unit: services[service][0] });
   }
 
-  globalThis.PlanImport = Object.freeze({ csv, visitCsv, guess, convert, fields, roughList, resolveMatch, workspaceChoices, priceColumns, evidenceField });
+  globalThis.PlanImport = Object.freeze({ csv, isReport, visitCsv, guess, convert, fields, roughList, resolveMatch, workspaceChoices, priceColumns, evidenceField });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanImport;
 })();

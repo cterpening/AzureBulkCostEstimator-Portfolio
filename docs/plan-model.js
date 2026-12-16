@@ -174,9 +174,34 @@
     const rule=retail.pricingRule(row);
     return rule?.sharedVolume ? rule : undefined;
   }
+  // Month is a forecast dimension, never the timestamp of a price lookup.
+  // Leave both fields absent on legacy single-month plans.
+  function billingFields(row) {
+    const fields={};
+    if (row.subscription!==undefined && row.subscription!=="") {
+      fields.subscription=label(row.subscription,"Subscription",64);
+    }
+    if (row.month!==undefined && row.month!=="") {
+      const month=label(row.month,"Billing month",7);
+      if (!/^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) {
+        throw Error("Enter a billing month as YYYY-MM, for example 2027-01.");
+      }
+      fields.month=month;
+    }
+    return fields;
+  }
+  function billingKey(row) {
+    return JSON.stringify([row.subscription?.trim().toLowerCase()||"",row.month||""]);
+  }
+  function scopeKey(row) {
+    const name=row.scope?.trim().toLowerCase();
+    if (!name) return "";
+    // The separator cannot occur in a validated group name.
+    return row.month || row.subscription ? billingKey(row)+"\u001f"+name : name;
+  }
   function applyScope(entries) {
     const first = entries[0].row;
-    const summary = {scope:first.scope, count:entries.length, cost:null, tiers:[]};
+    const summary = {scope:first.scope, ...billingFields(first), count:entries.length, cost:null, tiers:[]};
     // Different features can use the exact same graduated API schedule.
     // Preserve the individual SKU and unit. Only verified retail lookups
     // with a matched ID may combine different feature readings.
@@ -385,6 +410,7 @@
     }
     // Omitted on legacy rows, where every reading is per resource.
     if (input.usageBasis === "combined") row.usageBasis = "combined";
+    Object.assign(row,billingFields(input));
     if (input.scope !== undefined && input.scope !== "") row.scope = label(input.scope, "Pricing group", 64);
     if (row.scope && included !== 0) throw Error("Leave included units at zero in a pricing group. Use a free first tier for a shared allowance.");
     if (input.bands !== undefined && input.bands !== "") {
@@ -489,7 +515,7 @@
       entries.push(entry);
       ids.add(entry.row.id);
       if (entry.row.scope) {
-        const key = entry.row.scope.toLowerCase();
+        const key = scopeKey(entry.row);
         if (!scopes.has(key)) scopes.set(key, []);
         scopes.get(key).push(entry);
       }
@@ -516,7 +542,23 @@
       });
     }
 
-    const complete = rows.length > 0 && missing === 0;
+    // The budget applies separately to every explicit forecast month.
+    // Do not annualize a dated plan or fold unassigned costs into a month.
+    const dated=rows.some(row=>row.month);
+    const months=new Map();
+    if (dated) for (const row of rows) {
+      const month=row.month||"";
+      if (!months.has(month)) months.set(month,{month,count:0,known:0,missing:0});
+      const period=months.get(month);
+      period.count++;
+      if (row.cost===null) period.missing++;
+      else period.known+=row.cost;
+    }
+    const periods=Array.from(months.values(),period=>{
+      const total=period.month && !period.missing ? period.known : null;
+      return {...period,total,budgetDelta:total===null || limit===null ? null : Number(limit)-total};
+    }).sort((a,b)=>a.month.localeCompare(b.month));
+    const complete = rows.length > 0 && missing === 0 && !months.has("");
     const subtotal = cents(known, "Monthly subtotal");
     const services = Array.from(groups.values(), group => ({
       ...group, known: cents(group.known, "Service subtotal")
@@ -524,8 +566,9 @@
     return {
       name, budget, rows, known: subtotal,
       total: complete ? subtotal : null,
-      annual: complete ? cents(known * 12n, "Annual cost") : null,
-      budgetDelta: complete && limit !== null ? cents(limit - known, "Budget difference") : null,
+      annual: complete && !dated ? cents(known * 12n, "Annual cost") : null,
+      budgetDelta: complete && !dated && limit !== null ? cents(limit - known, "Budget difference") : null,
+      ...(dated ? {periods} : {}),
       missing, samples, services, ...(pricingGroups.length ? {pricingGroups} : {})
     };
   }
@@ -560,7 +603,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, meterService, fullMonth, netOnly, shortGraphQuery, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
+  const api = Object.freeze({ calculate, compare, billingFields, billingKey, scopeKey, meterService, fullMonth, netOnly, shortGraphQuery, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

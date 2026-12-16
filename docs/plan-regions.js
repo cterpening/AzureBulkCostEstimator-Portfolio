@@ -82,7 +82,7 @@
     let held=0, changed=0, skipped=0;
     const updated=rows.map(row=>{
       let next=row;
-      const scope=row.scope?.toLowerCase();
+      const scope=model.scopeKey(row);
       if (ids.has(row.id) && row.region!==region) {
         if (fixedLocation(row)) skipped++;
         else {
@@ -99,7 +99,7 @@
       return next;
     });
     for (const name of touched) {
-      if (groups.get(name).size!==1) throw Error("This would split pricing group “"+name+"”. Include every member or review the group first.");
+      if (groups.get(name).size!==1) throw Error("This would split pricing group “"+name.split("\u001f").at(-1)+"”. Include every member or review the group first.");
     }
     return {rows:updated,held,changed,skipped};
   }

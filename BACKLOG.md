@@ -10,6 +10,27 @@ or a documented quote route, rate validity and any required related charges.
 Track unresolved billing decisions separately from calculation tests. Keep
 private inventories, credentials and price data outside the repository.
 
+## v0.4 · Bulk editing and monthly forecasts
+
+- [x] Add [Edit as table](docs/plan-grid.js) with filtered, sorted multi-cell paste,
+  fill down, undo and a whole-plan preview. [Browser tests](check_grid.py)
+  cover 30,000 pasted cells on 10,000 rows, protected quotes, changes on
+  other pages and cancellation. Blank pasted cells keep existing inputs.
+- [x] Complete WEB-08 for explicit subscriptions and forecast months.
+  [Try the five-row example](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet/months)
+  and open Billing details. [Tests](billing-months.test.js) verify independent
+  groups across 250 subscriptions and ten months. [Mobile checks](check_billing_exchange.py)
+  preserve IDs and terms for 10,000 rows, 1,250 subscriptions and 2,500 grants
+  across Excel, CSV and saved plans. Current rates apply to forecast months.
+- [x] [Check regional matches](REGIONAL-COVERAGE.md) for 81 starting offers
+  across the 60 public locations. Track 50 fixed billing locations separately
+  and keep four quote paths explicit. [Catalog tests](check_regional_examples.py)
+  verify every region filter. Bulk moves show the check for the destination,
+  without importing a price from the snapshot.
+- [ ] Expand the regional checks to additional SKUs and investigate held
+  schedules. Keep region-specific quotes available where public rates are
+  incomplete. Keep deployment access and capacity separate from rate checks.
+
 ## Paste, pricing and accuracy
 
 - [x] [Preview starting charges](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#examples)
@@ -382,7 +403,7 @@ Blob Storage
   unit. Preserve a price when only a display label changes. Cover a confirmed
   free rate, a stale VM lookup, a fictional rate and reopening an older plan.
 
-- [ ] **WEB-08 · Detect a shared allowance entered twice.**
+- [x] **WEB-08 · Detect a shared allowance entered twice.**
   Add explicit grouping by service, billing scope, month and compatible
   meter. Show the gross quantity, allowance used and billed balance.
   Use a fictional allowance of 5 GB and two 4 GB rows. Exactly 3 GB must
@@ -408,9 +429,12 @@ Blob Storage
   cover Container Apps active and idle seconds and partial deductions against
   known caps. [License checks](check_license_overlap.py) flag overlapping
   user or identity charges and reopen when the terms change.
-  Explicit month boundaries and equivalent allowances on unrelated custom
-  quotes remain open. Use separate plans for different months. Check
-  cross-route and cross-region allowances against an authorized quote.
+  [Billing details](check_billing_months.py) shows gross, free and billed
+  units. Months reset groups and keep merges, companion links and exclusions
+  within their billing scope. Distinct referenced custom quotes with equal
+  allowances in the same unit prompt a review, without automatically pooling
+  their prices. Confirm eligibility and cross-route or cross-subscription
+  allowances against the applicable offer.
 
 ## Later · Local scripts and optional chat
 

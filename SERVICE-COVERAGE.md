@@ -22,6 +22,12 @@ The [candidate search](check_guide_prices.py) on 16 December 2026 found 12 disti
 
 Use [Power BI Pro](https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing) and [Entra ID](https://www.microsoft.com/en-us/security/business/microsoft-entra-pricing) terms for paid seats and annual commitments. Check [Entra Workload ID](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-faqs) per eligible identity. For [Azure Migrate / Catalyst](https://azure.microsoft.com/en-us/pricing/details/azure-migrate/), verify billable replication after the first 180 days for each machine. [Worked quote scenarios](QUOTE-SCENARIOS.md) show how to record the rate, reference and expiry.
 
+## Regional checks and billing periods
+
+The [regional evidence](REGIONAL-COVERAGE.md) separates 81 regional starting offers across 60 public locations, 50 fixed billing offers and four quote paths. The [catalog](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#examples) filters regional examples by exact verified SKU, unit and location. It leaves prices blank. A dated check cannot establish deployment access, availability or a current rate.
+
+[Forecast multiple months](README.md#forecast-several-months) with subscription labels and a row per charge per month. Each subscription and month restarts its pricing groups. Account-wide grants still need review across subscriptions. [Exchange tests](billing-exchange.test.js) cover saved plans, billing columns, group terms and the monthly report. [Grid checks](plan-grid.test.js) cover paste, fill down, held prices and filtered edits.
+
 ## Retail matching
 
 **131 guides** have a built-in lookup for at least one offer. This covers the starting unit in 131 guides. There are 1,723 specific SKU and unit combinations across 126 guides and hourly VM compute by size for 7 guides. Machine Learning and Virtual Desktop have both paths. A lookup covers only the matched charge. The other 4 guides need an exact meter ID or an authorized quote.

@@ -46,7 +46,7 @@
   let project = blank(), baseline = null, active = false, dirty = false;
   let result, comparison, matched = [], page=0, sort='', direction=1, timer;
   let priceTimer, refreshDialog;
-  let regionFilter=null;
+  let regionFilter=null,billingFilter=null;
   const limit=25;
   const colors=['#254cd5','#16a692','#f5a629','#9272de','#569ed4','#d5637e','#70859b'];
   const color = index => colors[index % colors.length];
@@ -93,7 +93,7 @@
   }
   function clearSearch() {
     page=0; sort=''; direction=1;
-    regionFilter=null;
+    regionFilter=billingFilter=null;
     $('filter').value='all';
     $('search').value='';
   }
@@ -158,19 +158,33 @@
     text('coverage-note',repeats.length?
       'Check for a repeated free allowance in '+[...new Set(repeats.map(i=>i.service))].join(', ')+'. Confirm separate billing scopes or combine compatible groups.':review.open?'Totals and budget cover entered rows only. Link a matching row, add a draft or explain an exclusion.':
       'All listed checks have decisions. Confirm pricing, shared use and any costs outside these guides.');
-    text('sum-label',missing||review.open?'Priced subtotal':'Monthly estimate');
-    text('monthly',money(missing===rows.length?null:missing?known:total));
+    const dated=!!result.periods;
+    const periods=result.periods?.filter(p=>p.month)||[];
+    const omitted=result.periods?.find(p=>!p.month)?.count||0;
+    const incomplete=missing || omitted || review.open;
+    text('sum-label',incomplete?'Priced subtotal':dated?'Forecast total':'Monthly estimate');
+    text('monthly',money(missing===rows.length?null:known));
     $('monthly').classList.toggle('compact',known>=10000000);
-    text('annual',missing ? `${qty(rows.length-missing)} of ${qty(rows.length)} priced` : total==null?'Add your first charge':money(annual)+' per year');
-    text('daily',total==null?'Final totals pending':money(Math.round(annual/365))+' per average day'+(review.open?' · entered rows only':''));
+    text('annual',dated ? qty(periods.length)+(periods.length===1?' billing month':' billing months')+' · '+qty(rows.length-missing)+' of '+qty(rows.length)+' priced' : missing ? `${qty(rows.length-missing)} of ${qty(rows.length)} priced` : total==null?'Add your first charge':money(annual)+' per year');
+    text('daily',dated?(omitted?qty(omitted)+' without a billing month · total pending':'Forecast at entered rates'+(incomplete?' · entered rows only':'')):total==null?'Final totals pending':money(Math.round(annual/365))+' per average day'+(review.open?' · entered rows only':''));
     text('budget-amount',budget==null?'No limit set':money(Math.round(budget*100)));
-    const percent=budget ? known/budget : 0;
+    const budgetSpend=dated?periods.reduce((peak,p)=>Math.max(peak,p.known),0):known;
+    const percent=budget ? budgetSpend/budget : 0;
     text('budget-percent',budget?qty(Math.round(percent))+'%':'');
-    $('budget-fill').style.width=(budget===0 && known>0?100:Math.min(percent,100))+'%';
-    $('budget-card').classList.toggle('over',budget!==null && known>Math.round(budget*100));
-    text('headroom',budget===null?'Set a target to track spending.':budgetDelta===null?'Complete all charges to check the budget.':
+    $('budget-fill').style.width=(budget===0 && budgetSpend>0?100:Math.min(percent,100))+'%';
+    $('budget-card').classList.toggle('over',budget!==null && budgetSpend>Math.round(budget*100));
+    text('headroom',budget===null?'Set a target to track spending.':dated?'Peak monthly subtotal · '+money(budgetSpend)+(omitted?' · unassigned rows excluded':''):budgetDelta===null?'Complete all charges to check the budget.':
       money(Math.abs(budgetDelta))+(budgetDelta<0?' over budget':' remaining')+(review.open?' on entered rows':''));
     text('edit-budget',budget==null?'Set budget':'Edit');
+    const subs=new Set(rows.filter(r=>r.subscription).map(r=>r.subscription.toLowerCase()));
+    const groups=(result.pricingGroups||[]).length;
+    $('billing-card').hidden=!dated && !subs.size && !groups && !rows.some(r=>r.included);
+    text('billing-summary',[dated?qty(periods.length)+(periods.length===1?' month':' months'):'Recurring month',
+      subs.size?qty(subs.size)+(subs.size===1?' subscription':' subscriptions'):'',
+      groups?qty(groups)+(groups===1?' pricing group':' pricing groups'):''].filter(Boolean).join(' · '));
+    text('billing-note',omitted?'Assign a billing month to '+qty(omitted)+' more '+(omitted===1?'row':'rows')+' before using a forecast total.':
+      'Check monthly subtotals and see how much usage each allowance covers.');
+    $('billing-note').classList.toggle('issues',!!omitted);
     const slices=services.slice(0,services.length>3?2:3);
     if (services.length>3) slices.push({service:'Other',known:known-slices.reduce((n,s)=>n+s.known,0),
       missing:missing-slices.reduce((n,s)=>n+s.missing,0)});
@@ -213,6 +227,10 @@
     $('compare').querySelector('span').textContent=baseline?'Manage baseline':'Set baseline';
     $('comparison').hidden=!comparison;
     if (comparison) {
+      const dates=dated || !!comparison.before.periods;
+      text('after-label',dates?'Current plan':'Current month');
+      text('delta-label',dates?'Plan change':'Monthly change');
+      $('delta-year').parentElement.hidden=dates;
       text('before-label','Baseline · '+baseline.name);
       text('before',money(comparison.before.total));
       text('after',money(total));
@@ -232,16 +250,19 @@
   };
   function table() {
     const term=$('search').value.toLowerCase().trim(), filter=$('filter').value;
+    $('clear-billing').hidden=!billingFilter;
+    text('clear-billing',billingFilter?billingFilter.label+' ×':'');
     $('clear-region').hidden=regionFilter===null;
     text('clear-region',(regionFilter||'Unassigned')+' ×');
     matched=result.rows.filter(r=>{
+      if (billingFilter && !billingFilter.test(r)) return false;
       if (regionFilter!==null && regionFilter!==r.region) return false;
       if (filter==='missing' && r.cost!==null) return false;
       if (filter==='held' && !onHold(r)) return false;
       if (filter==='expired' && !expiredPrice(r)) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||'',...(r.inventorySource?Object.values(r.inventorySource).map(String):[]),pairedLookup(r)].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.scope||'',r.subscription||'',r.month||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||'',...(r.inventorySource?Object.values(r.inventorySource).map(String):[]),pairedLookup(r)].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
@@ -250,7 +271,8 @@
     const blanks=matched.reduce((n,r)=>n+Number(!r.region),0);
     const other=Array.from(names).filter(s=>!PlanRegions.find(s)&&!PlanRegions.billing.includes(s));
     $('set-regions').disabled=!count;
-    text('region-summary',qty(names.size)+' locations · '+qty(blanks)+' blank'+(other.length?' · '+qty(other.length)+' unlisted':''));
+    $('grid-edit').disabled=!count;
+    text('region-summary',qty(names.size)+(names.size===1?' location · ':' locations · ')+qty(blanks)+' blank'+(other.length?' · '+qty(other.length)+' unlisted':''));
     text('region-note',count===result.rows.length?'Set a region across services or narrow the list with a filter.':
       'Applies to the '+qty(count)+' rows in this filter, across all pages.');
     page=Math.max(0,Math.min(page,Math.ceil(count/limit)-1));
@@ -261,7 +283,7 @@
       const label=r.origin;
       return `<tr data-id="${r.id}">
         <td><div class="resource"><i class="c${ordering.indexOf(r.service)%7}"></i><div><button data-do="edit">${esc(r.name)}</button>
-        <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}</div></div></td>
+        <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}${r.subscription||r.month?'<small>'+esc([r.subscription,r.month].filter(Boolean).join(' · '))+'</small>':''}</div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
         <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${r.usageBasis==='combined'?qty(r.usage)+' combined for '+qty(r.quantity):qty(r.quantity)+' × '+qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
         <td>${r.rate===null?'—':esc(priceLabel(r,r.priceUnits?r.unit:null))}<small>${r.previousRate?(r.previousRate.reason==='expired'?'expired · on hold':'on hold'):esc(r.source)}${r.bands?' · first tier':''}</small>
@@ -281,7 +303,7 @@
   function regionalCosts() {
     let offset=0, breakdown=[], visible=[];
     const size=12;
-    dialog('Regional costs',`<p>Monthly USD for the whole plan. Locations are grouped by the billing region on each row. A dash means no rows in that group have a price.</p>
+    dialog('Regional costs',`<p>${result.periods?'Forecast':'Monthly'} USD for the whole plan. Locations are grouped by the billing region on each row. A dash means no rows in that group have a price.</p>
       <div class="form-grid">
         <label>Find a region<input type="search" id="regional-search" placeholder="Region name or code"></label>
         <label>Show<select id="regional-filter">
@@ -356,7 +378,7 @@
       toast('Baseline saved. Change a charge to compare costs.');
       return;
     }
-    dialog('Manage baseline',`<p>The baseline holds ${esc(baseline.name)} at ${money(comparison.before.total)} per month. Choose what to keep.</p>
+    dialog('Manage baseline',`<p>The baseline holds ${esc(baseline.name)} at ${money(comparison.before.total)} ${comparison.before.periods?'for its forecast':'per month'}. Choose what to keep.</p>
     <label>Action<select id="decision"><option value="clear">Keep current plan and clear comparison</option>
     <option value="restore">Replace current inputs with the baseline</option>
     ${result.total!==null?'<option value="reset">Replace baseline with current inputs</option>':''}</select></label>`,'Apply',()=>{
@@ -504,12 +526,17 @@
     refresh();
   }
   click('input-sheet',inputSheet);
+  function forecastWarning(plan) {
+    const unassigned=plan.periods?.find(p=>!p.month)?.count||0;
+    return unassigned?qty(unassigned)+' '+(unassigned===1?'row needs':'rows need')+' a billing month. The forecast total stays blank.':'';
+  }
   function exportPlan() {
     checkPrices();
     function refresh() {
       const review=PlanReview.inspect(result.rows);
       const grantWarning=review.items.some(i=>i.allowance && i.state==='open')?'Check repeated free allowances before using this subtotal. ':'';
-      text('report-note',`${grantWarning}${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${review.open?'Related charges still need review. Amounts cover entered rows only. ':''}Reports include any manual quote references and dates. Keep reports private.`);
+      const warning=forecastWarning(result);
+      text('report-note',`This report covers all ${qty(result.rows.length)} ${result.rows.length===1?'row':'rows'} in the plan. ${warning?warning+' ':''}${grantWarning}${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${review.open?'Related charges still need review. Amounts cover entered rows only. ':''}Reports include any manual quote references and dates. Keep reports private.`);
     }
     dialog('Export estimate',`<p id="report-note" role="status"></p>
       <label>Report format<select id="format"><option value="excel">Excel workbook (.xlsx)</option><option value="csv">CSV report</option></select></label>
@@ -537,7 +564,7 @@
     function refresh() {
       $('service-costs').innerHTML=result.services.map(g=>`<div class="bar service-cost"><span>${esc(g.service)} ${g.missing?`(${g.missing} incomplete)`:''}</span><b>${g.missing&&!g.known?'Pending':money(g.known)}</b></div>`).join('');
     }
-    dialog('Monthly cost by service','<p>Known charges only. Missing amounts remain open.</p><div id="service-costs"></div>',null,null,false,refresh);
+    dialog(result.periods?'Forecast cost by service':'Monthly cost by service','<p>Known charges only. Missing amounts remain open.</p><div id="service-costs"></div>',null,null,false,refresh);
     refresh();
   });
   click('prev',()=>{page--;table();});
@@ -559,12 +586,18 @@
   click('first-add',()=>PlanEntry.show(null,false,$('first-service').value));
   click('add',()=>PlanEntry.show());
   click('bulk',()=>PlanEntry.bulk(matched));
+  click('grid-edit',()=>PlanGrid.show(matched));
   click('review-charges',()=>ReviewUI.show());
   click('set-regions',()=>RegionUI.show(matched));
   click('view-regions',regionalCosts);
+  click('view-billing',()=>BillingUI.show((label,test)=>{
+    clearSearch();billingFilter={label,test};modal.close();table();
+    $('clear-billing').focus();
+  }));
+  click('clear-billing',()=>{billingFilter=null;page=0;table();$('search').focus();});
   click('clear-region',()=>{regionFilter=null;page=0;table();$('search').focus();});
   window.addEventListener('beforeunload',e=>{if (dirty) {e.preventDefault();e.returnValue=true;}});
-  globalThis.PlannerUI={$,esc,qty,money,priceLabel,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,pairedLookup,pairGuidance,
+  globalThis.PlannerUI={$,esc,qty,money,priceLabel,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,pairedLookup,pairGuidance,forecastWarning,
     current:()=>project,active:()=>active};
   render();
 })();

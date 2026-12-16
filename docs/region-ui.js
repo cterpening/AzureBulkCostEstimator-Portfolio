@@ -34,6 +34,7 @@
       <datalist id="region-choices">${regions.options(false)}</datalist>
       <small id="region-target-note"></small>
       <div id="region-preview" class="preview-box" role="status"></div>
+      <small id="region-audit"></small>
       <div id="region-warnings" class="issues" hidden></div>
       <label class="inline" id="region-consent" hidden>
         <input type="checkbox" id="region-confirm"><span id="region-confirm-label"></span>
@@ -87,6 +88,7 @@
         // By position so a manual label of "*" remains a single region.
         if (source.selectedIndex===1 || (row.region||'')===source.value) ids.add(row.id);
       }
+      text('region-audit','');
       text('region-target-note',raw?regions.note(raw):'Search by name or ARM code. You can also enter a label from a manual quote.');
       if (!ids.size) {
         text('region-preview',source.value?'No matching rows. Try another current region or service.':
@@ -115,7 +117,7 @@
           changes.push(row);
           affected.add(row.id);
           if (row.region) overwrite++;
-          if (row.scope) groups.add(row.scope.toLowerCase());
+          if (row.scope) groups.add(PlanModel.scopeKey(row));
         }
         let decisions=0;
         for (const row of rows) {
@@ -124,6 +126,10 @@
           }
         }
         const warnings=[];
+        const audit={verified:0,held:0,missing:0,unchecked:0,quote:0};
+        for (const row of result.rows) if(affected.has(row.id)) audit[PlanGuideRegions.status(row)]++;
+        text('region-audit',changes.length?'Retail check '+PlanGuideRegions.asOf+' · '+qty(audit.verified)+' matched, '+
+          qty(audit.held)+' held, '+qty(audit.missing)+' missing, '+qty(audit.unchecked)+' unchecked, '+qty(audit.quote)+' quote. Verify deployment access and refresh prices.':'');
         if (skipped) warnings.push('Global, Zones 1–4 and Nonregional billing locations and their offers stay unchanged.');
         if (held) warnings.push('Old prices will stay in history. Verify rates for the new region before budgeting.');
         if (groups.size) warnings.push('Check the new regional terms for '+count(groups.size,'pricing group')+'.');

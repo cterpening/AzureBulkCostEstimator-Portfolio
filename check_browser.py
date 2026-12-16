@@ -17,6 +17,8 @@ from check_analytics_usage import run_analytics_usage
 from check_apim import run_apim
 from check_avd import run_avd
 from check_bandwidth import run_bandwidth
+from check_billing_exchange import run_billing_exchange
+from check_billing_months import run_billing_months
 from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
 from check_capacity_offers import run_capacity_offers
@@ -40,6 +42,7 @@ from check_fabric import run_fabric
 from check_focus_inventory import run_focus_inventory
 from check_foundry import run_foundry
 from check_grant_review import run_grant_review
+from check_grid import run_grid
 from check_groups import run_groups
 from check_guide_examples import run_guide_examples
 from check_key_vault import run_key_vault
@@ -60,6 +63,7 @@ from check_quote_help import run_quote_help
 from check_quote_inventory import run_quote_inventory
 from check_recovery import run_recovery
 from check_redis import run_redis
+from check_regional_examples import run_regional_examples
 from check_retail import run_retail
 from check_return_consent import run_return_consent
 from check_reviews import run_reviews
@@ -119,6 +123,10 @@ with sync_playwright() as p:
 
     run_repricing(new, upload, download, submit)
     run_guide_examples(new, upload, download, submit)
+    run_billing_exchange(new, upload, download, submit)
+    run_billing_months(new, upload, download, submit)
+    run_regional_examples(new, upload, download, submit)
+    run_grid(new, upload, download, submit)
     run_container_grants(new, upload, download, submit)
     run_license_overlap(new, upload, download, submit)
     run_return_consent(new, upload, download, submit)

@@ -295,9 +295,9 @@
   // Group names are local labels. Multiple groups might be legitimate
   // independent accounts, so report a review risk and never merge them.
   function allowanceRisks(rows,now=Date.now()) {
-    const groups=new Map(), grants=new Map(), limits=new Map();
+    const groups=new Map(), grants=new Map(), limits=new Map(), custom=new Map();
     for (const row of rows) {
-      const scope=typeof row.scope==='string' && row.scope.trim().toLowerCase();
+      const scope=typeof row.scope==='string' && model.scopeKey(row);
       if (!scope) continue;
       if (!groups.has(scope)) groups.set(scope,[]);
       groups.get(scope).push(row);
@@ -306,11 +306,17 @@
       const first=members[0];
       // Internet egress can draw on one allowance across routes and regions.
       // A quote can change the paid tiers without changing this entitlement.
-      // For an unrecognised grant compare only identical meters and schedules.
+      // Custom schedules are compared exactly before a separate check for
+      // similarly sized grants on distinct, referenced quotes.
       const {sku,unit,meterId,region}=first, service=model.meterService(first);
       const known=!meterId && rule?.freeFirst && grant.units===rule.thresholds[0];
       const shared=known && service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
-      const key=known ? tuple(service,shared?'*':sku,unit) : tuple(service,sku,unit,region,meterId,grant.schedule);
+      // A subscription boundary cannot establish another billing-account,
+      // organization or cross-subscription grant. Keep those in one review.
+      const broad=/billing account|across subscriptions|organization|entire eligible/.test(rule?.allowanceScope||'');
+      const boundary=broad ? first.month||'' : model.billingKey(first);
+      const identify=value=>first.month || (!broad && first.subscription) ? tuple(boundary,value) : value;
+      const key=identify(known ? tuple(service,shared?'*':sku,unit) : tuple(service,sku,unit,region,meterId,grant.schedule));
       const scopeLabel=known ? rule.allowanceScope : 'the quoted monthly billing scope';
       if (!grants.has(key)) grants.set(key,{key,service,meters:[],scopes:[],
         units:grant.units,unit,scopeLabel,rowIds:[]});
@@ -324,12 +330,24 @@
       // One claim per group, or one per individual deduction. Track
       // partial claims against a documented grant even when their paid
       // rates differ. Do not infer an entitlement from a custom meter.
-      if (meterId || !rule) return;
+      if (meterId) return;
+      if (!rule) {
+        // Equal free amounts on distinct custom offers are a review signal
+        // only. Never combine prices or assume that the contract is shared.
+        if (first.source==='manual' && first.quoteRef) {
+          const tag=tuple('custom',boundary,unit,grant.units);
+          if (!custom.has(tag)) custom.set(tag,{keys:new Set(),meters:new Set(),unit,units:grant.units});
+          const candidate=custom.get(tag);
+          candidate.keys.add(key);
+          candidate.meters.add(tuple(service,sku));
+        }
+        return;
+      }
       const container=containerLimit(rule);
       const limit=container || (rule.freeFirst && rule.thresholds[0]);
       if (!limit || !Number.isFinite(grant.units)) return;
       const acrossSkus=!!container || service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
-      const identity=tuple(service,acrossSkus?'*':sku,unit);
+      const identity=identify(tuple(service,acrossSkus?'*':sku,unit));
       if (!limits.has(identity)) limits.set(identity,{service,unit,limit,keys:new Set(),claimed:0n,
         scopeLabel:container?'one Consumption subscription across active and idle usage':rule.allowanceScope});
       const entry=limits.get(identity);
@@ -371,7 +389,30 @@
       }
       grants.set(key,combined);
     }
-    return [...grants.values()].filter(risk=>risk.scopes.length+(risk.individualIds?.length||0)>1);
+    for (const [key,{keys,meters,unit,units}] of custom) {
+      if (keys.size<2 || meters.size<2) continue;
+      const combined={key,service:'Custom quotes',unit,units,custom:true,scopes:[],rowIds:[],
+        scopeLabel:'the quoted monthly billing scope',meters:[]};
+      for(const id of keys) {
+        const part=grants.get(id);
+        combined.scopes.push(...part.scopes);
+        combined.rowIds.push(...part.rowIds);
+        if (part.individualIds) (combined.individualIds??=[]).push(...part.individualIds);
+        grants.delete(id);
+      }
+      combined.meters=[...meters].slice(0,5).map(pair=>JSON.parse(pair).filter(Boolean).join(' · '));
+      grants.set(key,combined);
+    }
+    const result=[...grants.values()].filter(risk=>risk.scopes.length+(risk.individualIds?.length||0)>1);
+    if (result.length && rows.some(r=>r.month||r.subscription)) {
+      const byId=new Map(rows.map(row=>[row.id,row]));
+      for(const risk of result) {
+        const members=risk.rowIds.map(id=>byId.get(id));
+        risk.scopeKeys=[...new Set(members.filter(r=>r.scope).map(model.scopeKey))];
+        if (new Set(members.map(model.billingKey)).size>1) risk.crossSubscription=true;
+      }
+    }
+    return result;
   }
   function groups(rows) {
     const found=new Map(), unsupported=new Map();
@@ -414,6 +455,7 @@
     if (!rule.thresholds && group) throw Error('Use Bulk edit to group a flat price.');
     const scope=rule.thresholds?model.safeText(group,'Monthly pricing group',64):'';
     const meter=requestKey({...first,sku});
+    const scopes=new Set(scope ? originals.map(r=>model.scopeKey({...r,scope})) : []);
     const ids=new Set(originals.map(row=>row.id));
     if (ids.size!==originals.length) throw Error('Duplicate selected row ID.');
     const seen=new Set();
@@ -421,7 +463,7 @@
       if (seen.has(row.id)) throw Error('Duplicate planner row ID.');
       seen.add(row.id);
       if (!ids.delete(row.id)) {
-        if (scope && row.scope?.toLowerCase()===scope.toLowerCase() && requestKey(row)!==meter) {
+        if (scope && scopes.has(model.scopeKey(row)) && requestKey(row)!==meter) {
           throw Error('This pricing group already contains a different meter or region. Choose a different name.');
         }
         return row;
@@ -769,7 +811,7 @@
       const quote=validateSchedule(group.req,group.item,group.tiers,group.quote.checkedAt,now,group.regionalItem,group.regionalTiers);
       for(const original of group.rows) {
         const row=byId.get(original.id);
-        if (!row || row.rate!==null || row.scope!==original.scope || changed.has(row.id) || key(row)!==key(original) || requestKey(request(row))!==requestKey(group.req)) {
+        if (!row || row.rate!==null || row.scope!==original.scope || model.billingKey(row)!==model.billingKey(original) || changed.has(row.id) || key(row)!==key(original) || requestKey(request(row))!==requestKey(group.req)) {
           throw Error('The plan changed or a row was selected twice. Review the lookup again.');
         }
         checkScope(row);

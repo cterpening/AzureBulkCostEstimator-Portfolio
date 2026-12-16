@@ -7,7 +7,8 @@
   const headings = {
     id: "Planner row ID", name: "Resource name", service: "Service", region: "Region", sku: "SKU",
     quantity: "Quantity", unit: "Billing unit", usage: "Usage each", included: "Included units",
-    rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID", scope: "Pricing group"
+    rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID", scope: "Pricing group",
+    subscription: "Subscription", month: "Billing month"
   };
   const focus=globalThis.PlanFocus || require("./plan-focus.js");
   const sourceKeys=Object.entries(focus.fields).map(([k,v])=>["focus_"+k,v]);
@@ -20,7 +21,15 @@
   };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
   const confirmations = {quantity:"confirmQuantity", usage:"confirmUsage", rate:"confirmRate"};
-  const billing = new Set(["service", "region", "sku", "unit", "meterId", "scope"]);
+  const optional = new Set(["meterId", "scope", "month", "subscription"]);
+  const billing = new Set(["service", "region", "sku", "unit", ...optional]);
+  // Planning months and subscription labels are independent of a public
+  // rate lookup. Manual agreements can be specific to a subscription.
+  function affectsPrice(field,row) {
+    if (field === "month") return false;
+    if (field === "subscription") return row.source === "manual" || row.previousRate?.source === "manual";
+    return true;
+  }
   const normalize = cell => String(cell ?? "").trim().toLowerCase();
   const monthlyUsage = "Monthly usage", usageBasis = "Usage basis";
   const basisOf = row => row.usageBasis || "each";
@@ -41,14 +50,16 @@
     // A removed ID column must not silently turn a return into an append.
     return names.has("source grouping") || names.has(normalize(headings.id)) || names.has(normalize(evidenceFields.checks)) ||
       names.has(normalize(evidenceFields.lookupPrice)) || names.has(normalize(evidenceFields.priceUnits)) ||
-      Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" ||
-        field === "scope" || names.has(normalize(heading)) ||
+      Object.entries(headings).every(([field, heading]) => field === "id" || optional.has(field) || names.has(normalize(heading)) ||
         (field === "usage" && (names.has(normalize(monthlyUsage)) || names.has(normalize(usageBasis)))));
   }
 
   function columns(headerCells) {
     const importer = globalThis.PlanImport || require("./plan-import.js");
-    const names = headerCells.map(cell=>normalize(evidenceFields[importer.evidenceField(cell)] || cell));
+    const names = headerCells.map(cell=>{
+      const field = importer.evidenceField(cell);
+      return normalize(evidenceFields[field] || headings[field] || cell);
+    });
     const monthly = names.includes(normalize(monthlyUsage)) || names.includes(normalize(usageBasis));
     if (monthly && names.includes(normalize(headings.usage))) {
       throw new Error("Use either “Usage each” alone or “Monthly usage” with “Usage basis”.");
@@ -57,7 +68,7 @@
     return Object.entries({...required,...evidenceFields}).map(([field, heading]) => {
       const name = normalize(heading);
       const index = names.indexOf(name);
-      if (index < 0 && (field === "meterId" || field === "scope" || Object.hasOwn(evidenceFields,field))) return [field, -1, heading];
+      if (index < 0 && (optional.has(field) || Object.hasOwn(evidenceFields,field))) return [field, -1, heading];
       if (index < 0) throw new Error(`Missing column “${heading}”. Keep the headings from the downloaded inputs.`);
       if (names.lastIndexOf(name) !== index) throw new Error(`Duplicate column “${heading}”. Keep only one.`);
       return [field, index, heading];
@@ -220,6 +231,9 @@
         if (values.region && row?.region!==values.region) {
           values.region=(globalThis.PlanRegions || require("./plan-regions.js")).canonical(values.region);
         }
+        if (row?.subscription && values.subscription?.toLowerCase() === row.subscription.toLowerCase()) {
+          values.subscription = row.subscription;
+        }
         // Validate proposed values together without pricing a different meter
         // at a withheld rate or attaching an old lookup date to a new price.
         let candidate = { ...(row || draft), ...values };
@@ -237,6 +251,7 @@
         if (!row && parentService) candidate.parentService = parentService;
         if (checks !== undefined) candidate.checks = decisions(checks);
         const meterChanges = row ? [...billing].filter(field => row[field] !== candidate[field]) : [];
+        const priceChanges = meterChanges.filter(field => affectsPrice(field,row));
         // A copied lookup cannot become an active manual quote by clearing
         // its source cell, editing its meter or accepting all conflicts.
         const copiedLookup = values.rate !== undefined &&
@@ -245,7 +260,7 @@
         if (copiedLookup) {
           if (quoteRef || quoteUntil) throw Error("Set Rate source to manual for a new quote.");
           if (row?.source !== "lookup" || row.rate !== values.rate || row.bands !== bands ||
-              row.priceUnits !== lookupEvidence.priceUnits || meterChanges.length) heldLookups.add(id);
+              row.priceUnits !== lookupEvidence.priceUnits || priceChanges.length) heldLookups.add(id);
           replaceRate(candidate, null, "missing");
           candidate.previousRate = { rate: values.rate, source: "lookup", reason: "imported", ...(bands ? { bands } : {}), ...lookupEvidence };
           delete values.rate;
@@ -257,7 +272,7 @@
           const prior = values.source === "manual" && previous?.source === "manual" ? previous : undefined;
           // A pricing group is a local label. Moving a quote still needs
           // consent, but a blank tier cell keeps the complete schedule.
-          const sameOffer = meterChanges.every(field => field === "scope") &&
+          const sameOffer = priceChanges.every(field => field === "scope") &&
             (!prior?.reason || prior.reason === "expired" || prior.reason === "unverified");
           const schedule = bands || (sameOffer ? prior?.bands : undefined);
           // An old starting price alone is not a flat rate for another
@@ -273,7 +288,7 @@
           const stamp = changed && manualAt === prior.checkedAt ? undefined :
             manualAt || (!changed && sameOffer ? prior?.checkedAt : undefined);
           replaceRate(candidate, values.rate, values.source, stamp, schedule, reference, end);
-        } else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
+        } else if (priceChanges.length) candidate = model.holdPrice(candidate, "meter");
         let incoming = model.validateRow(candidate);
         if (heldSchedules.has(id)) {
           delete values.rate;
@@ -308,12 +323,13 @@
         const confirmScope = meterChanges.includes("scope") && row.included > 0;
         // A FOCUS review label is a question, never a known billing service.
         const blank=field=>!row[field] || (field==="service" && row.inventorySource && row.service===focus.pending && !row.unit && row.usage===null && row.rate===null);
-        const differentMeter = confirmScope || confirmUnit || meterChanges.some(field => !blank(field));
+        const differentMeter = confirmScope || confirmUnit || priceChanges.includes("subscription") || meterChanges.some(field => !blank(field));
         // Blank billing fields can belong to a proposed change of meter.
         // Filling just the new SKU would attach it to the retained unit and
         // invalidate a good price even when every replacement was declined.
-        const linkedMeter = differentMeter && meterChanges.some(blank);
-        const filledMeter = !differentMeter && meterChanges.length > 0;
+        const linkedMeter = differentMeter && (meterChanges.some(blank) ||
+          meterChanges.length>1 && meterChanges.some(field=>field==="subscription" || field==="month"));
+        const filledMeter = !differentMeter && priceChanges.length > 0;
         const resetUsage = meterChanges.includes("service") || meterChanges.includes("unit");
         const hadPrice = row.rate !== null;
         if ((copiedLookup || heldQuotes.has(id)) && !hadPrice && !row.previousRate && !differentMeter) {
@@ -331,7 +347,7 @@
             (resetUsage && field === "included" && after > 0);
           if (before === after && !reconfirm) {
             const sameSource = !source || source === row.source || incoming.source === row.source;
-            if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands &&
+            if (field !== "rate" || (!priceChanges.length && sameSource && incoming.bands === row.bands &&
                 incoming.priceUnits === row.priceUnits && incoming.quoteRef === row.quoteRef && incoming.quoteUntil === row.quoteUntil)) continue;
           }
           const linkedField = linkedMeter && billing.has(field);
@@ -396,7 +412,8 @@
       if (!billing.has(field)) continue;
       if (choices.has(index)) {
         changedMeters.add(id);
-        const row = holdForMeter(byId.get(id), field === "scope");
+        const original = byId.get(id);
+        const row = affectsPrice(field,original) ? holdForMeter(original, field === "scope") : original;
         row[field] = after;
         if (field === "scope" && row.included) row.included = 0;
         if (field === "unit" || field === "service") {

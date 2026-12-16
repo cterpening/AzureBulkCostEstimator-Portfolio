@@ -90,7 +90,7 @@
     const target=$(prefix+'tier-detail');
     target.hidden=!group;
     if(!group) return;
-    const heading=`<strong>${esc(group.scope)} · ${qty(group.count)} ${group.count===1?'row':'rows'}</strong>`;
+    const heading=`<strong>${esc([group.scope,group.subscription,group.month].filter(Boolean).join(' · '))} · ${qty(group.count)} ${group.count===1?'row':'rows'}</strong>`;
     const tierPrice=rate=>PlannerUI.priceLabel({rate,priceUnits:group.priceUnits},group.priceUnits?group.unit:null);
     target.innerHTML=heading+(group.issue?`<p>${esc(group.issue)}</p>`:
       group.tiers.map(t=>`<div><span>${esc(t.usage)} ${esc(group.unit)} × ${esc(tierPrice(t.rate))}</span><b>$${esc(t.usd)}</b></div>`).join('')+
@@ -181,6 +181,11 @@
         <p>The estimate uses the full Microsoft price and divides by its unit count before rounding the cost.</p>
         <button type="button" class="text-button" id="replace-rate">Clear lookup and enter a manual rate</button>
       </div>
+      <div class="form-grid">
+        <label>Subscription<input id="subscription" value="${esc(row.subscription)}" maxlength="64" placeholder="Optional billing label"></label>
+        <label>Billing month<input id="billing-month" value="${esc(row.month)}" maxlength="7" placeholder="YYYY-MM" autocomplete="off"></label>
+      </div>
+      <small>Reuse the same label for charges billed together. Months separate forecast usage at current rates. Leave all months blank for a recurring estimate.</small>
       ${quoteFields('',row)}
       ${scopeFields('',row)}
       <small id="tier-note" class="issues" hidden>Replacing a graduated lookup clears the other price field. Enter the full manual schedule or verify that one flat price covers all usage.</small>
@@ -239,7 +244,7 @@
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=rateValue();
-      return {id:row.id,inventorySource:ref,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
+      return {id:row.id,inventorySource:ref,subscription:key('subscription')||undefined,month:key('billing-month')||undefined,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
         matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,
         priceUnits:rate!==null && source==='lookup'?priceUnits:undefined,
         primaryRegion:rate!==null && source==='lookup'?primaryRegion:undefined,name:key('resource')||charge,
@@ -280,7 +285,7 @@
       $('price-note').classList.toggle('issues',!!prior);
       try {
         checkQuote(candidate,candidate.rate);
-        const peers=candidate.scope ? current().rows.filter(r=>r.id!==row.id && r.scope?.toLowerCase()===candidate.scope.toLowerCase()) : [];
+        const peers=candidate.scope ? current().rows.filter(r=>r.id!==row.id && PlanModel.scopeKey(r)===PlanModel.scopeKey(candidate)) : [];
         const result=PlanModel.calculate({name:'Preview',budget:null,rows:[candidate,...peers]});
         activeUntil=candidate.quoteUntil;
         const r=result.rows[0];
@@ -303,6 +308,11 @@
           // quote if the user switches meters halfway through an edit.
           previousRate=PlanModel.holdPrice(row,reason).previousRate;
         }
+      }
+      // A later renewal with a blank tier cell must not inherit a schedule
+      // held before this meter or subscription change.
+      if (reason==='meter' && previousRate?.source==='manual') {
+        previousRate={...previousRate,reason:'meter'};
       }
       clearTerms();
       priceUnits=undefined;lookupAmount=null;
@@ -450,6 +460,11 @@
     function updateLookup() {
       text('location-help',PlanRegions.note(key('region')));
       const row=get(),vm=PlanRetail.linux(row)&&!row.meterId;
+      const historical=PlanGuideRegions.status(row);
+      const observed={verified:'Matched the retail offer. Refresh the price and check deployment access.',
+        missing:'No matching retail record. Check availability or use a verified quote.',
+        held:'Retail evidence was incomplete or inconsistent. Verify fresh records or use a quote.'};
+      if(observed[historical]) text('location-help',$('location-help').textContent+' Retail check '+PlanGuideRegions.asOf+' · '+observed[historical]);
       const desktop=vm && row.service==='Virtual Desktop';
       const host=desktop && PlanRetail.desktopSize(row.sku);
       $('host-os-wrap').hidden=!host;
@@ -496,6 +511,13 @@
       guidance();
       $('lookup').open=true;
     };
+    let pricedSubscription=row.subscription?.toLowerCase()||'';
+    $('billing-month').oninput=preview;
+    $('subscription').oninput=()=>{
+      if (pricedSubscription!==key('subscription').toLowerCase() &&
+          ((source==='manual' && rateValue()!==null) || previousRate?.source==='manual')) invalidateRate();
+      updateLookup();preview();
+    };
     let pricedScope=row.scope||'';
     $('scope').oninput=()=>{
       if ((source==='lookup' || row.rate!==null) && rateValue()!==null &&
@@ -525,6 +547,7 @@
           }
           $('quote-confirm').checked=false;
           pricedScope=key('scope');
+          pricedSubscription=key('subscription').toLowerCase();
           source='manual';matchedMeter=primaryRegion=previousRate=validUntil=priceUnits=undefined;lookupAmount=null;
           checkedAt=numeric('rate')===null?undefined:new Date().toISOString();
         }
@@ -592,7 +615,7 @@
     }
     // Unclassified meters can represent unrelated charges even when every
     // other label is blank. Keep them apart until the user identifies them.
-    const groupOf=(r,overlap=false)=>JSON.stringify([r.service,r.region,r.sku,r.unit,r.meterId,overlap?null:r.scope?.toLowerCase(),r.service==='Custom meter'||!r.unit?r.id:null]);
+    const groupOf=(r,overlap=false)=>JSON.stringify([r.service,r.region,r.sku,r.unit,r.meterId,PlanModel.billingKey(r),overlap?null:r.scope?.toLowerCase(),r.service==='Custom meter'||!r.unit?r.id:null]);
     for (const r of matched) {
       const group=groupOf(r);
       if (!groups.has(group)) groups.set(group,[]);
@@ -603,7 +626,7 @@
       <label>Service, region, SKU and unit<select id="b-group">
       ${list.map((items,i)=>{
         const r=items[0];
-        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit||'No unit',r.meterId,r.scope].filter(Boolean).join(' · '))} (${items.length})</option>`;
+        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit||'No unit',r.meterId,r.scope,r.subscription,r.month].filter(Boolean).join(' · '))} (${items.length})</option>`;
       }).join('')}</select></label>
       <p id="b-counts"></p>
       <div class="form-grid three">
@@ -752,7 +775,7 @@
         text('b-warning',warnings.join(' '));
         const result=PlanModel.calculate({...project,rows});
         const label=key('b-scope') || members[0].scope;
-        explain('b-',label && result.pricingGroups?.find(g=>g.scope.toLowerCase()===label.toLowerCase()));
+        explain('b-',label && result.pricingGroups?.find(g=>PlanModel.scopeKey(g)===PlanModel.scopeKey({...members[0],scope:label})));
         const row=example && result.rows.find(r=>r.id===example);
         const calculation=row?` · ${row.name} · ${usageMath(row)}`:'';
         const pricing=hasQuote(terms)?` · ${qty(pricesSet)} prices · ${quoteNote(terms)}`:'';

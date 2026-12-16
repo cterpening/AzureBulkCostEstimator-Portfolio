@@ -14,14 +14,39 @@ In **Paste a list**, choose an **Example inventory** to explore mixed services, 
 
 1. [Paste your list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) or import Excel or CSV. Pick a default region for blanks if appropriate. Leave unknown quantities or prices empty.
 2. Use **Set regions** and **Bulk edit** across filtered rows. Check the usage basis. Use **Find retail rates** for eligible offers. For other meters, enter verified USD rates in the browser or on the editable sheet.
-3. Use **Review charges** to connect shared costs, add missing meters or record exclusions. **View costs** under Regions opens monthly subtotals. Choose a location to filter the inventory.
+3. Use **Review charges** to connect shared costs, add missing meters or record exclusions. **View costs** under Regions opens subtotals for the plan. Choose a location to filter the inventory.
 4. Download the input sheet for further edits. Save the plan for private use. Export a report for a snapshot of prices, usage, open checks and costs.
 
 When transferring answers between sheets, keep **Planner row ID** with the row. If the returned service or billing unit changes, review the proposed quantity, usage and rate together. Declined values stay on hold on subsequent imports. A new SKU or region paired with a conflicting meter needs explicit approval. Unrelated rows can still update.
 
-Use **Review charges** to check for repeated license counts across Power BI and Entra guides. A change to a linked license count, quote, term or coverage reopens the check. For Container Apps Consumption, split the eligible monthly CPU and memory grants across active and idle rows for the same subscription. Flat retail prices leave that allocation to you. The planner flags excess deductions across those schedules. Use separate plans for different months.
+Use **Review charges** to check for repeated license counts across Power BI and Entra guides. A change to a linked license count, quote, term or coverage reopens the check. For Container Apps Consumption, split the eligible monthly CPU and memory grants across active and idle rows for the same subscription. Flat retail prices leave that allocation to you. The planner flags excess deductions across those schedules. Use **Billing month** for dated forecasts. Check deductions against the applicable monthly scope.
 
 Try a [16-row example with fictional quotes](QUOTE-SCENARIOS.md) for Power BI Pro, Entra ID, Entra Workload ID, Azure Migrate, DDoS Protection and Communication Services. It includes the CSV, expected costs, row links and licensing checks.
+
+## Edit many charges at once
+
+1. Filter or sort the inventory. Choose **Edit as table** to work on that selection across pages. The first column shows resource names and units. Use **Go to column** to reach a particular field on a phone.
+2. Select a starting cell and paste a rectangular block of values from Excel. Leave out column headings. The order is quantity, monthly usage, USD per unit, usage basis, included units, subscription, billing month, pricing group, region and SKU. Blank cells keep existing values. Enter `0` only when you mean zero.
+3. For a repeated value, select the first cell, set **Through row**, and choose **Fill down**. **Only blanks** preserves populated cells. Use **Undo** to revert the last change. One invalid value rejects the pasted block.
+4. Review the subtotal, affected rows and pricing warnings. Choose **Back to edits** for corrections, or confirm and apply the changes. Closing the dialog discards uncommitted edits.
+
+Use the individual editor for protected quotes, tier schedules, held rates and lookup prices. Changing a region, SKU or pricing group puts a price on hold. A different subscription requires reconfirming a manual agreement. A change of forecast month keeps a valid current rate and recalculates usage and allowances in the new month.
+
+## Forecast several months
+
+[Try five network readings across two months](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet/months). Confirm fictional usage and add the rows. Prices start blank. Use **Find retail rates** to request the matching schedule. Under **Billing details** choose **Allowances and tiers** to inspect gross, included and billed usage.
+
+| Subscription | Month | Gross GB | Free GB used | Billed GB |
+| --- | --- | ---: | ---: | ---: |
+| Prod | 2027-01 | 8 | 5 | 3 |
+| Prod | 2027-02 | 8 | 5 | 3 |
+| Test | 2027-02 | 4 | 4 | 0 |
+
+The example assumes each subscription qualifies for the [Network Watcher flow logs allowance](https://azure.microsoft.com/en-us/pricing/details/network-watcher/). Check storage and analytics separately. A grant belonging to a billing account or shared plan may span subscriptions. **Review charges** flags possible repeats. Use a single billing scope for shared usage and avoid applying the same free tier twice. Equal allowances on distinct custom offers with quote references also prompt review. The planner leaves those price schedules separate.
+
+Use a local subscription label, a pricing group for each shared meter and a month such as `2027-01`. Labels are case-insensitive. Choose a result under **Billing details** to filter the inventory for editing. Input sheets and cost reports still include the whole plan. The monthly budget covers all subscriptions together. Forecasts use current lookups or the applicable quotes you supply. The planner does not retrieve historical prices or prorate partial months. Each row still needs the correct usage for that month.
+
+Without months, the recurring estimate keeps its annual projection. Once a month is assigned, every charge needs a month before the forecast total is available. The Excel report adds **Billing months** and CSV adds monthly subtotals. Return the editable sheet to update existing rows by ID. Importing a cost report creates new rows. Keep all files private.
 
 ## Find services
 
@@ -85,7 +110,7 @@ Open [Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfoli
 
 ## Start with a rough list
 
-Choose [**Paste a list**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Only the service name or resource type is required. Write the count first if known. Use vertical bars between service, region, SKU, billing unit, optional meter ID and optional [pricing group](#shared-allowances-and-graduated-prices). Leave empty fields in place.
+Choose [**Paste a list**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Only the service name or resource type is required. Write the count first if known. Use vertical bars between service, region, SKU, billing unit, optional meter ID, [pricing group](#shared-allowances-and-graduated-prices), subscription and billing month. Leave empty fields in place.
 
 ```text
 4 VMs | eastus | Standard_D2s_v5 | hour
@@ -157,6 +182,10 @@ For example, suppose four identical VMs run eight hours a day for 22 days. Choos
 Service guides and the custom meter share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
 
 ## Set regions across an inventory
+
+In [Examples](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#examples), choose a public location to see starting offers with a verified retail match there. Changing locations clears the selection. Select **All guides** for the original examples, including Global, fixed billing locations and quote-only services. Prices always start blank. The individual editor and **Set regions** show the dated check when the SKU and unit match.
+
+The [regional report](REGIONAL-COVERAGE.md) lists exact matches, absent records, held responses and unchecked cases. A missing or held record never counts as a zero price. The report is a snapshot of specific public retail meters. It cannot establish current rates, deployment eligibility, quota, preview access or sovereign cloud availability.
 
 The picker accepts region names and ARM codes. For example, `East US 2` becomes `eastus2`. Original pasted lines remain on **Review**. The Excel **Regions** tab lists 71 locations and flags preview, restricted and reserved entries. Choose a code from the dropdown in **Inventory** or enter a different location from your quote.
 
@@ -262,7 +291,7 @@ Each row represents one billable meter. Keep the actual quantity. Choose a **Usa
 - Gross units equal quantity × monthly usage for `each`. For `combined`, the planner uses the reading once, even when you edit the quantity.
 - Billed units = gross units minus the included units for that row, with a minimum of zero. A blank allowance defaults to zero. Allocate any shared allowance only once.
 - At a flat rate, monthly cost = billed units × price in USD ÷ units per price. A manual rate covers one billing unit. Usage allows six decimal places and USD rates allow nine. Each independent line or pricing group rounds half up to the nearest cent before summing.
-- Annual estimate = monthly cost × 12. Average daily cost = annual estimate ÷ 365.
+- For an undated plan, annual estimate = monthly cost × 12 and average daily cost = annual estimate ÷ 365. Dated plans total the months supplied.
 
 A blank input is unknown. Zero usage or an explicit zero price represents a confirmed zero charge. The priced subtotal covers only complete rows. A fully priced inventory can still omit related costs such as licensing, backups, transfers, discounts and tax.
 
@@ -288,7 +317,7 @@ For example, paste these two fictional traffic sources and fill 140 GB of usage 
 
 With a first price of 0 and `100=0.1 | 250=0.08`, the first 100 GB are free, the next 150 cost $15 and the last 30 cost $2.40. Both rows receive $8.70 of the **$17.40** monthly total. The free 100 GB are counted once. These figures are fictional.
 
-One plan represents one month. Use separate plans for different months. Check actual daily or hourly minima, time bands, reservation terms and volume discounts that reprice earlier units separately. Do not combine a per-row allowance with a group. The planner cannot determine billing scope or eligibility from a resource name.
+Each group restarts once per billing month and subscription label. Keep a single monthly scope for an allowance shared across subscriptions. Check actual daily or hourly minima, time bands, reservation terms and volume discounts that reprice earlier units separately. Do not combine a per-row allowance with a group. The planner cannot determine billing scope or eligibility from a resource name.
 
 Return edited pricing groups to the **original saved plan**. If you only rename a group and leave the tier cells empty, the planner keeps its existing schedule. When you change the meter and return its old first rate without the paid tiers, the planner holds the price for review. A detached sheet cannot reveal which tiers went missing. Verify any flat zero before relying on it.
 
@@ -572,6 +601,7 @@ The optional live checks below read public Microsoft pages and prices in memory.
 ```text
 python check_guide_prices.py --live
 python check_guide_prices.py --live --candidates
+python check_guide_regions.py --live
 python check_apim_prices.py --live
 python check_endpoint_prices.py --live
 python check_external_access_prices.py --live
@@ -582,6 +612,8 @@ python check_vpn_transfer_prices.py --live
 ```
 
 The [guide check](check_guide_prices.py) uses Node.js and the [Microsoft Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) for one pinned offer and billing location per retail example. It spaces requests and retries a throttled call once. Use `--batch 3` with `--live` to repeat only the third request. It checks individual and bulk pricing, calculates USD cents separately with decimal arithmetic and verifies CSV returns, saves and expiry. The separate `--candidates` search lists meter names and units for review without importing rates. It cannot establish that every possible offer was searched.
+
+The regional check verifies eligible starting offers across 60 public locations and checks fixed offers at their designated billing locations. It records only availability of matching evidence and the date. Use `python check_guide_regions.py --live --write` to refresh the report and website metadata. Use `--live --retry --write` to retry unchecked requests on the same UTC date. Review the changes before publishing.
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
 
@@ -595,7 +627,7 @@ With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from th
 
 ```sh
 node --test
-python -m unittest -q test_setup_prices test_guide_prices
+python -m unittest -q test_setup_prices test_guide_prices test_guide_regions
 ```
 
 For a separate 10,000-row calculation and file check per guide, run `node check_inventories.js` for all 135 or `node check_inventories.js "Cosmos DB"` for one. These offline checks use fictional quotes and include expiry, saved plans and reordered CSV returns.

@@ -5,9 +5,9 @@
   const api=PlanReview;
   const targetLimit=80;
   const hasDecision=item=>!!(item.link || item.links || item.reason || item.retired);
-  const describe=row=>[row.name,row.region,row.sku,row.id].filter(Boolean).join(' · ');
+  const describe=row=>[row.name,row.subscription,row.month,row.region,row.sku,row.id].filter(Boolean).join(' · ');
   const terms=input=>$(input).value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const reference=row=>[row.service,row.unit,row.region,row.sku,row.origin,row.id].filter(Boolean).join(' · ');
+  const reference=row=>[row.service,row.unit,row.subscription,row.month,row.region,row.sku,row.origin,row.id].filter(Boolean).join(' · ');
 
   function show() {
     let review, filtered, selected, position=0, targets, batch, regional, references, byID, split, grantGroups;
@@ -235,14 +235,14 @@
       const labels=options(allowance.scopes);
       const status=state==='open'?'Pending':'Excluded as a duplicate risk';
       const plan=PlanModel.calculate(current());
-      grantGroups=new Map((plan.pricingGroups||[]).map(g=>[g.scope.toLowerCase(),g]));
+      grantGroups=new Map((plan.pricingGroups||[]).map(g=>[PlanModel.scopeKey(g),g]));
       const individuals=allowance.individualIds || [];
       const memberIds=new Set(individuals);
-      const entries=allowance.scopes.map(name=>({name})).concat(
+      const entries=allowance.scopes.map((name,i)=>({name,scopeKey:allowance.scopeKeys?.[i]||name.toLowerCase()})).concat(
         plan.rows.filter(r=>memberIds.has(r.id)).map(row=>({name:row.name,row})));
-      const canPool=!allowance.assigned && individuals.length && !allowance.scopes.length && entries.every(e=>e.row.source==='manual');
+      const canPool=!allowance.custom && !allowance.crossSubscription && !allowance.assigned && individuals.length && !allowance.scopes.length && entries.every(e=>e.row.source==='manual');
       const nouns=individuals.length?'entries':'groups';
-      const examples=new Map(plan.rows.filter(r=>r.scope).map(r=>[r.scope.toLowerCase(),r]));
+      const examples=new Map(plan.rows.filter(r=>r.scope).map(r=>[PlanModel.scopeKey(r),r]));
       $('review-detail').innerHTML=`
         <div class="help-box">
           <strong id="review-label">${esc(selected.label)}</strong>
@@ -260,7 +260,7 @@
         <label>Decision<select id="review-action">
           <option value="">Choose an action…</option>
           ${canPool?'<option value="pool">Share one allowance across these rows</option>':
-            !allowance.assigned && !individuals.length?'<option value="merge">Combine two pricing groups</option>':''}
+            !allowance.custom && !allowance.crossSubscription && !allowance.assigned && !individuals.length?'<option value="merge">Combine two pricing groups</option>':''}
           <option value="exclude">Confirm independent allowances</option>
           ${reason?'<option value="reset">Clear this decision</option>':''}
         </select></label>
@@ -279,12 +279,14 @@
         </div>`;
       let matches=entries, offset=0;
       function showGroups() {
-        $('grant-groups').innerHTML=matches.slice(offset,offset+5).map(({name:label,row:single})=>{
-          const id=label.toLowerCase(), row=single||examples.get(id), group=grantGroups.get(id);
-          if (single) return `<div><strong>${esc(label)}</strong><b>${money(row.cost)}</b>
+        $('grant-groups').innerHTML=matches.slice(offset,offset+5).map(({name:label,row:single,scopeKey})=>{
+          const row=single||examples.get(scopeKey), group=grantGroups.get(scopeKey);
+          const context=[row.month,row.subscription].filter(Boolean).map(esc).join(' · ');
+          const title=esc(label)+(context?' · '+context:'');
+          if (single) return `<div><strong>${title}</strong><b>${money(row.cost)}</b>
             <small>${esc(row.id)} · ${esc(row.region)} · ${esc(row.sku)} · ${esc(row.source)}</small>
             <small>${qty(row.gross)} ${esc(row.unit)} total · ${qty(row.included)} included · ${qty(row.billed)} billed</small></div>`;
-          return `<div><strong>${esc(label)}</strong><b>${money(group.cost)}</b>
+          return `<div><strong>${title}</strong><b>${money(group.cost)}</b>
             <small>${esc(row.region)} · ${esc(row.sku)} · ${esc(row.source)} · ${qty(group.count)} ${group.count===1?'row':'rows'}</small>
             <small>${group.units} ${esc(group.unit)} total − ${group.free} free = ${group.billed} billed</small></div>`;
         }).join('')||'<small>No matching pricing group.</small>';
@@ -295,9 +297,9 @@
       }
       $('grant-search').oninput=()=>{
         const words=terms('grant-search');
-        matches=entries.filter(({name,row:single})=>{
-          const row=single||examples.get(name.toLowerCase());
-          const text=[name,row.id,row.region,row.sku].join(' ').toLowerCase();
+        matches=entries.filter(({name,row:single,scopeKey})=>{
+          const row=single||examples.get(scopeKey);
+          const text=[name,row.id,row.region,row.sku,row.subscription,row.month].join(' ').toLowerCase();
           return words.every(word=>text.includes(word));
         });
         offset=0;
@@ -335,11 +337,12 @@
         } catch(e) { text('grant-preview',e.message); }
       } else if (action==='merge') {
         try {
-          const rows=mergedRows(), scope=$('grant-to').value.toLowerCase();
+          const groupKey=field=>PlanModel.scopeKey({...selected.row,scope:$(field).value});
+          const rows=mergedRows(), scope=groupKey('grant-to');
           const plan=PlanModel.calculate({...current(),rows});
-          const prior=grantGroups.get(scope).cost+grantGroups.get($('grant-from').value.toLowerCase()).cost;
-          const group=plan.pricingGroups.find(g=>g.scope.toLowerCase()===scope);
-          const row=rows.find(r=>r.scope?.toLowerCase()===scope);
+          const prior=grantGroups.get(scope).cost+grantGroups.get(groupKey('grant-from')).cost;
+          const group=plan.pricingGroups.find(g=>PlanModel.scopeKey(g)===scope);
+          const row=rows.find(r=>PlanModel.scopeKey(r)===scope);
           text('grant-preview',`${row.region} · ${row.sku} · ${qty(group.count)} rows. ${group.units} ${group.unit} total − ${group.free} free = ${group.billed} billed. Monthly cost changes from ${money(prior)} to ${money(group.cost)}. Row IDs and usage stay the same.`);
           $('grant-confirm').disabled=false;
         } catch(e) { text('grant-preview',e.message); }

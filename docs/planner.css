@@ -15,7 +15,18 @@ nav {justify-content:flex-start;gap:36px}
 #inventory-tools small {display:block;font-size:13px;line-height:1.4;color:var(--muted)}
 #inventory-tools .btn {white-space:nowrap;align-self:center}
 .region-actions {display:grid;gap:8px;justify-items:center;flex:none}
-#clear-region {max-width:210px;overflow-wrap:anywhere;text-align:left}
+#billing-card {grid-column:1/-1}
+@media(max-width:510px){.form-grid.billing-controls {grid-template-columns:1fr}}
+#billing-list {margin:14px 0;display:grid;gap:8px;max-height:48dvh;overflow:auto;padding:3px}
+#billing-list button {display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:5px 10px;align-items:center;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:10px;padding:13px;font-size:14px;font-weight:600}
+#billing-list button:hover {border-color:#8eabf6;background:#f0f5ff}
+#billing-list strong {color:var(--blue);font-variant-numeric:tabular-nums}
+#billing-list small,#billing-list progress {grid-column:1/-1;width:100%;font-weight:400}
+#billing-list progress {height:6px;accent-color:var(--blue)}
+#billing-list small.billing-flag {color:#933b08}
+#billing-card[hidden] {display:none}
+#billing-card .issues {color:#963f09}
+#clear-billing,#clear-region {max-width:210px;overflow-wrap:anywhere;text-align:left}
 .region-cost {display:flex;align-items:center;justify-content:space-between;gap:16px;text-align:left;width:100%;border:none;border-bottom:1px solid var(--border);padding:14px 8px;background:white;line-height:1.5;color:var(--ink)}
 .region-cost:hover,.region-cost:focus-visible {background:#edf4ff}
 .region-cost strong {color:var(--blue)}
@@ -235,7 +246,14 @@ dialog #retail-filters label {margin:0 0 4px}
 #comparison details {padding:12px 0 0;margin-top:15px;font-size:14px}
 #changes .bar,.service-cost {padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}
 #changes b {margin-left:12px}
-.toolbar {padding:19px 21px}
+.toolbar {padding:19px 21px;flex-wrap:wrap;gap:14px}
+.toolbar>div:first-child {flex:0 1 auto;max-width:100%}
+.toolbar #inventory-title {white-space:nowrap}
+@media(min-width:941px){
+  .toolbar .row {flex:1 1 830px}
+  .toolbar input[type=search] {flex:1 1 145px}
+  .toolbar .btn {padding-inline:11px}
+}
 .toolbar .row {gap:9px;flex-wrap:wrap}
 #count {color:var(--muted);font-size:13px;background:#eff3fb;border-radius:6px;padding:4px 8px;vertical-align:middle}
 input[type=search],#filter,dialog select,dialog input:not([type=checkbox],[type=file]),textarea {height:39px;border-radius:8px;border:1px solid #cdd7e7;background:white;color:var(--ink);padding:7px 10px;font:400 14px "Segoe UI",system-ui,sans-serif;min-width:0}

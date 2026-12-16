@@ -14,7 +14,7 @@
     const counts=new Map(), scopes=new Set();
     for (const row of group.rows) {
       counts.set(row.sku,(counts.get(row.sku)||0)+1);
-      if (row.scope) scopes.add(row.scope.toLowerCase());
+      if (row.scope) scopes.add(PlanModel.scopeKey(row));
     }
     if (counts.size<2) return;
     const features=[...counts].map(([sku,n])=>esc(sku)+" ("+qty(n)+")").join(" · ");
@@ -315,7 +315,7 @@
         const {quote,item}=group;
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
           <span>${title}${notice}<b>${esc(PlannerUI.priceLabel(quote,shared?.unit||group.rows[0].unit))}${quote.bands?' · first tier':''}</b>
-          ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
+          ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(PlanModel.scopeKey)).size+' pricing groups</small>':''}
           <small>${vm?'Linux compute rate · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           ${quote.primaryRegion?'<small>'+esc(PlannerUI.pairedLookup(quote,group.req.region))+'</small>':''}
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;

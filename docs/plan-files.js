@@ -11,6 +11,9 @@
     Quantity: "quantity", Usage: "usage", Included: "included", RateUSD: "rate", Source: "source"
   };
   const COLUMNS = Object.keys(INPUTS);
+  const FORECAST = { Subscription:"subscription", "Billing month":"month" };
+  const CSV_INPUTS = {...INPUTS,...FORECAST};
+  const CSV_COLUMNS = Object.keys(CSV_INPUTS);
   const KEYS = ["id", ...Object.values(INPUTS)];
 
   function readText(text, kind) {
@@ -29,7 +32,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "priceUnits", "confirmQuantity", "confirmUsage", "confirmRate", "parentService", "scope", "bands", "usageBasis", "checks", "inventorySource"]) {
+        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "priceUnits", "confirmQuantity", "confirmUsage", "confirmRate", "parentService", "scope", "bands", "usageBasis", "checks", "inventorySource", "subscription", "month"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -140,7 +143,7 @@
       }
       if (pos === line.length) return values;
       if (line[pos] !== ",") throw invalid();
-      if (values.length === COLUMNS.length) throw new Error("Line " + number + " has too many columns.");
+      if (values.length === CSV_COLUMNS.length) throw new Error("Line " + number + " has too many columns.");
       pos++;
     }
   }
@@ -152,9 +155,9 @@
     if (lines.length > MAX_ROWS + 1) throw new RangeError("Import at most " + MAX_ROWS + " rows.");
     const header = fields(lines[0], 1).map(name => name.toLowerCase().replace(/^usage each$/, "usage"));
     if (new Set(header).size !== header.length) throw new Error("Duplicate CSV column names.");
-    const positions = COLUMNS.map(name => {
+    const positions = CSV_COLUMNS.map(name => {
       const index = header.indexOf(name.toLowerCase());
-      if (index < 0 && name !== "Source") throw new Error("Missing CSV column " + name + ".");
+      if (index < 0 && name !== "Source" && !Object.hasOwn(FORECAST,name)) throw new Error("Missing CSV column " + name + ".");
       return index;
     });
     if (header.length !== positions.filter(index => index >= 0).length) {
@@ -167,8 +170,8 @@
       const cells = fields(line, i + 2);
       if (cells.length !== header.length) throw new Error(label + " needs " + header.length + " columns.");
       const row = { id: "csv-" + (i + 1) };
-      COLUMNS.forEach((column, index) => {
-        row[INPUTS[column]] = cells[positions[index]] ?? "";
+      CSV_COLUMNS.forEach((column, index) => {
+        row[CSV_INPUTS[column]] = cells[positions[index]] ?? "";
       });
       if (row.quantity && !/^\d+$/.test(row.quantity)) throw new Error(label + " needs a whole number for Quantity.");
       row.quantity = row.quantity === "" ? null : Number(row.quantity);
@@ -196,10 +199,10 @@
 
   function template() {
     return [
-      COLUMNS.map(h => h === "Usage" ? "Usage each" : h).join(","),
-      "Web servers,Virtual Machines,eastus,Example VM,hour,3,730,0,0.24,sample",
-      "Daily exports,Blob Storage,eastus,Example Hot,GB-month,1,850,0,0.025,sample",
-      "Public traffic,Bandwidth,eastus,Example outbound,GB,1,500,100,0.06,sample",
+      CSV_COLUMNS.map(h => h === "Usage" ? "Usage each" : h).join(","),
+      "Web servers,Virtual Machines,eastus,Example VM,hour,3,730,0,0.24,sample,,",
+      "Daily exports,Blob Storage,eastus,Example Hot,GB-month,1,850,0,0.025,sample,,",
+      "Public traffic,Bandwidth,eastus,Example outbound,GB,1,500,100,0.06,sample,,",
       ""
     ].join("\r\n");
   }
@@ -269,6 +272,11 @@
       "Project", "Record", "ID", ...COLUMNS, "GrossUnits", "BilledUnits", "Status",
       "IncompleteRows", "MissingRates", "SampleRates"
     ];
+    const dated = !!(current.periods || comparison?.before.periods);
+    const forecast = dated || current.rows.some(r=>r.subscription) || comparison?.before.rows.some(r=>r.subscription);
+    if (forecast) columns.push("Subscription", "BillingMonth");
+    const priorRows = forecast && comparison ? new Map(comparison.before.rows.map(row => [row.id,row])) : null;
+    if (priorRows) columns.push("BaselineSubscription", "BaselineBillingMonth");
     const packed = row => row.priceUnits !== undefined;
     const priorPacks = new Map(comparison?.before.rows.filter(packed).map(row => [row.id, row]));
     if (current.rows.some(packed) || priorPacks.size) columns.push("LookupPriceUSD", "UnitsPerPrice");
@@ -291,10 +299,16 @@
       columns.push(...related);
       if (comparison) columns.push(...related.map(column => "Baseline" + column));
     }
-    const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
+    // A dated forecast is the sum of the listed months. A twelve-fold
+    // projection would treat all of those months as one recurring charge.
+    const cost = dated ? "PlanUSD" : "MonthlyUSD";
+    const known = dated ? "KnownPlanUSD" : "KnownMonthlyUSD";
+    const baselineCost = dated ? "BaselinePlanUSD" : "BaselineMonthlyUSD";
+    const delta = dated ? "PlanDeltaUSD" : "MonthlyDeltaUSD";
+    const amounts = [cost, ...(dated ? [] : ["AnnualUSD"]), known, "BudgetUSD", "BudgetRemainingUSD"];
     if (comparison) {
       columns.push("CostChange");
-      amounts.push("BaselineMonthlyUSD", "MonthlyDeltaUSD", "AnnualDeltaUSD");
+      amounts.push(baselineCost, delta, ...(dated ? [] : ["AnnualDeltaUSD"]));
     }
     const lines = [[...columns, ...amounts].join(",")];
 
@@ -310,12 +324,13 @@
       const record = {
         Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
         UsageBasis: row.usageBasis || "each", GrossUnits: row.gross, BilledUnits: row.billed,
-        PricingGroup: row.scope, AdditionalTiers: row.bands,
+        PricingGroup: row.scope, AdditionalTiers: row.bands, Subscription: row.subscription, BillingMonth: row.month,
+        BaselineSubscription: priorRows?.get(row.id)?.subscription, BaselineBillingMonth: priorRows?.get(row.id)?.month,
         ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter, PrimaryMeterRegion: row.primaryRegion,
         PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil, QuoteReference:row.quoteRef, QuoteExpiresUTC:row.quoteUntil,
         Status: row.previousRate ? "Price held ("+row.previousRate.reason+")" : row.scopeIssue || (missing.length ? "Missing " + missing.join(" and ") : row.scope ? "Group share" : "Priced"),
         AllowanceReview: active.grants.byId.get(row.id), BaselineAllowanceReview: previous?.grants.byId.get(row.id),
-        MonthlyUSD: monthly, AnnualUSD: annual(monthly)
+        [cost]: monthly, AnnualUSD: dated ? null : annual(monthly)
       };
       for (const column of COLUMNS) record[column] = row[INPUTS[column]];
       // An hourly amount must never appear as a per-second rate, even
@@ -335,23 +350,34 @@
       if (change) {
         if (kind !== "Added") relatedFields(record, previous.byId.get(row.id), "Baseline");
         record.CostChange = kind;
-        record.BaselineMonthlyUSD = change.before;
-        record.MonthlyDeltaUSD = change.delta;
-        record.AnnualDeltaUSD = annual(change.delta);
+        record[baselineCost] = change.before;
+        record[delta] = change.delta;
+        if (!dated) record.AnnualDeltaUSD = annual(change.delta);
       }
       append(record);
     }
 
     function total(plan, record, checks, deltas) {
+      if (plan.periods) {
+        for (const period of plan.periods) {
+          append({
+            Project:plan.name, Record:plan===current?"Month subtotal":"Baseline month subtotal",
+            BillingMonth:period.month, IncompleteRows:period.missing,
+            Status:!period.month?"Assign month":period.missing?"Incomplete":"Priced subtotal",
+            [cost]:period.total, [known]:period.missing===period.count?null:period.known,
+            BudgetUSD:period.month?budgetCents(plan.budget):null, BudgetRemainingUSD:period.budgetDelta
+          });
+        }
+      }
       const summary = {
-        Project: plan.name, Record: record, Status: !plan.rows.length ? "Empty" : plan.missing ? "Incomplete"
+        Project: plan.name, Record: record, Status: !plan.rows.length ? "Empty" : plan.total===null ? "Incomplete"
           : checks.open ? "Priced subtotal" : "Complete",
         IncompleteRows: plan.missing, MissingRates: plan.rows.filter(row => row.rate === null).length,
         SampleRates: plan.samples,
-        MonthlyUSD: plan.total, AnnualUSD: plan.annual, KnownMonthlyUSD: plan.missing===plan.rows.length ? null : plan.known,
-        BudgetUSD: budgetCents(plan.budget),
-        BudgetRemainingUSD: plan.budgetDelta, BaselineMonthlyUSD: deltas?.before.total,
-        MonthlyDeltaUSD: deltas?.delta, AnnualDeltaUSD: deltas?.annualDelta
+        [cost]: plan.total, AnnualUSD: plan.annual, [known]: plan.missing===plan.rows.length ? null : plan.known,
+        BudgetUSD: plan.periods ? null : budgetCents(plan.budget),
+        BudgetRemainingUSD: plan.budgetDelta, [baselineCost]: deltas?.before.total,
+        [delta]: deltas?.delta, AnnualDeltaUSD: deltas?.annualDelta
       };
       const grants=plan===current ? active.grants : previous.grants;
       if (grants.pending) summary.AllowanceReview="Check for duplicate allowance";
@@ -408,6 +434,8 @@
       headers[6] = "Monthly usage";
       headers.push("Usage basis");
     }
+    const forecast=offerColumn || rows.some(row=>row.month || row.subscription);
+    if (forecast) headers.push(...Object.keys(FORECAST));
     const withDecisions = rows.some(row => row.checks?.length);
     if (withDecisions) headers.push("Related decisions");
     const sourceFields=rows.some(row=>row.inventorySource)?
@@ -429,6 +457,7 @@
       if (quoteColumns) record.push(...(rate!==null && row.source==="manual" ?
         [row.quoteRef || "",row.quoteUntil || ""] : ["",""]));
       if (withBasis) record.push(row.usageBasis || "each");
+      if (forecast) record.push(row.subscription || "",row.month || "");
       if (withDecisions) record.push(row.checks?.length ? JSON.stringify(row.checks) : "");
       if (sourceFields) for (const key of Object.keys(sourceFields)) record.push(row.inventorySource?.[key]??"");
       return record;

@@ -1,0 +1,58 @@
+/* The table keeps IDs and reading units next to each row, including on a
+   phone. The viewport scrolls independently of the dialog's actions. */
+#modal.wide:has(#grid-editor:not([hidden])) {width:min(1230px,96vw)}
+#grid-editor>p {font-size:14px;margin:9px 0 14px}
+#grid-editor>p strong {white-space:nowrap;color:var(--ink)}
+.grid-tools,.grid-nav {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px}
+.grid-tools {background:#eff4ff;border-radius:9px;padding:9px 12px}
+.grid-location,.grid-nav span {margin-right:auto}
+.grid-location {display:flex;align-items:center;gap:10px;white-space:nowrap}
+#grid-editor #grid-column {width:150px;height:34px;font-size:13px}
+.grid-tools strong {color:#1e439b}
+#grid-editor label {margin:0;font-size:13px}
+#grid-editor label.inline {align-items:center;gap:5px;white-space:nowrap}
+#grid-editor label.inline input {margin:0}
+#grid-editor input:is(#grid-through,#grid-jump) {height:34px;width:72px;padding:5px 8px;text-align:right}
+.grid-nav .btn,.grid-tools .btn {height:34px;min-height:0;padding:4px 11px;font-size:13px}
+.grid-nav .btn {font-size:19px}
+.grid-nav {padding:9px 0}
+#grid-note {margin:8px 0;min-height:18px}
+#grid-status {color:#34568a}
+#grid-scroll {max-height:min(47dvh,480px);overflow:auto;overscroll-behavior:contain;border-radius:9px;border:1px solid #cdd7e7}
+#grid-table {width:max-content;min-width:100%;margin:0;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px}
+#grid-table th,#grid-table td {padding:0;text-align:left;border:0;border-right:1px solid #dce4f0;border-bottom:1px solid #dce4f0}
+#grid-table th {padding:7px 9px;background:#f6f8fc}
+#grid-table thead th {min-width:127px;position:sticky;top:0;z-index:2;color:#344c70;white-space:nowrap}
+#grid-table thead th:is(.grid-subscription,.grid-scope,.grid-sku) {min-width:175px}
+#grid-table tr>th:first-child {position:sticky;left:0;min-width:202px;max-width:202px;z-index:1;box-shadow:3px 0 5px #354c7310}
+#grid-table thead tr>th:first-child {z-index:3}
+#grid-table th :is(small,span) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#grid-table th small {font-weight:400;font-size:12px;color:#596b88}
+#grid-table tr:focus-within th {background:#e3edff;color:#1946a8}
+#grid-table input[type=text] {width:84px;min-width:100%;max-width:none;height:46px;min-height:100%;font-size:13px;border:0;border-radius:0;padding:8px;color:#1d324c}
+#grid-table input[type=text]:hover {background:#f3f7ff}
+#grid-table input[type=text].grid-changed {background:#e4f7f1;color:#085942;box-shadow:inset 0 -2px #1a9d7b}
+#grid-table input[type=text]:read-only {background:#f4f5fa;color:#687388;cursor:default}
+#grid-table input[type=text]:focus {outline:2px solid var(--blue);outline-offset:-2px}
+#grid-table [inputmode] {font-variant-numeric:tabular-nums;text-align:right}
+#grid-preview {margin-top:18px}
+#grid-preview .preview-box small {margin-top:3px}
+#grid-updates {max-height:min(35dvh,420px);overflow:auto;overscroll-behavior:contain;font-size:13px;overflow-wrap:anywhere}
+#grid-updates>div {padding:10px 5px;border-bottom:1px solid var(--border)}
+#grid-updates span {display:block;line-height:1.65}
+#grid-updates span b {color:#0a6652}
+#grid-warnings>div+div {margin-top:4px}
+@media(max-width:680px){
+  #grid-editor>p {font-size:13px;margin-bottom:8px}
+  .grid-tools {padding:8px;gap:7px}
+  .grid-location {width:100%;justify-content:space-between}
+  #grid-editor #grid-column {height:30px;padding:4px 8px}
+  #grid-table thead th.grid-quantity {min-width:78px}
+  #grid-editor label {font-size:12px}
+  #grid-editor input:is(#grid-through,#grid-jump) {width:61px;height:30px}
+  #grid-table tr>th:first-child {min-width:112px;max-width:112px;padding:6px;font-size:12px}
+  #grid-table th small {font-size:11px}
+  #grid-table thead th {min-width:104px}
+  #grid-scroll {max-height:34dvh}
+  .grid-nav {gap:5px}
+}

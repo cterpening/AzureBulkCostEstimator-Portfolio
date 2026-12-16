@@ -107,7 +107,7 @@
     return draft;
   }
 
-  const dimensions=row=>JSON.stringify([row.service,row.unit,row.region,row.sku,row.meterId,row.scope]);
+  const dimensions=row=>JSON.stringify([row.service,row.unit,row.region,row.sku,row.meterId,row.scope,model.billingKey(row)]);
   function clearCount(m) {
     delete m.confirmed;
     delete m.reading;
@@ -207,7 +207,7 @@
 
   function offerKey(row) {
     if (row.sku || row.meterId || !row.region || !row.unit || row.rate!==null) return null;
-    return JSON.stringify([row.service,row.unit,row.region,row.scope||""]);
+    return JSON.stringify([row.service,row.unit,row.region,row.scope||"",model.billingKey(row)]);
   }
   function listOffers(row) {
     if (!offerKey(row)) return [];

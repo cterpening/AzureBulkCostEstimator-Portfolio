@@ -27,7 +27,7 @@ test("the same API runs as a CommonJS module and a standalone browser script", (
   assert.equal(globalThis.PlanModel, model);
   const browser = {};
   vm.runInNewContext(fs.readFileSync(require.resolve("./docs/plan-model.js"), "utf8"), browser);
-  assert.deepEqual(Object.keys(browser.PlanModel).sort(), ["calculate", "compare", "decimalText", "expiry", "fullMonth", "holdPrice", "meterId", "meterService", "netOnly", "numericSyntax", "reviewPrices", "safeText", "shortGraphQuery", "tierText", "validateRow"]);
+  assert.deepEqual(Object.keys(browser.PlanModel).sort(), ["billingFields", "billingKey", "calculate", "compare", "decimalText", "expiry", "fullMonth", "holdPrice", "meterId", "meterService", "netOnly", "numericSyntax", "reviewPrices", "safeText", "scopeKey", "shortGraphQuery", "tierText", "validateRow"]);
   const plan = project([item()], 2.3);
   assert.equal(JSON.stringify(browser.PlanModel.calculate(plan)), JSON.stringify(calculate(plan)));
   assert.equal(browser.PlanModel.compare(plan, plan).delta, 0);

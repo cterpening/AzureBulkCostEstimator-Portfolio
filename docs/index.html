@@ -9,6 +9,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="planner.css">
+  <link rel="stylesheet" href="grid.css">
   <script defer src="plan-model.js"></script>
   <script defer src="plan-regions.js"></script>
   <script defer src="plan-files.js"></script>
@@ -50,11 +51,14 @@
   <script defer src="plan-answers.js"></script>
   <script defer src="read-xlsx.js"></script>
   <script defer src="planner.js"></script>
+  <script defer src="plan-grid.js"></script>
+  <script defer src="billing-ui.js"></script>
   <script defer src="plan-entry.js"></script>
   <script defer src="review-ui.js"></script>
   <script defer src="region-ui.js"></script>
   <script defer src="retail-ui.js"></script>
   <script defer src="plan-examples.js"></script>
+  <script defer src="guide-regions.js"></script>
   <script defer src="service-picker.js"></script>
   <script defer src="plan-loader.js"></script>
 </head>
@@ -159,13 +163,20 @@
     <div class="bar"><h2>Scenario comparison</h2><button id="manage" class="text-button">Manage baseline</button></div>
     <div class="versus">
       <div><small id="before-label"></small><strong id="before"></strong></div>
-      <div><small>Current month</small><strong id="after"></strong></div>
-      <div><small>Monthly change</small><strong id="delta"></strong></div>
+      <div><small id="after-label">Current month</small><strong id="after"></strong></div>
+      <div><small id="delta-label">Monthly change</small><strong id="delta"></strong></div>
       <div><small>Annual change</small><strong id="delta-year"></strong></div>
     </div>
     <details id="differences"><summary id="difference-count"></summary><div id="changes"></div></details>
   </section>
   <div id="inventory-tools" hidden>
+  <section class="panel bar" id="billing-card" aria-labelledby="billing-title" hidden>
+    <div><h2 id="billing-title">Billing periods and allowances</h2>
+      <p id="billing-summary"></p>
+      <small id="billing-note"></small>
+    </div>
+    <button class="btn" id="view-billing">Billing details</button>
+  </section>
   <section class="panel bar" id="region-card" aria-labelledby="region-title">
     <div><h2 id="region-title">Regions</h2>
       <p id="region-summary"></p>
@@ -185,6 +196,7 @@
   <section class="panel" id="inventory-card" aria-labelledby="inventory-title">
     <div class="bar toolbar">
       <div><h2 id="inventory-title">Resources <span id="count"></span></h2>
+        <button class="text-button" id="clear-billing" aria-label="Clear billing filter" hidden></button>
         <button class="text-button" id="clear-region" aria-label="Clear region filter" hidden></button>
       </div>
       <div class="row">
@@ -204,6 +216,7 @@
         </select>
         <button class="btn sheet-action" id="retail">Find retail rates</button>
         <button class="btn" id="bulk">Bulk edit</button>
+        <button class="btn" id="grid-edit">Edit as table</button>
         <button class="btn" id="import">Import file</button>
         <button class="btn primary" id="add">+ Add charge</button>
       </div>
@@ -246,7 +259,7 @@
     </details>
     <details><summary>How do I apply a region to many rows?</summary>
       <p>Set a default for missing entries when you paste a list. In an existing plan, filter the inventory and use <strong>Set regions</strong>. You can update a service across all filtered pages. Review changed prices and linked charges after a move.</p>
-      <p><strong>View costs</strong> under Regions groups the whole plan by billing location. Choose a location to see its rows. Excel lists region codes and access notes on <strong>Regions</strong>. Check service availability and your subscription before using a region.</p>
+      <p><strong>View costs</strong> under Regions groups the whole plan by billing location. Choose a location to see its rows. Excel lists region codes and access notes on <strong>Regions</strong>. The dated retail check covers exact starting offers. It cannot guarantee deployment access or a current rate. Check service availability and your subscription before using a region.</p>
     </details>
     <details><summary>How do I avoid counting shared charges twice?</summary>
       <p>Choose <strong>Review charges</strong>. Link an existing meter, add an unpriced draft, or explain why the charge does not apply. Several resources can link to the same charge. Its cost appears once. A changed quantity or region can reopen the check.</p>
@@ -254,8 +267,15 @@
     </details>
     <details><summary>How do I build an estimate?</summary>
       <p>Choose <strong>New plan</strong> for a blank plan or a sample architecture. Each line represents one billable meter. Enter its unit price, monthly usage and usage basis. Choose the correct region and SKU. Add separate charges for companion services such as disks, backups and traffic.</p>
-      <p>Multiply per-resource usage by quantity or take the combined reading once. Subtract any included units once per row before applying a flat rate. A blank rate leaves the estimate incomplete. An explicit zero means this charge is free. Rates allow nine decimal places and usage allows six. Each monthly charge rounds to cents. Annual cost repeats a month 12 times and average daily cost divides the annual estimate by 365.</p>
+      <p>Multiply per-resource usage by quantity or take the combined reading once. Subtract any included units once per row before applying a flat rate. A blank rate leaves the estimate incomplete. An explicit zero means this charge is free. Rates allow nine decimal places and usage allows six. Each monthly charge rounds to cents. For undated rows the annual projection repeats the month 12 times and average daily cost divides it by 365. Dated plans show the months entered.</p>
       <p>For graduated rates, use <strong>Shared usage and graduated prices</strong> in a charge or Bulk edit. The <a href="fleet.html">VM fleet calculator</a> automatically pools one data allowance across groups. Review licensing, contract discounts, taxes and unlisted dependencies separately.</p>
+    </details>
+    <details><summary>How do I paste multiple changes from Excel?</summary>
+      <p>Sort or filter your resources, then choose <strong>Edit as table</strong>. Select the first cell and paste values in the displayed column order. Blank cells keep existing values. Use <strong>Fill down</strong> to repeat a value through the selected row across pages. Review the proposed changes before applying them. Use the individual editor for protected prices.</p>
+    </details>
+    <details><summary>How can I forecast several months?</summary>
+      <p>Use <strong>Edit as table</strong> or edit a resource. Give each row a subscription label and a billing month such as 2027-01. Use one row per meter per month. Keep the month blank on every row for a recurring one-month estimate. Each dated month uses the forecast rate you supply or a current retail lookup. The planner does not retrieve historical prices.</p>
+      <p>Open <strong>Billing details</strong> to compare months against the monthly budget or check usage, allowances and billed units. Choose a result to filter the inventory. Pricing groups reset for each month and subscription. Confirm account-wide benefits separately. A missing month in a dated plan leaves the period total pending.</p>
     </details>
     <details><summary>How do shared allowances and tier prices work?</summary>
       <p>Give matching rows in one monthly billing scope the same <strong>Pricing group</strong>. Choose a different name for each separate meter. Check the billing scope on your offer. Every row in a group needs matching service, region, SKU, unit and price terms.</p>

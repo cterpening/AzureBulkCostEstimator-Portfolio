@@ -30,7 +30,7 @@ test("standalone browser scripts and CommonJS expose the same mapping API", () =
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;
-  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "evidenceField", "fields", "guess", "priceColumns", "resolveMatch", "roughList", "visitCsv", "workspaceChoices"]);
+  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "evidenceField", "fields", "guess", "isReport", "priceColumns", "resolveMatch", "roughList", "visitCsv", "workspaceChoices"]);
   const [header, ...records] = api.csv(files.template());
   const imported = api.convert(records, api.guess(header.cells));
   assert.equal(JSON.stringify(imported), JSON.stringify(read(files.template())));

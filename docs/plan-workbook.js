@@ -136,17 +136,24 @@
 
   const headings = (labels, style = "header") => labels.map(label => [label, style]);
   const money = (cents, style = "amount") => cents == null ? ["Incomplete", "warning"] : [cents / 100, style];
+  const billingLabels=["Subscription","Billing month"];
+  const hasBilling = rows => rows.some(row=>row.subscription || row.month);
+  const billingValues = row => [row?.subscription || null,row?.month || null];
+
   function summary(plan, comparison, review, previous) {
     const noBudget = ["Not set", "empty"];
     const rows = [
-      headings(["Entered monthly USD", "Entered annual USD", "Monthly budget USD", "Budget less entered USD"]),
-      [money(plan.total, "total"), money(plan.annual, "total"),
+      headings(plan.periods ? ["Entered plan USD", "Billing months", "Monthly budget USD", "Unassigned rows"] :
+        ["Entered monthly USD", "Entered annual USD", "Monthly budget USD", "Budget less entered USD"]),
+      [money(plan.total, "total"), plan.periods ? plan.periods.filter(p=>p.month).length : money(plan.annual, "total"),
         plan.budget == null ? noBudget : [plan.budget, "total"],
-        plan.budget == null ? noBudget : money(plan.budgetDelta, plan.budgetDelta < 0 ? "warning" : "total")],
+        plan.periods ? plan.periods.find(p=>!p.month)?.count || 0 :
+          plan.budget == null ? noBudget : money(plan.budgetDelta, plan.budgetDelta < 0 ? "warning" : "total")],
       [],
       headings(["Entered charges", "Sample rates", "Incomplete charges", "Priced subtotal USD"], "subhead"),
       [plan.rows.length, plan.samples, plan.missing, money(plan.missing===plan.rows.length ? null : plan.known)]
     ];
+    if (plan.periods) rows.push([["See Billing months for each monthly budget. Assign every month before using the plan total.", "note"]]);
     if (plan.missing) rows.push([["Check unfinished pricing groups and missing quantities, usage or rates.", "note"]]);
     if (review.items.some(i=>i.allowance && i.state==="open")) {
       const perRow=review.items.some(i=>i.allowance?.individualIds && i.state==="open");
@@ -155,7 +162,10 @@
     if (plan.samples || comparison?.before.samples) {
       rows.push([["Sample rates are fictional. Replace them before budgeting.", "note"]]);
     }
-    if (comparison) {
+    if (comparison && (plan.periods || comparison.before.periods)) {
+      rows.push([], headings(["Baseline plan USD", "Plan change USD"]),
+        [money(comparison.before.total), money(comparison.delta)]);
+    } else if (comparison) {
       rows.push([], headings(["Baseline monthly cost", "Monthly change", "Baseline annual cost", "Annual change"]),
         [money(comparison.before.total), money(comparison.delta), money(comparison.before.annual), money(comparison.annualDelta)]);
     }
@@ -167,14 +177,39 @@
       coverage(review, comparison ? "Current · " : ""));
     if (previous) rows.push(coverage(previous, "Baseline · "));
     if (review.total || previous?.total) rows.push([["See Related charges for decisions. Linked charges count only on their own rows.", "note"]]);
-    rows.push([], headings(["Service", "Priced subtotal USD", "Incomplete charges", "Entered annual USD"], "subhead"));
+    rows.push([], headings(["Service", "Priced subtotal USD", "Incomplete charges", ...(plan.periods ? [] : ["Entered annual USD"])], "subhead"));
     const priced=new Set(plan.rows.filter(r=>r.cost!==null).map(r=>r.service));
-    for (const s of plan.services) rows.push([s.service, money(priced.has(s.service)?s.known:null), s.missing, money(s.missing ? null : s.known * 12)]);
+    for (const s of plan.services) rows.push([s.service, money(priced.has(s.service)?s.known:null), s.missing, ...(plan.periods ? [] : [money(s.missing ? null : s.known * 12)])]);
     const note = review.open ? "Entered charges only. Open checks on Related charges may change costs." :
       "Entered charges only. Update the plan and export again to recalculate.";
     return sheet("Summary", plan.name, note, [36, 24, 24, 28], rows);
   }
+  function billingMonths(plan,comparison,review,previous) {
+    const rows=[headings(["Plan","Billing month","Charges","Incomplete","Open checks","Priced subtotal USD",
+      "Entered total USD","Monthly budget USD","Budget less entered USD"])];
+    function add(snapshot,label,coverage) {
+      const open=new Map();
+      for (const item of coverage.items) {
+        if(item.state!=="open") continue;
+        const key=item.row.month||"";
+        open.set(key,(open.get(key)||0)+1);
+      }
+      for (const period of snapshot.periods) {
+        const {month,count,missing,total,known,budgetDelta}=period;
+        rows.push([label,month||["Unassigned","attention"],count,missing,open.get(month)||0,
+          money(missing===count?null:known),money(total),!month||snapshot.budget===null?null:[snapshot.budget,"amount"],
+          budgetDelta===null?null:money(budgetDelta,budgetDelta<0?"warning":"amount")]);
+      }
+    }
+    if (plan.periods) add(plan,"Current",review);
+    if (comparison?.before.periods) add(comparison.before,"Baseline",previous);
+    return sheet("Billing months","Forecast by billing month",
+      "Each month has a separate allowance and budget. Entered totals require a month and complete prices. Open checks may add charges.",
+      [22,23,15,17,17,24,24,24,29],rows,true);
+  }
+
   function charges(plan,grants) {
+    const billing=hasBilling(plan.rows);
     const scoped=plan.rows.some(r=>r.scope);
     const related=plan.rows.some(r=>r.parentService);
     const withBasis=plan.rows.some(r=>r.usageBasis);
@@ -182,51 +217,56 @@
     const paired=plan.rows.some(r=>r.primaryRegion);
     const packed=plan.rows.some(r=>r.priceUnits);
     const quoted=plan.rows.some(r=>r.quoteRef || r.quoteUntil);
-    const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
+    const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", ...(plan.periods?[]:["Annual USD"]),
       "Unit", "Quantity", withBasis ? "Monthly usage" : "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(packed?["Lookup price USD","Units per price"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[]),...(grants.byId.size?["Allowance review"]:[])])];
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(packed?["Lookup price USD","Units per price"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[]),...(grants.byId.size?["Allowance review"]:[]),...(billing?billingLabels:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
-        r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
+        r.cost == null ? null : money(r.cost), ...(plan.periods?[]:[r.cost == null ? null : money(r.cost * 12)]), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.priceUnits ? null : r.rate, "rate"],
         r.cost == null ? [r.previousRate?"Price held ("+r.previousRate.reason+")":r.scopeIssue||"Incomplete", "warning"] : r.scope ? "Group share" : "Priced", r.id,
         ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(paired?[r.primaryRegion||null]:[]),
-        ...(packed?[[r.priceUnits ? r.rate : null,"rate"],r.priceUnits??null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[]),...(grants.byId.size?[grants.byId.get(r.id)||null]:[])]);
+        ...(packed?[[r.priceUnits ? r.rate : null,"rate"],r.priceUnits??null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[]),...(grants.byId.size?[grants.byId.get(r.id)||null]:[]),...(billing?billingValues(r):[])]);
     }
     const note = scoped ? "Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price." :
       "Each charge receives its included units once per month.";
     return sheet("Charges", "Monthly usage and costs", note +
       (packed ? " Where Units per price is shown, divide billed units by that count before applying Lookup price USD." : ""),
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(packed?[24,20]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[]),...(grants.byId.size?[38]:[])], rows, true);
+      [34, 28, 22, 28, 18, 23, ...(plan.periods?[]:[23]), 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(packed?[24,20]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[]),...(grants.byId.size?[38]:[]),...(billing?[32,22]:[])], rows, true);
   }
   function changes(comparison,grants,prior) {
     const marked=grants.byId.size || prior.byId.size;
     const packed=comparison.before.rows.some(row=>row.priceUnits);
+    const billing=hasBilling(comparison.before.rows) || hasBilling(comparison.after.rows);
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID",
       ...(marked?["Baseline allowance review","Current allowance review"]:[]),
-      ...(packed?["Baseline lookup price USD","Baseline units per price","Baseline unit"]:[])])];
+      ...(packed?["Baseline lookup price USD","Baseline units per price","Baseline unit"]:[]),
+      ...(billing?["Baseline subscription","Baseline billing month",...billingLabels]:[])])];
     const before = new Map(comparison.before.rows.map(row => [row.id,row]));
-    const after = new Set(comparison.after.rows.map(row => row.id));
+    const after = new Map(comparison.after.rows.map(row => [row.id,row]));
     for (const c of comparison.changes) {
       const status = !before.has(c.id) ? "Added" : !after.has(c.id) ? "Removed" :
         c.delta == null ? "Incomplete" : c.delta === 0 ? "Same cost" : c.delta > 0 ? "Higher" : "Lower";
       const original=before.get(c.id);
       rows.push([c.name, status, money(c.before), money(c.after), money(c.delta), c.id,
         ...(marked?[prior.byId.get(c.id)||null,grants.byId.get(c.id)||null]:[]),
-        ...(packed ? original?.priceUnits ? [[original.rate,"rate"],original.priceUnits,original.unit] : [null,null,null] : [])]);
+        ...(packed ? original?.priceUnits ? [[original.rate,"rate"],original.priceUnits,original.unit] : [null,null,null] : []),
+        ...(billing?[...billingValues(original),...billingValues(after.get(c.id))]:[])]);
     }
-    return sheet("Comparison", "Monthly change from baseline", `Baseline plan “${comparison.before.name}”`,
-      [38, 20, 24, 24, 24, 42,...(marked?[38,38]:[]),...(packed?[30,30,25]:[])], rows, true);
+    return sheet("Comparison", comparison.before.periods||comparison.after.periods?"Plan change from baseline":"Monthly change from baseline", `Baseline plan “${comparison.before.name}”`,
+      [38, 20, 24, 24, 24, 42,...(marked?[38,38]:[]),...(packed?[30,30,25]:[]),...(billing?[32,26,32,22]:[])], rows, true);
   }
 
   function pricingGroups(groups,grants) {
     const packed=groups.some(group=>group.priceUnits);
+    const billing=hasBilling(groups);
     const blanks=packed?[null,null]:[];
     const rows=[headings(["Pricing group","Status","Rows","Service","Source","Billing unit",
       "Tier start","Units in tier","USD per unit",packed?"Tier USD":"Tier USD (exact)","Free units","Billed units","Monthly group USD",
-      ...(packed?["Lookup price USD","Units per price"]:[]),...(grants.byScope.size?["Allowance review"]:[])])];
+      ...(packed?["Lookup price USD","Units per price"]:[]),...(grants.byScope.size?["Allowance review"]:[]),...(billing?billingLabels:[])])];
     for (const group of groups) {
-      const reviewColumn=grants.byScope.size?[grants.byScope.get(group.scope.toLowerCase())||null]:[];
+      const reviewColumn=grants.byScope.size?[grants.byScope.get(model.scopeKey(group))||null]:[];
+      if (billing) reviewColumn.push(...billingValues(group));
       if (group.issue) {
         rows.push([group.scope,group.issue,group.count,...Array(10).fill(null),...blanks,...reviewColumn]);
         continue;
@@ -243,7 +283,7 @@
     return sheet("Pricing groups","Monthly price breakdown",
       packed ? "Lookup price USD covers the stated Units per price. Those groups show Tier USD rounded once to cents. Charges includes the allocated costs." :
         "Tier values use exact decimal text. Round each group once. Charges already includes these costs allocated by usage.",
-      [30,45,11,30,14,28,20,24,21,34,21,21,25,...(packed?[24,20]:[]),...(grants.byScope.size?[38]:[])],rows,true);
+      [30,45,11,30,14,28,20,24,21,34,21,21,25,...(packed?[24,20]:[]),...(grants.byScope.size?[38]:[]),...(billing?[32,22]:[])],rows,true);
   }
 
   // Uncompressed ZIP entries can exceed the reader's size limit if five
@@ -292,8 +332,8 @@
     return sheet("Related charges", "Related charge decisions", note, widths, rows, true);
   }
 
-  function regionalCosts(groups) {
-    const rows = [headings(["Region", "Entered rows", "Incomplete rows", "Open checks", "Sample rates", "Monthly subtotal USD"])];
+  function regionalCosts(groups,dated) {
+    const rows = [headings(["Region", "Entered rows", "Incomplete rows", "Open checks", "Sample rates", dated?"Plan subtotal USD":"Monthly subtotal USD"])];
     for (const {region, count, missing, open, samples, known} of groups) {
       rows.push([region || ["Unassigned", "attention"], [count, "count"], [missing, "count"],
         [open, "count"], [samples, "count"], money(count===missing ? null : known, missing || open || samples ? "warning" : "amount")]);
@@ -316,7 +356,8 @@
     if (comparison) sheets.Comparison = changes(comparison,grants,grantReview(previous.items));
     if (review.total || previous?.total) sheets["Related charges"] = relatedCharges(review, previous, linkIds);
     const groups = locations().breakdown(plan, review);
-    if (groups.length > 1) sheets["Regional costs"] = regionalCosts(groups);
+    if (groups.length > 1) sheets["Regional costs"] = regionalCosts(groups,!!plan.periods);
+    if (plan.periods || comparison?.before.periods) sheets["Billing months"]=billingMonths(plan,comparison,review,previous);
     return assemble(sheets);
   }
 
@@ -408,18 +449,19 @@
   }
 
   function template(names, services, guides, retail) {
-    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", retail?"Monthly usage":"Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID","Pricing group","Additional tiers","Usage basis","Quote reference","Quote expires UTC"]:[])])];
+    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", retail?"Monthly usage":"Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID","Pricing group","Additional tiers","Usage basis","Quote reference","Quote expires UTC",...billingLabels]:[])])];
     const help = [headings(["Service", "What to count", "Usage per resource", "How to estimate it", "Checks"])];
     for (const name of names) {
       const guide = guides[name];
-      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null,null,null,"each",null,null]:[])]);
+      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null,null,null,"each",null,null,[null,"text"],[null,"text"]]:[])]);
       help.push([name, guide.quantity, guide.usage, guide.hint, priceHelp(name,services,retail)]);
     }
     const sheets = {
-      Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
-        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42,30,48,20,36,32]:[])], input, true,
+      Inventory: sheet("Inventory", "Monthly inventory", retail ? "Copy a row per SKU and forecast month. Enter Billing month as YYYY-MM on every row or leave it blank throughout." :
+        "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
+        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42,30,48,20,36,32,32,22]:[])], input, true,
         retail && names.length ? `<dataValidations count="2">${regionValidation()}${basisValidation(column(input[0].findIndex(([label])=>label==="Usage basis")),names.length+5)}</dataValidations>` : ""),
-      Guidance: sheet("Guidance", "How to fill in your inventory", retail?"Choose each for usage per resource or combined for a total across the row. Keep the full quantity. Leave unknowns blank.":"Use monthly usage for one resource. Leave unknown amounts or rates blank.",
+      Guidance: sheet("Guidance", "How to fill in your inventory", retail?"Choose each for usage per resource or combined for a row total. Use one consistent subscription label and YYYY-MM per billing group. Leave unknown values blank.":"Use monthly usage for one resource. Leave unknown amounts or rates blank.",
         [29, 26, 30, 56, 55], help, true)
     };
     offerSheet(sheets,names,retail);
@@ -540,6 +582,10 @@
       ["Optional exact UTC deadline for this quote.", "Use text like 2030-06-01T00:00:00Z. The price goes on hold at this time. A blank cell keeps existing terms on return."]);
     if (basisIndex >= 0) fields.push(
       ["Use each or combined. Keep the original quantity.", "Four VMs at 176 hours each and four VMs at 704 combined hours both use 704 hours."]);
+    if (headers.includes("Subscription")) fields.push(
+      ["Enter a short billing scope label, up to 64 characters.", "Use the same non-sensitive label for all rows sharing an allowance. A new subscription requires confirmation of manual quotes."]);
+    if (headers.includes("Billing month")) fields.push(
+      ["Enter a forecast month as YYYY-MM, for example 2027-03.", "Allowances reset each month. Supply every month for a dated plan. A blank keeps the current value on return. Lookups use current rates."]);
     if (headers.includes("Related decisions")) fields.push(
       ["Keep the JSON text unchanged. Edit decisions in the planner.", "Includes linked row IDs and the reasons you entered for exclusions. Check those details before sharing."]);
     if (headers.includes("Source grouping")) {

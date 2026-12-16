@@ -2,6 +2,11 @@
   'use strict';
   const {$,esc,qty,money,text,click,options,id,modal,dialog,error,toast,download,setPlan,current,active} = PlannerUI;
   const fields=Object.keys(PlanImport.fields);
+  const progress=plan=>{
+    const warning=PlannerUI.forecastWarning(plan);
+    const gaps=qty(plan.missing)+(warning?' unpriced':' incomplete');
+    return warning?gaps+' · '+warning:gaps;
+  };
   const services=[...PlanServices.search(),"Custom meter"];
   let serial=0;
   const template=()=>download('resource-template.csv','\uFEFF'+PlanFiles.template());
@@ -15,8 +20,8 @@
   click('open',()=>choose(true));
   click('drop',()=>choose());
   click('import',()=>choose());
-  function guideList(names) {
-    const guides=names.map(name=>PlanExamples[name]);
+  function guideList(names,region) {
+    const guides=names.map(name=>region?{...PlanExamples[name],region}:PlanExamples[name]);
     const [first]=guides;
     const lines=guides.map(r=>[r.quantity+' '+r.service,r.region,r.sku,r.unit,
       ...(r.scope?['',r.scope]:[])].join(' | ')).join('\n');
@@ -40,7 +45,7 @@
     return {guides,lines,readings:guides.map(r=>r.usage),hint};
   }
   function paste(selection) {
-    const custom=Array.isArray(selection)?selection:null;
+    const custom=Array.isArray(selection?.names)?selection:null;
     let draft, page=0, choices=new Map();
     const size=12, groups=new Map(), selected=new Map();
     dialog('Build an import sheet',`<label>Start with<select id="paste-kind"><option value="list">A list of services and counts</option><option value="table">Spreadsheet rows with a header</option></select></label>
@@ -52,6 +57,7 @@
             <option value="mixed">Mixed Azure services</option>
             <option value="jobs">Container jobs and updates</option>
             <option value="logs">Shared log ingestion</option>
+            <option value="months">Flow logs across two months and subscriptions</option>
             <option value="pushes">Notification Hubs</option>
             <option value="dns">DNS zones and queries</option>
             <option value="language">Language features sharing one price</option>
@@ -139,7 +145,7 @@
       </div>`,'Add to plan',async()=>{
         if ($('paste-kind').value==='table') {
           if (PlanFocus.detects($('pasted').value)) return focusPreview($('pasted').value);
-          const records=PlanImport.csv($('pasted').value);
+          const records=PlanImport.csv($('pasted').value,true);
           return mapSheet({sheets:['Clipboard'],read:async()=>records},'Clipboard',++serial);
         }
         const plan=current();
@@ -362,7 +368,7 @@
       const visible=query?candidates.filter(i=>{
         const {original,number}=matches[i];
         const {row}=resolved(i);
-        const label=[original,row.service,row.region,row.sku,row.unit,row.scope].join(' ').toLowerCase();
+        const label=[original,row.service,row.region,row.sku,row.unit,row.scope,row.subscription,row.month].join(' ').toLowerCase();
         return words.every(word=>/^#\d+$/.test(word)?word==='#'+number:label.includes(word));
       }):candidates;
       text('list-hits',query||filtered?(visible.length?qty(visible.length)+(visible.length===1?' match':' matches'):'No matching lines')+
@@ -430,12 +436,12 @@
       picker.id='list-count-picker';
       picker.setAttribute('aria-label','Review billing count for line '+number);
       picker.innerHTML=`
-        <div class="bar"><strong>${esc(row.service)} · Line ${number}<small>${esc([row.region,row.sku,row.unit,row.scope].filter(Boolean).join(' · '))}</small></strong>
+        <div class="bar"><strong>${esc(row.service)} · Line ${number}<small>${esc([row.region,row.sku,row.unit,row.scope,row.subscription,row.month].filter(Boolean).join(' · '))}</small></strong>
           <button type="button" class="text-button" id="list-count-close">Close</button></div>
         <p>${esc(check)}</p>
         <label class="inline" ${targets.length>1?'':'hidden'}><input type="checkbox" id="list-count-all">
           <span>Use each line’s own count on ${qty(targets.length)} matching lines across all pages
-          <small>Same service, billing unit, region, SKU, meter ID and pricing group.</small></span></label>
+          <small>Same service, billing unit, region, SKU, meter ID, pricing group, subscription and month.</small></span></label>
         <div class="preview-box" role="status" id="list-count-preview"></div>
         <small>Confirm only if these are billing quantities. Close to leave them blank for Excel. Extra charges keep separate counts.</small>
         <button type="button" class="btn" id="list-count-apply">Confirm billing count</button>`;
@@ -472,7 +478,7 @@
       picker.id='list-usage-picker';
       picker.setAttribute('aria-label','Monthly usage for line '+number);
       picker.innerHTML=`
-        <div class="bar"><strong>${esc(row.service)} · Line ${number}<small>${esc([row.region,row.sku,row.meterId,row.scope].filter(Boolean).join(' · '))}</small></strong>
+        <div class="bar"><strong>${esc(row.service)} · Line ${number}<small>${esc([row.region,row.sku,row.meterId,row.scope,row.subscription,row.month].filter(Boolean).join(' · '))}</small></strong>
           <button type="button" class="text-button" id="list-usage-close">Close</button></div>
         <div class="form-grid">
           <label>Monthly usage (${esc(row.unit)})
@@ -485,7 +491,7 @@
         </div>
         <label class="inline" ${targets.length>1?'':'hidden'}><input type="checkbox" id="list-usage-all">
           <span>Fill ${qty(targets.length)} blank readings across all pages
-          <small>Same service, billing unit, region, SKU, meter ID and pricing group.</small></span></label>
+          <small>Same service, billing unit, region, SKU, meter ID, pricing group, subscription and month.</small></span></label>
         <small id="list-usage-preview" role="status"></small>
         <button type="button" class="btn" id="list-usage-apply" disabled>Set usage</button>`;
       button.closest('.match-line').after(picker);
@@ -541,7 +547,7 @@
         <small id="list-offer-details" role="status"></small>
         <label class="inline" ${count>1?'':'hidden'}><input type="checkbox" id="list-offer-all">
           <span>Use this SKU on all ${qty(count)} matching lines across pages.
-            <small>Same service, unit, region and pricing group. Only blank SKUs without a meter ID.</small></span></label>
+            <small>Same service, unit, region, pricing group, subscription and month. Only blank SKUs without a meter ID.</small></span></label>
         <button type="button" class="btn" id="list-offer-apply">Set SKU</button>`;
       button.closest('.match-line').after(picker);
       const search=$('list-offer-search'), select=$('list-offer'), all=$('list-offer-all');
@@ -648,7 +654,7 @@
       $('submit').disabled=!$('pasted').value.trim();
       text('submit',table?'Match columns':'Add to plan');
       text('paste-help',table?'Copy your column headings and data together. Match your columns next.':
-        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID | pricing group. Only the service is required.');
+        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID | pricing group | subscription | YYYY-MM. Only the service is required.');
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
       findLines.value='';
@@ -691,7 +697,14 @@
     }
     // Examples use the normal sheet parser, count checks and related-charge
     // links. Only an explicit second action applies fictional readings.
+    const flows=[['Prod','2027-01'],['Prod','2027-01'],['Prod','2027-02'],['Prod','2027-02'],['Test','2027-02']]
+      .map(([subscription,month])=>({...PlanExamples['Network Watcher'],subscription,month,scope:'Flow',usage:4}));
     const examples={
+      months:{
+        guides:flows,readings:flows.map(r=>r.usage),
+        lines:flows.map(r=>[r.quantity+' '+r.service,r.region,r.sku,r.unit,'',r.scope,r.subscription,r.month].join(' | ')).join('\n'),
+        hint:'Each line represents a different network with 4 GB of flow logs. With a 5 GB monthly allowance per eligible subscription, Prod bills 3 GB each month and Test bills zero. Add the rows and find retail rates, then open Billing details.'
+      },
       mixed:{
         lines:'4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM',
         hint:'Resolve SQL below, then review regional prices and usage for each line.'
@@ -863,7 +876,7 @@
       if ($('pasted').value.trim() || $('paste-kind').value!=='list') return;
       const key=$('example-kind').value;
       const name=key.slice(6);
-      const item=key==='selection' && custom?guideList(custom):
+      const item=key==='selection' && custom?guideList(custom.names,custom.region):
         key.startsWith('guide/') && Object.hasOwn(PlanExamples,name)?guideList([name]):examples[key];
       if (!item) return;
       const lines=typeof item.lines==='function'?item.lines():item.lines;
@@ -888,7 +901,7 @@
           for(const [i,source] of example.guides.entries()) {
             const {row,check,inputCount,confirmedCount}=resolved(i);
             if(inputCount!==source.quantity || !next.matches[i].example ||
-              ['service','sku','region','unit','scope'].some(k=>row[k]!==source[k])) {
+              ['service','sku','region','unit','scope','month','subscription'].some(k=>row[k]!==source[k])) {
               throw Error('Line '+(i+1)+' changed. Enter your own usage or clear and reload the example.');
             }
             if(check && !confirmedCount) PlanSheet.confirmCounts(next,choices,fallbackRegion,i);
@@ -998,10 +1011,11 @@
     $('example-guide').scrollIntoView({block:'center'});
     ($('example-usage').hidden?$('list-excel'):$('example-usage')).focus({preventScroll:true});
   }
-  globalThis.PlanGuideLists=Object.freeze({open(names){
+  globalThis.PlanGuideLists=Object.freeze({open(names,region){
     if(!names.length || names.some(n=>!Object.hasOwn(PlanExamples,n))) return;
-    if(names.length===1) openExample('guide/'+names[0]);
-    else openExample('selection',names);
+    if(region && names.some(name=>PlanGuideRegions.status({...PlanExamples[name],region})!=='verified')) return;
+    if(names.length===1 && !region) openExample('guide/'+names[0]);
+    else openExample('selection',{names,region});
   }});
   click('try-fleet',()=>openExample('fleet'));
   const shortcut=/^#sheet\/([a-z]+)$/.exec(location.hash);
@@ -1214,13 +1228,13 @@
       if (ext==='json') {
         const {project,baseline}=PlanFiles.open(content);
         const estimate=PlanModel.calculate(project);
-        dialog('Open saved plan',`<p>${esc(project.name)} · ${qty(project.rows.length)} rows · ${qty(estimate.missing)} incomplete${baseline?' · Includes baseline':''}</p>
+        dialog('Open saved plan',`<p>${esc(project.name)} · ${qty(project.rows.length)} rows · ${progress(estimate)}${baseline?' · Includes baseline':''}</p>
           ${project.rows.some(row=>row.previousRate?.reason==='unverified')?'<p class="issues">Some saved price details are missing, changed or dated in the future. Check these prices again before using the estimate.</p>':''}
           ${active()?'<p>This will replace the current plan. Save it first if needed.</p>':''}`,'Open plan',()=>setPlan(project,baseline,true,false));
         return;
       }
       if (PlanFocus.detects(content)) return focusPreview(content);
-      const records=PlanImport.csv(content);
+      const records=PlanImport.csv(content,true);
       await mapSheet({sheets:['CSV'],read:async()=>records},'CSV',job);
     } catch (e) {
       if (!valid()) return;
@@ -1251,7 +1265,7 @@
     dialog('Review returned answers',`<p>Matched by planner row ID. Blank cells keep your answers, and absent rows stay in the plan. Clear an answer in the row editor. Your baseline stays in place.</p>
       <div class="return-summary">${Object.entries(groups).map(([k,label])=>
         `<button type="button" data-group="${k}" ${result[k].length?'':'disabled'}>${esc(label)}<strong>${qty(result[k].length)}</strong></button>`).join('')}</div>
-      <div id="return-rule" class="issues" hidden>Choose which values to replace. Changes to a service or billing unit clear unconfirmed usage and reset the allowance to zero. Select the usage and included units only if they apply to the new meter. Joining a pricing group resets per-row allowances to zero.</div>
+      <div id="return-rule" class="issues" hidden>Choose which values to replace. Changes to a service or billing unit clear unconfirmed usage and reset the allowance to zero. Select the usage and included units only if they apply to the new meter. Joining a pricing group resets per-row allowances to zero. Check manual prices when changing subscriptions.</div>
       <div id="return-list"></div>
       <div class="bar table-end" id="return-pages">
         <span id="return-range"></span><div class="row">
@@ -1308,7 +1322,7 @@
           fields.filter(k=>old[k]!==row[k]).map(k=>k==='usageBasis'?
             `${label(k)} · ${basisLabel(old[k])} → ${basisLabel(row[k])}`:
             `${label(k)} · ${reading(k,old[k],old.usageBasis,old.priceUnits)} → ${reading(k,row[k],row.usageBasis,row.priceUnits)}`).join('<br>'):
-          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${basisLabel(row.usageBasis)} · ${qty(row.rate)} USD/${row.priceUnits?qty(row.priceUnits)+' units':'unit'} (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
+          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)} ${esc(row.subscription)} ${esc(row.month)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${basisLabel(row.usageBasis)} · ${qty(row.rate)} USD/${row.priceUnits?qty(row.priceUnits)+' units':'unit'} (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
         return `<div class="answer-line">${name}<div>${detail}${terms(row.quoteRef,row.quoteUntil)}${row.previousRate?.source==='manual'?'<small>Manual price held for review</small>':''}</div></div>`;
       }).join('');
       $('return-pages').hidden=items.length<=size;
@@ -1406,7 +1420,7 @@
           if (mapping.name<0 && mapping.service<0 && mapping.sku<0) throw Error('Match at least one resource name, service or SKU column.');
           const offset=Number(heading.value);
           const header=records[offset].cells;
-          const report=header[0]==='Project' && header[1]==='Record' && header[2]==='ID' && header.includes('KnownMonthlyUSD');
+          const report=PlanImport.isReport(header);
           let data=records.slice(offset+1);
           if(report) data=data.filter(r=>r.cells[1]==='Item');
           const parsed=PlanImport.convert(data,mapping,{header,service:$('fallback').value,onePerRow:$('single').checked,
@@ -1432,9 +1446,9 @@
           const problems=parsed.issues;
           const held=parsed.rows.filter(r=>r.previousRate).length;
           $('import-review').innerHTML=`
-            <div class="preview-box">${qty(summary.rows.length)} rows · ${qty(summary.missing)} incomplete · ${money(summary.known)} priced subtotal</div>
+            <div class="preview-box">${qty(summary.rows.length)} rows · ${progress(summary)} · ${money(summary.known)} priced subtotal</div>
             ${held?`<p class="issues">${qty(held)} imported prices on hold. Use Find retail rates or enter verified quotes.</p>`:''}
-            ${report?'<small>Only current item rows from this cost report will be imported.</small>':''}
+            ${report?'<small>Only current item rows from this cost report will be imported as new rows. Use the editable input sheet to update existing IDs.</small>':''}
             ${problems.length?`<div class="issues"><strong>${qty(problems.length)} inputs need review.</strong>
             ${problems.slice(0,3).map(i=>`<small>Row ${i.number} · ${esc(i.message)}</small>`).join('')}
             <button type="button" class="text-button" id="issue-list">Download all issues</button></div>`:''}
