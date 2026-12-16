@@ -21,7 +21,11 @@
   const blank = () => ({name:'My estimate',budget:null,rows:[]});
   const fields = ['unit','quantity','usage','rate'];
   const blankField = (row,key) => row[key] == null || row[key]==='';
-  const issues = row => fields.filter(key=>blankField(row,key));
+  const issues = row => {
+    const missing=fields.filter(key=>blankField(row,key));
+    if (row.scopeIssue && !missing.length) missing.push('scope');
+    return missing;
+  };
   const modal = $('modal');
   let project = blank(), baseline = null, active = false, dirty = false;
   let result, comparison, matched = [], page=0, sort='', direction=1, timer;
@@ -153,6 +157,8 @@
     if (missing) {
       const gaps=fields.map(k=>[k,rows.reduce((n,r)=>n+Number(blankField(r,k)),0)]).filter(([,n])=>n);
       const held=rows.filter(r=>r.previousRate).length;
+      const blocked=rows.filter(r=>r.scopeIssue && !fields.some(k=>blankField(r,k))).length;
+      if(blocked) gaps.push(['group review',blocked]);
       $('warning').innerHTML=`<div><strong>${qty(missing)} ${missing===1?'row needs':'rows need'} input</strong>
         <span>${gaps.map(([k,n])=>qty(n)+' missing '+k).join(' · ')}</span>
         ${held?`<span>${qty(held)} ${held===1?'price':'prices'} held for review</span>`:''}</div>
@@ -194,7 +200,7 @@
       if (filter==='missing' && r.cost!==null) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.sku,r.service,r.region,r.unit,r.id,r.meterId||'',r.matchedMeter||''].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,r.unit,r.id,r.meterId||'',r.matchedMeter||''].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
@@ -207,11 +213,11 @@
       const label=r.origin;
       return `<tr data-id="${r.id}">
         <td><div class="resource"><i class="c${ordering.indexOf(r.service)%7}"></i><div><button data-do="edit">${esc(r.name)}</button>
-        <small>${esc(r.service)}${label?' · '+esc(label):''}</small></div></div></td>
+        <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}</div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
         <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${qty(r.quantity)} × ${qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
-        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?'on hold':esc(r.source)}</small></td>
-        <td>${r.cost===null?`<button data-do="edit" class="incomplete">Add ${issues(r).join(', ')}</button>`:`<b>${money(r.cost)}</b>`}</td>
+        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?'on hold':esc(r.source)}${r.bands?' · first tier':''}</small>${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
+        <td>${r.cost===null?`<button data-do="edit" class="incomplete">${issues(r)[0]==='scope'?'Review group':'Add '+issues(r).join(', ')}</button>${r.scopeIssue?'<small>'+esc(r.scopeIssue)+'</small>':''}`:`<b>${money(r.cost)}</b>${r.scope?'<small>Share of '+money(r.scopeCost)+'</small>':''}`}</td>
         <td><div class="table-actions">${action('edit','Edit')+action('copy','Duplicate')+action('remove','Remove')}</div></td>
       </tr>`;
     }).join('');
@@ -262,16 +268,17 @@
   }
   function answer({id,field}) {
     PlanEntry.show(id);
+    if (field==='scope') $('group-options').open=true;
     $(field).focus();
     $(field).scrollIntoView({block:'center'});
   }
   function showQuestions() {
     checkPrices();
-    let items=PlanGuide.questions(project.rows,PlanServices.services);
-    const labels={unit:'Billing unit',quantity:'Quantity',usage:'Usage',rate:'Price'};
+    let items=PlanGuide.questions(result.rows,PlanServices.services);
+    const labels={unit:'Billing unit',quantity:'Quantity',usage:'Usage',rate:'Price',scope:'Pricing group'};
     let offset=0,list=items;
     const size=7;
-    dialog('Open questions',`<p>Each question points to one blank field. Choose a question to edit that value, or download the filtered list for follow-up.</p>
+    dialog('Open questions',`<p>Check missing fields and incomplete pricing groups. Choose a question to edit that value, or download the filtered list for follow-up.</p>
       <div class="form-grid">
         <label>Find a resource<input type="search" id="question-search" placeholder="Name, SKU, service or location"></label>
         <label>Missing field<select id="question-kind"><option value="">All fields</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
@@ -286,7 +293,7 @@
         </div>
       </div>
       <small>This checklist omits prices and completed answers. For a sheet you can fill in and import, use Download input sheet.</small>`,null,null,true,()=>{
-        items=PlanGuide.questions(project.rows,PlanServices.services);
+        items=PlanGuide.questions(result.rows,PlanServices.services);
         filterQuestions();
       });
     function renderQuestions() {

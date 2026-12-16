@@ -52,7 +52,7 @@ test("unrelated AI meters cannot use similar SKU labels as substitutes", () => {
   const dedicated = forService("AI Search").filter(r => r.unit === "search unit-hour");
   assert.equal(dedicated.length,6);
   assert.ok(dedicated.every(r => r.apiSku.endsWith(" CC") && r.meter.endsWith(" CC Unit")));
-  assert.ok(forService("AI Video Indexer").every(r => r.sku.includes("Audio") && r.meter.endsWith("Input Content Minutes")));
+  assert.ok(forService("AI Video Indexer").every(r => r.unit==="audio indexing input minute" && r.sku.includes("Audio") && r.meter.endsWith("Input Content Minutes")));
   for (const [name,product,meter] of [
     ["AI Document Intelligence","Form Recognizer","S0 Pre-built Pages"],
     ["AI Content Understanding","Azure Content Understanding","Doc Content Extraction Standard Pages"]

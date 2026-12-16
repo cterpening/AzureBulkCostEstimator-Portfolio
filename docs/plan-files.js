@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService"]) {
+        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -45,7 +45,8 @@
   // usage. This is a consistency check on a local file, not authentication.
   function basis(row) {
     return [row.service, row.region, row.sku, row.unit, row.meterId ?? null,
-      row.matchedMeter ?? null, row.rate, row.checkedAt ?? null, row.validUntil ?? null];
+      row.matchedMeter ?? null, row.rate, row.checkedAt ?? null, row.validUntil ?? null,
+      ...(row.scope ? [row.scope, row.bands ?? null] : [])];
   }
 
   function consistentLookup(row, saved) {
@@ -55,6 +56,13 @@
     const retail = globalThis.PlanRetail || require("./plan-retail.js");
     try {
       retail.request(row);
+      retail.checkScope(row);
+      const rule = !row.meterId && retail.options(row.service).find(r => r.sku === row.sku && r.unit === row.unit);
+      if (rule?.thresholds || row.bands) {
+        if (!row.matchedMeter || !rule?.thresholds || !row.bands) return false;
+        const bands = row.bands.split(" | ").map(pair => pair.split("=").map(Number));
+        if (bands.length !== rule.thresholds.length || bands.some(([a,b],i) => a !== rule.thresholds[i] || b <= 0)) return false;
+      }
       // Local compute.json files provide a size and region without a GUID.
       if (row.matchedMeter) return true;
       return !row.meterId && retail.linux(row) && row.rate <= 1000 && Math.round(row.rate * 1e6) / 1e6 === row.rate;
@@ -220,6 +228,7 @@
       columns.push("RetailMeterID","MatchedMeterID","PriceCheckedUTC","OfferEndsUTC");
     }
     if (current.rows.some(r=>r.parentService) || comparison?.before.rows.some(r=>r.parentService)) columns.push("ParentService");
+    if (current.rows.some(r=>r.scope) || comparison?.before.rows.some(r=>r.scope)) columns.push("PricingGroup","AdditionalTiers");
     const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
     if (comparison) {
       columns.push("CostChange");
@@ -239,9 +248,10 @@
       const record = {
         Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
         GrossUnits: row.gross, BilledUnits: row.billed,
+        PricingGroup: row.scope, AdditionalTiers: row.bands,
         ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
         PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil,
-        Status: missing.length ? "Missing " + missing.join(" and ") : "Priced",
+        Status: row.scopeIssue || (missing.length ? "Missing " + missing.join(" and ") : row.scope ? "Group share" : "Priced"),
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
       };
       for (const column of COLUMNS) record[column] = row[INPUTS[column]];
@@ -295,11 +305,13 @@
     const evidence=includeRates === true && rows.some(row=>row.source==="lookup" && row.checkedAt);
     const manualDate=includeRates === true && rows.some(row=>row.source==="manual" && row.checkedAt);
     const related=rows.some(row=>row.parentService);
+    const scoped=offerColumn || rows.some(row=>row.scope);
     const includeMeter = offerColumn || evidence || rows.some(row => row.meterId);
     if (includeMeter) headers.push("Retail meter ID");
     if (evidence) headers.push("Matched meter ID","Lookup checked UTC","Offer ends UTC");
     if (manualDate) headers.push("Manual entry UTC");
     if (related) headers.push("Parent service");
+    if (scoped) headers.push("Pricing group","Additional tiers");
     const records = rows.map(row => {
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
@@ -310,6 +322,7 @@
         [row.matchedMeter || "",row.checkedAt || "",row.validUntil || ""] : ["","",""]));
       if (manualDate) record.push(row.source==="manual" ? row.checkedAt || "" : "");
       if (related) record.push(row.parentService || "");
+      if (scoped) record.push(row.scope || "",rate !== null ? row.bands || "" : "");
       return record;
     });
     return { headers, records };

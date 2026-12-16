@@ -2,7 +2,7 @@
 
 [**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Find retail rates](#find-retail-rates) · [Local VM prices](#local-vm-prices) · [Website backlog](BACKLOG.md)
 
-[**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a billing unit, quantity, monthly usage and a unit rate.
+[**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the total until every row has a billing unit, quantity, monthly usage and a unit rate, and each pricing group has consistent terms.
 
 ## Find services
 
@@ -11,15 +11,15 @@ unit, price input and outstanding cost checks for every guide.
 
 [Browse 135 service guides](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#services) across 12 categories. Search by product name, abbreviation such as `APIM`, or resource type such as `Microsoft.App/containerApps`. The list builder also searches 2,082 distinct Azure resource types. An ARM type describes a resource, which may have multiple charges or none. Check the match and use the unit on your offer.
 
-- **Add one** opens the editor with a billing unit, usage examples, a Microsoft reference and related charges to check.
+- **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections with a Guidance sheet.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 361 additional charges across 126 guides. The other nine describe specific single-meter scenarios.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 47 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 51 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
-Choose [**Paste a list**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Only the service name or resource type is required. Write the count first if known. Separate region, SKU and billing unit with vertical bars. Leave empty fields in place.
+Choose [**Paste a list**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Only the service name or resource type is required. Write the count first if known. Use vertical bars between service, region, SKU, billing unit, optional meter ID and optional [pricing group](#shared-allowances-and-graduated-prices). Leave empty fields in place.
 
 ```text
 4 VMs | eastus | Standard_D2s_v5 | hour
@@ -32,7 +32,7 @@ New service | | Example SKU | 1K requests
 ```
 
 1. Use **Find a service** to append more lines. You can also paste unlisted names directly. For each line, the builder preserves the original text in Excel. Long labels up to 128 characters go in Resource name.
-2. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Split different rates or bands across multiple rows, and assign shared allowances only once. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
+2. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Use separate rows for different meters and a pricing group for shared monthly bands. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
 3. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
 4. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
 5. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
@@ -105,7 +105,7 @@ Each row represents one billable meter. Enter **usage per resource per month**. 
 
 - Gross units = quantity × monthly usage per resource.
 - Billed units = gross units minus the included units for that row, with a minimum of zero. A blank allowance defaults to zero. Allocate any shared allowance only once.
-- Monthly cost = billed units × USD per unit. Usage allows six decimal places and USD rates allow nine. Each line rounds half up to the nearest cent before summing.
+- At a flat rate, monthly cost = billed units × USD per unit. Usage allows six decimal places and USD rates allow nine. Each independent line or pricing group rounds half up to the nearest cent before summing.
 - Annual estimate = monthly cost × 12. Average daily cost = annual estimate ÷ 365.
 
 A blank input is unknown. Zero usage or an explicit zero price represents a confirmed zero charge. The priced subtotal covers only complete rows. A fully priced inventory can still omit related costs such as licensing, backups, transfers, discounts and tax.
@@ -113,6 +113,26 @@ A blank input is unknown. Zero usage or an explicit zero price represents a conf
 Use the plan name or **Set budget** to add a monthly limit. Choose **Set baseline** after pricing all rows, then edit the current estimate to see the cost of the changes. The baseline stays separate. Compare different designs by duplicating, editing or removing charges.
 
 The [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) also supports the original five-column format `Name,Servers,Hours,DiskGB,OutboundGB`. It applies one set of rates and one shared data allowance across up to 500 matching groups. The deployment planner accepts different rates per row.
+
+## Shared allowances and graduated prices
+
+Use **Shared usage and graduated prices** when a charge uses monthly marginal prices. This is available in the editor and **Bulk edit**, and the same fields appear in the editable spreadsheet.
+
+1. Choose a unique **Pricing group** for each monthly meter and billing scope. Repeat its name on the rows that share the allowance. Names are case-insensitive. Match the service, region, SKU, meter ID, unit, rate source and price schedule. Pricing groups stay out of Microsoft requests.
+2. Leave **Included units** at zero. Enter the price for the first units in **USD per unit**. For a free allowance, enter 0.
+3. In **Additional tiers**, enter each later start and price. Use `start=price` with increasing thresholds separated by `|`. The last price applies to the remaining units. For a flat rate leave this field empty. A conflicting or incomplete group stays out of the priced subtotal.
+4. Check the preview and the **Pricing groups** tab in the Excel cost report. Tier amounts are exact decimal text. The planner rounds the group cost once, allocates it to rows by usage and assigns leftover cents by largest remainder, breaking ties by row ID.
+
+For example, paste these two fictional traffic sources and fill 140 GB of usage on each.
+
+```text
+1 Bandwidth | eastus | Example | GB | | Transfer A
+1 Bandwidth | eastus | Example | GB | | Transfer A
+```
+
+With a first price of 0 and `100=0.1 | 250=0.08`, the first 100 GB are free, the next 150 cost $15 and the last 30 cost $2.40. Both rows receive $8.70 of the **$17.40** monthly total. The free 100 GB are counted once. These figures are fictional.
+
+One plan represents one month. Use separate plans for different months. Check actual daily or hourly minima, time bands, reservation terms and volume discounts that reprice earlier units separately. Do not combine a per-row allowance with a group. The planner cannot determine billing scope or eligibility from a resource name.
 
 ## Find retail rates
 
@@ -123,6 +143,7 @@ The [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Po
 1 Application Gateway | eastus | Standard_v2
 4 VMs | eastus | Standard_D2s_v5
 2 Container Apps | eastus | Consumption · active CPU
+1 DNS | Nonregional | Public queries | million queries | | Public DNS A
 ```
 
 Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced offer is matched against the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices). Check the billing details and obtain a fresh response using either workflow below. Complete usage and check any extra charges before relying on the subtotal. For example, a gateway also needs a capacity check and the separate VM and disk counts may differ.
@@ -132,6 +153,8 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 1. Expand a group, open the Microsoft query and paste the entire fresh JSON response. Choose **Review this price**. Check the product, meter, region, unit scale and price before selecting it. **Apply rates** updates the matching unpriced rows. Previously priced rows are skipped.
 2. For individual edits, choose **Microsoft retail offer** in the charge editor or enter the exact SKU from the **Retail offers** worksheet. Check any unit change and re-enter usage and allowance in that unit. For example, the Container Instances hourly CPU offer needs billed vCPU-seconds divided by 3,600. Do not multiply seconds by an hourly price.
 3. For a meter outside the built-in list, use its GUID in **Retail meter ID**. In a paste, this is the optional fifth field after service, region, SKU and unit. Match the service, API SKU name and API billing unit exactly. The lookup sends only the region and meter ID. Use the exact ARM region, or literal `Global` for a global billing meter. Check the actual deployment region separately.
+
+For the approved [Private Link](https://azure.microsoft.com/en-us/pricing/details/private-link/), [Traffic Manager](https://azure.microsoft.com/en-us/pricing/details/traffic-manager/) and [Azure DNS](https://azure.microsoft.com/en-us/pricing/details/dns/) graduated meters, enter a pricing group before lookup. The planner requires all expected breakpoints on the same primary meter. Use **Nonregional** only where the Retail offers tab specifies a blank API billing region. **Global** and **Zone 1** are distinct literal API values. Confirm the scope and region of your offer. For DNS, include all eligible public queries from the same subscription and review hosted zones separately.
 
 ### Many queries on your computer
 
@@ -145,7 +168,7 @@ Use **Load results** in the same plan to open `.price-cache/azure-results.json`.
 
 ### Price checks and limits
 
-- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, tiered schedules, incomplete responses, incompatible offers and rates that cannot be represented exactly. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
+- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, unrecognized or incomplete pricing bands, incomplete responses, incompatible offers and rates that cannot be represented exactly. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
 - A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
 - A retail lookup expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
 - Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history. The planner compares saved lookups against their original meter details, rates and dates. Changed or missing details, including lookups saved before this check was added, require review. This check helps catch accidental edits. Use only trusted files.
@@ -164,7 +187,7 @@ python setup_prices.py --region eastus --sku Standard_D2s_v5
 
 Select `.price-cache/compute.json` in the VM price section. In the fleet calculator choose **Edit rates → Load VM price**. Files must match the SKU and region in the planner and be less than 24 hours old. Add `--refresh` to request a fresh lookup. The helper declines an offer that would expire during the 24-hour window. Refresh files created by older versions because those files omit the offer end. A failed request leaves the prior file intact. The planner excludes undated or expired VM lookups, including after reopening a saved plan. A dated lookup expires in 24 hours or at the offer end, whichever comes first. For pasted responses the lookup clock starts at entry. Fetch a fresh response before pasting. A historical baseline keeps its original amounts. Manual rates require your own freshness check.
 
-The optional `setup_prices.py` script covers Linux VM compute only. Enter other authorized rates separately. Use distinct rows for tier bands, storage, licensing and similar charges. The estimator does not automatically discover a full bill.
+The optional `setup_prices.py` script covers Linux VM compute only. Enter other authorized rates separately. Use pricing groups for shared monthly bands and distinct rows for storage, licensing and other meters. The estimator does not automatically discover a full bill.
 
 ## Privacy and use
 

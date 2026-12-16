@@ -109,7 +109,7 @@
         return typeof v === "string" ? Math.ceil(v.length / (widths[j] - 3)) : 1;
       }));
       // Preserve the original list text even when it exceeds Excel's maximum display height.
-      const height = name === "Review" ? Math.min(lines * 14, 409) : lines * 14;
+      const height = Math.min(lines * 14, 409);
       return `<row r="${i + 2}" ht="${i ? height : 24}" customHeight="1">` +
         row.map((v, j) => cell(column(j) + (i + 2), v)).join("") + "</row>";
     });
@@ -135,7 +135,7 @@
       headings(["Charges", "Sample rates", "Incomplete charges", "Known monthly cost"], "subhead"),
       [plan.rows.length, plan.samples, plan.missing, money(plan.known)]
     ];
-    if (plan.missing) rows.push([["Fill in missing quantities, usage or rates to complete the estimate.", "note"]]);
+    if (plan.missing) rows.push([["Check unfinished pricing groups and missing quantities, usage or rates.", "note"]]);
     if (plan.samples || comparison?.before.samples) {
       rows.push([["Sample rates are fictional. Replace them before budgeting.", "note"]]);
     }
@@ -148,20 +148,21 @@
     return sheet("Summary", plan.name, "USD snapshot. Update the plan and export again to recalculate.", [36, 24, 24, 24], rows);
   }
   function charges(plan) {
+    const scoped=plan.rows.some(r=>r.scope);
     const related=plan.rows.some(r=>r.parentService);
     const evidence=plan.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
       "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(related?["Parent service"]:[])])];
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
-        r.cost == null ? ["Incomplete", "warning"] : "Priced", r.id,
-        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(related?[r.parentService||null]:[])]);
+        r.cost == null ? [r.scopeIssue||"Incomplete", "warning"] : r.scope ? "Group share" : "Priced", r.id,
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[])]);
     }
-    return sheet("Charges", "Monthly usage and costs", "Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(related?[30]:[])], rows, true);
+    return sheet("Charges", "Monthly usage and costs", scoped?"Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price.":"Each charge receives its included units once per month.",
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(related?[30]:[]),...(scoped?[30,54]:[])], rows, true);
   }
   function changes(comparison) {
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
@@ -176,10 +177,31 @@
       [38, 20, 24, 24, 24, 42], rows, true);
   }
 
+  function pricingGroups(groups) {
+    const rows=[headings(["Pricing group","Status","Rows","Service","Source","Billing unit",
+      "Tier start","Units in tier","USD per unit","Tier USD (exact)","Free units","Billed units","Monthly group USD"])];
+    for (const group of groups) {
+      if (group.issue) {
+        rows.push([group.scope,group.issue,group.count]);
+        continue;
+      }
+      for (const tier of group.tiers) {
+        rows.push([group.scope,"Tier",null,group.service,group.source,group.unit,
+          ...[tier.start,tier.usage,tier.rate,tier.usd].map(value=>[value,"text"]),null]);
+      }
+      rows.push([group.scope,"Group total",group.count,group.service,group.source,group.unit,
+        null,[group.units,"text"],null,null,[group.free,"text"],[group.billed,"text"],money(group.cost,"total")]);
+    }
+    return sheet("Pricing groups","Monthly price breakdown",
+      "Tier values use exact decimal text. Round each group once. Charges already includes these costs allocated by usage.",
+      [30,45,11,30,14,28,20,24,21,34,21,21,25],rows,true);
+  }
+
   function build(project, baseline = null) {
     const comparison = baseline == null ? null : model.compare(baseline, project);
     const plan = comparison ? comparison.after : model.calculate(project);
     const sheets = { Summary: summary(plan, comparison), Charges: charges(plan) };
+    if (plan.pricingGroups) sheets["Pricing groups"]=pricingGroups(plan.pricingGroups);
     if (comparison) sheets.Comparison = changes(comparison);
     return assemble(sheets);
   }
@@ -194,9 +216,9 @@
           "Linux VM compute only. Check licenses, storage and any service fees separately.","1 Hour"]);
       }
       for (const rule of retail.options(service)) {
-        const where=rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
+        const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
         rows.push([service,rule.sku,rule.unit,where,
-          rule.product+" · "+rule.meter,rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
+          rule.product+" · "+rule.meter+(rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
       }
     }
     if (rows.length>1) sheets["Retail offers"]=sheet("Retail offers","Retail offers to check",
@@ -204,21 +226,39 @@
       [34,48,34,26,63,21],rows,true);
   }
 
+  function chargeSheet(sheets,names) {
+    const rows=[headings(["Starting service","Charge to check","Billable service","Billing unit","When to include","Microsoft reference"])];
+    for (const parent of new Set(names)) {
+      if (!Object.hasOwn(globalThis.PlanServices?.profiles||{},parent)) continue;
+      const note=globalThis.PlanChargeGuides?.[parent];
+      const profile=globalThis.PlanServices.profiles[parent];
+      const source=note?.source||profile.url;
+      rows.push([parent,"Starting meter",parent,profile.unit,note?.scope||profile.check,source]);
+      for (const extra of globalThis.PlanComponents?.[parent]||[]) {
+        rows.push([parent,extra.label,extra.service||parent,extra.unit,extra.hint,source]);
+      }
+    }
+    if (rows.length>1) sheets["Cost checks"]=sheet("Cost checks","Review possible charges",
+      "Confirm which charges apply. Add only missing meters to Inventory. Check bundled usage and shared allowances before pricing.",
+      [32,36,32,30,72,48],rows,true);
+  }
+
   function template(names, services, guides, retail) {
-    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", "Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID"]:[])])];
+    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", "Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID","Pricing group","Additional tiers"]:[])])];
     const help = [headings(["Service", "What to count", "Usage per resource", "How to estimate it", "Checks"])];
     for (const name of names) {
       const guide = guides[name];
-      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null]:[])]);
+      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null,null,null]:[])]);
       help.push([name, guide.quantity, guide.usage, guide.hint, services[name][3]]);
     }
     const sheets = {
       Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
-        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42]:[])], input, true),
+        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42,30,48]:[])], input, true),
       Guidance: sheet("Guidance", "How to fill in your inventory", "Use monthly usage for one resource. Leave unknown amounts or rates blank.",
         [29, 26, 30, 56, 55], help, true)
     };
     offerSheet(sheets,names,retail);
+    if (retail) chargeSheet(sheets,names);
     return assemble(sheets);
   }
 
@@ -301,6 +341,9 @@
       ["Time a manual price was entered, if known.", "Use UTC text ending in Z. Clear this for a new rate. Check your quote date and validity separately."]);
     if (headers.includes("Parent service")) fields.push(
       ["Keep the service that suggested this charge.", "Check for shared usage before pricing similar rows."]);
+    if (headers.includes("Pricing group")) fields.push(
+      ["Use a distinct name for each monthly meter and billing scope.", "Repeat the name on every row sharing tiers. Use the same unit, SKU, region and price schedule. Set included units to zero."],
+      ["Optional. Use start=price for later bands, separated by |.", "Enter the first price in USD per unit. A zero first price with 100=0.1 | 500=0.08 covers 100 free units across the group."]);
     const help = [
       headings(["Field", "What to enter", "Checks"]),
       ...fields.map((details, i) => [headers[i], ...details]),
@@ -316,13 +359,17 @@
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
     const sheets = {
       Inventory: sheet("Inventory", "Monthly plan inputs", note,
-        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length)),
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length)),
       Guidance: sheet("Guidance", "How to update the plan",
         "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimals for usage and nine for rates.",
         [32, 56, 70], help)
     };
     if (review !== undefined) sheets.Review = reviewSheet(records, review);
-    if (retail) offerSheet(sheets,records.map(record=>record[1]),retail);
+    if (retail) {
+      const servicesInPlan=records.map(record=>record[1]);
+      offerSheet(sheets,servicesInPlan,retail);
+      chargeSheet(sheets,servicesInPlan);
+    }
     return assemble(sheets);
   }
 

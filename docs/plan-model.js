@@ -60,6 +60,98 @@
     return pattern.test(text);
   }
 
+  // Each threshold is the cumulative usage where the next marginal rate
+  // starts. The ordinary rate is the price of the first band (possibly 0).
+  function parseBands(value) {
+    const parts = label(value, "Additional tiers", 512).split("|");
+    if (parts.length > 16) throw Error("Use at most 16 additional tiers.");
+    const bands = [];
+    for (const part of parts) {
+      const [start, price, ...extra] = part.split("=").map(token => token.trim());
+      if (extra.length || !numericSyntax("usage", start) || !numericSyntax("rate", price)) {
+        throw Error("Use start=price for each tier, for example 100=0.1 | 500=0.08.");
+      }
+      const threshold = Number(start), rate = Number(price);
+      const units = fixed(threshold, "Tier start", 1_000_000_000);
+      if (units <= (bands.at(-1)?.units ?? 0n)) throw Error("Tier starts must be positive and strictly increasing.");
+      bands.push({ units, price: fixed(rate, "Tier price", 1_000_000, 9),
+        text: decimalText(threshold) + "=" + decimalText(rate) });
+    }
+    return bands;
+  }
+
+  const tierText = value => parseBands(value).map(t => t.text).join(" | ");
+
+  function unscaled(value, places) {
+    const digits = String(value).padStart(places + 1, "0");
+    const fraction = digits.slice(-places).replace(/0+$/, "");
+    return digits.slice(0, -places) + (fraction ? "." + fraction : "");
+  }
+
+  // Allocate integer cents or millionths of a unit by usage. Stable ID
+  // ties keep remainders on the same resources when a sheet is sorted.
+  function allocate(entries, gross, total, field) {
+    let remainder = total;
+    for (const entry of entries) {
+      const weight = total * entry.gross;
+      entry[field] = gross ? weight / gross : 0n;
+      entry.remainder = gross ? weight % gross : 0n;
+      remainder -= entry[field];
+    }
+    if (!remainder) return;
+    entries.sort((a,b) => a.remainder === b.remainder ? (a.row.id < b.row.id ? -1 : 1)
+      : (a.remainder > b.remainder ? -1 : 1));
+    for (let i=0; i<Number(remainder); i++) entries[i][field]++;
+  }
+
+  function applyScope(entries) {
+    const first = entries[0].row;
+    const summary = {scope:first.scope, count:entries.length, cost:null, tiers:[]};
+    const basis = r => JSON.stringify([r.service, r.region, r.sku, r.unit, r.meterId]);
+    const quote = r => JSON.stringify([r.rate, r.bands, r.source, r.matchedMeter]);
+    const meter = basis(first), schedule = quote(first);
+    let problem;
+    if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
+    else if (entries.some(e => e.gross === null || e.row.rate === null)) problem = "Complete every row in this pricing group.";
+    else if (entries.some(e => quote(e.row) !== schedule)) problem = "Use one rate schedule and source for this pricing group.";
+    if (problem) {
+      for (const entry of entries) {
+        entry.cost = entry.billed = null;
+        entry.row.scopeIssue = problem;
+      }
+      return {...summary, issue:problem};
+    }
+    const gross = entries.reduce((n,e) => n + e.gross, 0n);
+    let free = 0n, amount = 0n, start = 0n, price = fixed(first.rate, "Rate", 1_000_000, 9);
+    function addBand(stop) {
+      const units = stop - start, usd = units * price;
+      amount += usd;
+      if (price === 0n) free += units;
+      summary.tiers.push({
+        start: unscaled(start,6), usage: unscaled(units,6),
+        rate: unscaled(price,9), usd: unscaled(usd,15)
+      });
+    }
+    for (const tier of first.bands ? parseBands(first.bands) : []) {
+      if (tier.units >= gross) break;
+      addBand(tier.units);
+      price = tier.price;
+      start = tier.units;
+    }
+    addBand(gross);
+    const total = (amount + perCent / 2n) / perCent;
+    const cost = cents(total, "Pricing group");
+    allocate(entries, gross, total, "cost");
+    if (free) allocate(entries, gross, gross-free, "billed");
+    for (const entry of entries) {
+      entry.row.scopeCost = cost;
+      entry.row.scopeUnits = Number(`${gross}e-6`);
+      entry.row.scopeCount = entries.length;
+    }
+    return {...summary, cost, unit:first.unit, service:first.service, source:first.source,
+      units:unscaled(gross,6), free:unscaled(free,6), billed:unscaled(gross-free,6)};
+  }
+
   function meterId(value) {
     if (typeof value !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)) {
       throw Error("Retail meter ID must be a Microsoft meter GUID.");
@@ -84,8 +176,9 @@
 
   function holdPrice(row, reason) {
     if (row.rate === null) return row;
-    const {rate, source, checkedAt, validUntil, matchedMeter, ...rest} = row;
+    const {rate, source, checkedAt, validUntil, matchedMeter, bands, ...rest} = row;
     const previousRate = {rate, source, reason};
+    if (bands) previousRate.bands = bands;
     if (checkedAt) previousRate.checkedAt = checkedAt;
     if (matchedMeter) previousRate.matchedMeter = matchedMeter;
     if (validUntil) previousRate.validUntil = validUntil;
@@ -141,6 +234,12 @@
       rate: rate === 0 ? 0 : rate,
       source
     };
+    if (input.scope !== undefined && input.scope !== "") row.scope = label(input.scope, "Pricing group", 64);
+    if (row.scope && included !== 0) throw Error("Leave included units at zero in a pricing group. Use a free first tier for a shared allowance.");
+    if (input.bands !== undefined && input.bands !== "") {
+      if (!row.scope || rate === null) throw Error("Additional tiers need a pricing group and first rate.");
+      row.bands = tierText(input.bands);
+    }
     if (input.parentService) row.parentService = label(input.parentService, "Parent service", 64);
     if (input.confirmUsage === true && usage === null) row.confirmUsage = true;
     if (input.meterId !== undefined && input.meterId !== "") row.meterId = meterId(input.meterId);
@@ -164,6 +263,7 @@
           !["manual", "lookup", "sample"].includes(prior.source)) throw new Error("Invalid previous price.");
       fixed(prior.rate, "Previous price", 1_000_000, 9);
       row.previousRate = { rate: prior.rate, source: prior.source, reason: prior.reason };
+      if (prior.bands !== undefined) row.previousRate.bands = tierText(prior.bands);
       if (prior.checkedAt !== undefined) row.previousRate.checkedAt = utc(prior.checkedAt);
       if (prior.validUntil !== undefined) row.previousRate.validUntil = utc(prior.validUntil);
       if (prior.matchedMeter !== undefined) row.previousRate.matchedMeter = meterId(prior.matchedMeter);
@@ -175,7 +275,7 @@
     // Apply the allowance once, then round the complete line half up.
     const gross = BigInt(quantity) * perInstance;
     const billed = gross > allowance ? gross - allowance : 0n;
-    const cost = price === null ? null : (billed * price + perCent / 2n) / perCent;
+    const cost = price === null || row.scope ? null : (billed * price + perCent / 2n) / perCent;
     if (cost !== null) cents(cost, "Row cost");
     return { row, gross, billed, cost };
   }
@@ -197,6 +297,7 @@
     const rows = [];
     const ids = new Set();
     const groups = new Map();
+    const entries = [], scopes = new Map();
     let known = 0n;
     let missing = 0;
     let samples = 0;
@@ -207,10 +308,18 @@
         if (ids.has(entry.row.id)) throw new TypeError(`Duplicate row ID "${entry.row.id}".`);
       } catch (cause) {
         const RowError = cause instanceof RangeError ? RangeError : TypeError;
-        throw new RowError(`Row ${rows.length + 1}. ${cause.message}`, { cause });
+        throw new RowError(`Row ${entries.length + 1}. ${cause.message}`, { cause });
       }
-      const { row, gross, billed, cost } = entry;
-      ids.add(row.id);
+      entries.push(entry);
+      ids.add(entry.row.id);
+      if (entry.row.scope) {
+        const key = entry.row.scope.toLowerCase();
+        if (!scopes.has(key)) scopes.set(key, []);
+        scopes.get(key).push(entry);
+      }
+    }
+    const pricingGroups = Array.from(scopes.values(), applyScope);
+    for (const {row, gross, billed, cost} of entries) {
       const { service } = row;
       if (!groups.has(service)) groups.set(service, { service, known: 0n, missing: 0 });
       const group = groups.get(service);
@@ -241,7 +350,7 @@
       total: complete ? subtotal : null,
       annual: complete ? cents(known * 12n, "Annual cost") : null,
       budgetDelta: complete && limit !== null ? cents(limit - known, "Budget difference") : null,
-      missing, samples, services
+      missing, samples, services, ...(pricingGroups.length ? {pricingGroups} : {})
     };
   }
 
@@ -275,7 +384,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax });
+  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

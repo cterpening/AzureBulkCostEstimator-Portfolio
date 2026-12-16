@@ -141,6 +141,7 @@
       text('extras-summary',`Add related charges · ${groups.size} ${groups.size===1?'service':'services'}`);
       $('meter-options').innerHTML=Array.from(groups,([service,count])=>
         `<fieldset><legend>${esc(service)} · ${qty(count)} ${count===1?'line':'lines'}</legend>`+
+        (PlanChargeGuides[service]?'<small>'+esc(PlanChargeGuides[service].scope)+'</small>':'')+
         PlanComponents[service].map((meter,index)=>{
           const billed=meter.service||service;
           const collision=existing.has(target(billed,meter.unit));
@@ -234,7 +235,7 @@
       $('submit').disabled=!$('pasted').value.trim();
       text('submit',table?'Match columns':'Add to plan');
       text('paste-help',table?'Copy your column headings and data together. Match your columns next.':
-        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID. Only the service is required.');
+        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID | pricing group. Only the service is required.');
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
       $('find-types').hidden=table;
@@ -383,7 +384,7 @@
     dialog('Review returned answers',`<p>Matched by planner row ID. Blank cells keep your answers, and absent rows stay in the plan. Clear an answer in the row editor. Your baseline stays in place.</p>
       <div class="return-summary">${Object.entries(groups).map(([k,label])=>
         `<button type="button" data-group="${k}" ${result[k].length?'':'disabled'}>${esc(label)}<strong>${qty(result[k].length)}</strong></button>`).join('')}</div>
-      <div id="return-rule" class="issues" hidden>Choose which values to replace. Changes to a service or billing unit clear unconfirmed usage and reset the allowance to zero. Select the usage and included units only if they apply to the new meter.</div>
+      <div id="return-rule" class="issues" hidden>Choose which values to replace. Changes to a service or billing unit clear unconfirmed usage and reset the allowance to zero. Select the usage and included units only if they apply to the new meter. Joining a pricing group resets per-row allowances to zero.</div>
       <div id="return-list"></div>
       <div class="bar table-end" id="return-pages">
         <span id="return-range"></span><div class="row">
@@ -392,7 +393,7 @@
         </div>
       </div>
       ${result.heldLookups.size?'<p class="issues">Copied lookup prices are on hold. Check the meter in Find retail rates or enter a current quote. Reopen the saved plan to retain its matching verified prices.</p>':''}
-      <small>Changing a service, region, SKU, unit or meter ID puts the old price on hold. For a new quote, clear the lookup details and set Rate source to manual, or enter the price in the plan.</small>
+      <small>Changing a service, region, SKU, unit, pricing group or meter ID puts the old price on hold. For a new quote, clear the lookup details and set Rate source to manual, or enter the price in the plan.</small>
       ${result.sampleInputs.size?`<label class="inline issues"><input type="checkbox" id="confirm-samples">I verified the example inputs in ${qty(result.sampleInputs.size)} sample rows. Blank prices remove the sample label on new rows.</label>`:''}
       <div class="preview-box" id="apply-summary" role="status"></div>`,
       'Apply answers',()=>{
@@ -428,12 +429,12 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} → <strong>${value(row.after)} ${esc(row.afterSource)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} ${esc(row.beforeBands)} → <strong>${value(row.after)} ${esc(row.afterSource)} ${esc(row.afterBands)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+
           fields.filter(k=>old[k]!==row[k]).map(k=>`${label(k)} · ${value(old[k])} → ${value(row[k])}`).join('<br>'):
-          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} each · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included`;
+          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} each · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
         return `<div class="answer-line">${name}<div>${detail}</div></div>`;
       }).join('');
       $('return-pages').hidden=items.length<=size;

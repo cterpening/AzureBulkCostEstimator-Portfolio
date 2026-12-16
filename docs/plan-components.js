@@ -210,6 +210,20 @@
   for (const [service,list] of Object.entries(extras)) {
     components[service] = [...(components[service] || []), ...list];
   }
+  const reviewed = Object.create(null), countPrompts = Object.create(null);
+  for (const group of [
+    globalThis.ChargesApps || require("./charges-apps.js"),
+    globalThis.ChargesData || require("./charges-data.js"),
+    globalThis.ChargesNetwork || require("./charges-network.js")
+  ]) {
+    for (const [name, profile] of Object.entries(group)) {
+      if (reviewed[name] || components[name]) throw Error("Repeated component guide " + name);
+      reviewed[name] = profile;
+      if (profile.extras.length) components[name] = profile.extras;
+      if (profile.count) countPrompts[name] = profile.count;
+    }
+  }
+  globalThis.PlanChargeGuides = Object.freeze(reviewed);
   for (const list of Object.values(components)) Object.freeze(list);
   globalThis.PlanComponents = Object.freeze(components);
 
@@ -217,6 +231,7 @@
   // resources. Check the guide's quantity before multiplying by usage.
   globalThis.PlanCountChecks = Object.freeze({
     __proto__: null,
+    ...countPrompts,
     "App Service": "Count running plan instances. Several apps can share one plan, and a plan can scale out.",
     "Cosmos DB": "Check provisioned throughput for each account. Enter the number of 100 RU/s blocks.",
     "Load Balancer": "Count billable rules across the load balancers. Check whether the quoted rate covers a bundle.",

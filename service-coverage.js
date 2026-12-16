@@ -22,8 +22,8 @@ const render=()=>{
     const example=offers.find(r=>r.sku===profiles[name].sku && r.unit===profiles[name].unit)||
       offers.find(r=>r.unit===profiles[name].unit)||offers[0];
     const kind=example.unit===profiles[name].unit?'Retail':'Other unit only';
-    const region=example.global===true?'Global':example.global?'regional or Global':'regional';
-    return `${kind} (${offers.length}) · ${md(example.sku)} / ${md(example.unit)} · ${region}`;
+    const region=example.zone?example.zone:example.global===true?'Global':example.global?'regional or Global':'regional';
+    return `${kind} (${offers.length}) · ${md(example.sku)} / ${md(example.unit)} · ${region}${example.thresholds?' · pricing group required':''}`;
   }
   const md=value=>value.replaceAll('|','\\|').replaceAll('\n',' ');
   const total=Object.keys(profiles).length;
@@ -42,9 +42,9 @@ const render=()=>{
     '',
     `**${retailNames.size} guides** have a built-in lookup for at least one offer. This covers the starting unit in ${primaryNames.length} guides. The remaining ${retailNames.size-primaryNames.length} require another unit or a separate charge. There are ${retail.rules.length} specific SKU and unit combinations across ${staticServices.size} guides plus hourly Linux VM compute by size for ${linuxNames.length} guides. A lookup covers only the matched charge.`,
     '',
-    'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. A regional or Global offer must match the exact region on the returned primary meter. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
+    'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. A built-in offer must match the exact billing region on the returned primary meter. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
     '',
-    'Flat USD consumption meters only. Tiered bands, commitments, reservations, shared allowances, grants, licensing and negotiated prices need separate review. The current name and price mappings do not establish regional availability. A missing mapping or a rate-limited request is a gap in verification.',
+    'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. The public matching rules cover both directions of Private Link processing, Traffic Manager Azure Endpoint queries and Azure DNS public queries at their documented breaks. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
     '',
     '## What the checks establish',
     '',
@@ -53,7 +53,9 @@ const render=()=>{
     '- [List checks](plan-sheet.test.js) cover the full name index, unlisted products, every related charge, capacity checks and incomplete imports. The [mobile browser check](check_sheet.py) prices a mixed seven-row workbook and returns it twice to both a blank and an existing plan.',
     '- [Selector tests](plan-retail.test.js) use fictional responses for every mapping and check identity, meter dimensions, scale, currency, date, uniqueness and the 10,000-row path. [Browser tests](check_retail.py) exercise selection. [Excel and CSV checks](check_evidence.py) return every offer twice and hold detached lookups for review.',
     '- [Repricing checks](check_evidence.py) cover mismatched currencies, units and manual dates. [Bulk checks](check_overlap.py) flag overlapping charges, including after a rename. Billing scope and shared allowance allocation still need user confirmation.',
-    '- Live metadata checks used selected regional and Global queries. The full lookup path was also checked with primary East US P10 LRS disk and Standard_v2 gateway offers. The automated tests do not check every live price.',
+    '- [Individual entry](check_companions.py) checks every starting service and related charge, including renamed or reordered workbook rows. [Group tests](tier-pricing.test.js) and [browser coverage](check_groups.py) check tier boundaries, allocation, mixed or missing rates, privacy, review and expiry.',
+    '- Live metadata checks used selected regional and Global queries. The lookup path was checked with primary East US P10 LRS disk and Standard_v2 gateway offers, both Global Private Link processing directions, Global Traffic Manager Azure Endpoint queries, DNS public queries and Zone 1 DNS Security Policy queries. Inbound and outbound resolver endpoints and forwarding rulesets matched separately filtered primary records from one blank-region DNS response. The automated tests do not check every live price.',
+    '- [Compute, databases, storage and analytics](charges-data.test.js), [networking, security, identity, management and developer tools](charges-network.test.js) and [AI, integration and IoT](charges-apps.test.js) include worked fictional costs. Cost checks in Excel list the scope and Microsoft reference for each selected guide.',
     '- **Quote** means a user supplies the unit price. **Retail lookup** means the estimator can select a matching Microsoft retail rate within the stated scope. These labels describe implemented paths. A quote entry does not establish that Microsoft has no public rate.',
     '- The last column lists checks still left to the user. A priced row covers its own meter. It cannot establish that a deployment includes all required charges.',
     '',
@@ -76,8 +78,8 @@ const render=()=>{
       '| --- | --- | --- | --- | --- | --- |');
     for(const name of names) {
       const {url,sku,unit,check}=profiles[name];
-      const extras=(components[name]||[]).map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ')||'Enter separately';
-      const notes=[countChecks[name],check].filter(Boolean).join(' ');
+      const extras=(components[name]||[]).map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ')||'Single starting offer. Confirm exclusions.';
+      const notes=[countChecks[name],globalThis.PlanChargeGuides[name]?.scope||check].filter(Boolean).join(' ');
       lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${pricing(name)} | ${extras} | ${md(notes)} |`);
     }
     lines.push('');

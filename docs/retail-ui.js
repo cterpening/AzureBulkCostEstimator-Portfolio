@@ -10,7 +10,7 @@
     const total=ready.reduce((n,g)=>n+g.rows.length,0);
     let offset=0, results, tab=ready.length?'ready':'missing';
     const selected=new Set(), limit=6;
-    dialog('Find retail rates',`<p>Match unpriced rows across the whole plan. Only flat, primary USD consumption prices qualify. Check discounts, free grants and extra charges separately.</p>
+    dialog('Find retail rates',`<p>Match unpriced rows across the whole plan. Use primary USD consumption prices. For graduated rates, name the pricing group in the editor or Bulk edit. Check discounts, free grants and extra charges separately.</p>
       <div class="retail-stats">
         <span><strong>${qty(ready.length)}</strong> ${ready.length===1?'query':'queries'} for ${qty(total)} ${total===1?'row':'rows'}</span>
         <span><strong>${qty(plan.rows.length-total-priced)}</strong> missing details or quote</span>
@@ -94,7 +94,8 @@
           <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
         const {quote,item}=group;
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
-          <span>${title}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}</b>
+          <span>${title}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}${quote.bands?' · first tier':''}</b>
+          ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
           <small>${vm?'Linux on demand · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;
       }).join('')||'<p>No groups in this view.</p>';

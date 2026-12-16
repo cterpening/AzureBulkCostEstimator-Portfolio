@@ -77,7 +77,7 @@
     {
       name: "Azure Files", category: "Storage", unit: "GiB-month", sku: "Provisioned v2, SSD LRS",
       quantity: "File shares", usage: "Average provisioned GiB per share",
-      hint: "Read each share’s provisioned size. For a resize halfway through the month, average the old and new GiB values.",
+      hint: "Sum provisioned GiB-hours per share. For a quote based on a 730-hour month, divide by 730 to get GiB-months.",
       check: "Use the provisioned v2 storage rate. Add provisioned IOPS, throughput and any excess snapshot storage.",
       aliases: ["Azure File Storage", "File Share", "Azure File Shares", "Microsoft.Storage/storageAccounts/fileServices/shares"],
       url: pricing("storage/files"), examples: gib
@@ -109,7 +109,7 @@
     {
       name: "NetApp Files", category: "Storage", unit: "GiB-month", sku: "Standard capacity pool",
       quantity: "Capacity pools", usage: "Average provisioned GiB per pool",
-      hint: "Read the pool size in TiB and multiply by 1,024. Weight size changes by the share of the month at each size.",
+      hint: "Multiply pool TiB by 1,024. Weight size changes by duration and subtract any cool storage billed separately.",
       check: "Count provisioned capacity once per pool across all volumes. Check backup, replication and cool access charges.",
       aliases: ["ANF", "Azure NetApp Files", "Microsoft.NetApp/netAppAccounts/capacityPools"],
       url: pricing("netapp"), examples: gib
@@ -206,7 +206,7 @@
     {
       name: "Stream Analytics", category: "Analytics", unit: "SU-hour", sku: "Standard V2",
       quantity: "Streaming jobs", usage: "Streaming unit-hours per job",
-      hint: "Multiply allocated streaming units by the hours each job ran at that setting. Sum all intervals, including fractional units.",
+      hint: "Use the highest number of streaming units assigned to the job in each billed hour. Add those hourly amounts across the month.",
       check: "Check the V2 usage bands. Price the input stream and output destinations separately.",
       aliases: ["Stream Analytics Job", "Microsoft.StreamAnalytics/streamingjobs"],
       url: pricing("stream-analytics"), examples: [["⅓ SU × 90 hours", 30], ["2 SUs × 730 hours", 1460]]

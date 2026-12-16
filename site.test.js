@@ -23,10 +23,10 @@ test('the import template reconciles all three groups to the report', () => {
 test('the website contains just the reviewed static files', () => {
   const expected = [
     '.nojekyll','NOTICE.txt','app.js','azure-names.js','catalog-apps.js','catalog-compute.js','catalog-data.js','catalog-network.js',
-    'csv.js','fleet.html','fleet.svg','index.html','model.js',
+    'charges-apps.js','charges-data.js','charges-network.js','csv.js','fleet.html','fleet.svg','index.html','model.js',
     'plan-answers.js','plan-components.js','plan-entry.js','plan-files.js','plan-guide.js','plan-import.js','plan-loader.js',
     'plan-model.js','plan-retail.js','plan-services.js','plan-sheet.js','plan-workbook.js','planner.css','planner.js',
-    'read-xlsx.js','retail-apps.js','retail-compute.js','retail-data.js','retail-extras.js',
+    'read-xlsx.js','retail-apps.js','retail-bands.js','retail-compute.js','retail-data.js','retail-extras.js',
     'retail-network.js','retail-ui.js','service-picker.js','styles.css'
   ];
   assert.deepEqual(readdirSync('docs').sort(), expected);

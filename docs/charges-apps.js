@@ -1,0 +1,268 @@
+// Optional charges for the selected starting offer only. All prices, inputs
+// and allowances come from the user's own quote or metered usage.
+(() => {
+  "use strict";
+
+  function meter(label, unit, hint, service) {
+    return Object.freeze(service ? {label, unit, hint, service} : {label, unit, hint});
+  }
+
+  function guide(path, scope, extras, count) {
+    const entry = {source: "https://azure.microsoft.com/en-us/pricing/details/" + path + "/",
+      scope, extras: Object.freeze(extras)};
+    if (count) entry.count = count;
+    return Object.freeze(entry);
+  }
+
+  const charges = {
+    __proto__: null,
+
+    "AI Document Intelligence": guide("document-intelligence",
+      "Use the S0 prebuilt invoice quote per 1,000 analyzed pages. Split batch, custom and commitment pricing into separate estimates. Only add features enabled on the billable pages.", [
+        meter("Query fields", "1K query field pages",
+          "Count pages processed with query fields and divide by 1,000. Use the separate query quote, regardless of field count."),
+        meter("Premium analysis features", "1K add-on pages",
+          "Use metered high-resolution, font or formula add-on pages in thousands. Keep query fields separate and check the billed combination.")
+      ]),
+
+    // https://learn.microsoft.com/en-us/azure/machine-learning/concept-plan-manage-cost
+    "Machine Learning": guide("machine-learning",
+      "Quote one training node-hour at its underlying VM rate. Include allocated idle hours. There is no additional Machine Learning fee for that VM. Check shared resources and network costs separately.", [
+        meter("Online endpoint compute", "endpoint node-hour",
+          "Only for separate VM-backed deployments. Sum allocated replica hours per VM size. Exclude training nodes and serverless model calls."),
+        meter("Training data and artifacts", "GB-month",
+          "Use average stored GB by access tier and redundancy. Exclude any shared storage already priced and check operations separately.", "Blob Storage"),
+        meter("Image registry", "day",
+          "Count days for each separately billed registry once across workspaces. Check storage above the tier allowance.", "Container Registry"),
+        meter("Secret operations", "10K operations",
+          "Count separately billed vault requests by operation type in groups of 10,000. Check existing shared vault charges.", "Key Vault"),
+        meter("Endpoint telemetry", "GB",
+          "Use chargeable telemetry ingestion only. Exclude data already costed in a shared Log Analytics workspace.", "Application Insights")
+      ]),
+
+    "AI Speech": guide("speech",
+      "For Standard real-time transcription, divide billed audio seconds by 3,600 and quote per audio hour. Batch, fast and custom transcription require their own rates. Add only separate real-time features and synthesis.", [
+        meter("Speaker diarization", "diarization audio hour",
+          "Sum real-time audio hours billed for distinguishing speaker turns. Exclude bundled diarization."),
+        meter("Continuous language detection", "language ID audio hour",
+          "Count real-time audio hours with continuous language identification enabled and confirm the per-feature charge."),
+        meter("Prosody assessment", "prosody audio hour",
+          "Use audio hours billed for the prosody feature of pronunciation assessment. Exclude base assessment unless billed separately."),
+        meter("Neural speech synthesis", "million synthesized characters",
+          "For a separate text-to-speech step, divide billed text characters by a million. Quote the voice class used.")
+      ]),
+
+    "AI Vision": guide("computer-vision",
+      "Use a Group 1 operation such as Tag for the S1 rate per 1,000 transactions. Count each requested operation even in one Analyze call. Separate monthly bands and confirm OCR availability and pricing.", [
+        meter("Captions and descriptions", "1K Group 2 transactions",
+          "Use Group 2 transactions in thousands by volume band. Exclude these operations from the Group 1 total."),
+        meter("Image embeddings", "1K image embedding transactions",
+          "Count image embedding calls in thousands only when billed separately. Keep text embeddings on their own rate."),
+        meter("Text embeddings", "1K text embedding transactions",
+          "Count separately metered text embedding transactions in thousands. Do not substitute a language model token rate.")
+      ]),
+
+    // https://learn.microsoft.com/en-us/azure/ai-services/language-service/concepts/use-asynchronously
+    "AI Language": guide("language",
+      "Quote Standard sentiment analysis per 1,000 text records. Round each document up to 1,000-character records for each feature. Apply shared volume bands once. Keep custom training and endpoints separate.", [
+        meter("Key phrase extraction", "1K key phrase records",
+          "Count records submitted for key phrases, including those in multi-feature calls. Divide by 1,000 and exclude already pooled records."),
+        meter("Language detection", "1K language detection records",
+          "Use records for the language detection feature in thousands. Check the shared monthly pricing band before entering the rate."),
+        meter("Named entity recognition", "1K entity recognition records",
+          "Use thousands of standard recognition records. Separate custom recognition and avoid reusing a bundled feature total."),
+        meter("Summaries", "1K summarization records",
+          "Combine each input and its output summary before rounding to text records. Sum the records and divide by 1,000.")
+      ]),
+
+    // https://learn.microsoft.com/en-us/azure/ai-services/translator/service-limits
+    "AI Translator": guide("translator",
+      "Quote S1 standard text per million characters. Count repeated translations and each target language. Keep document jobs out of text totals. Separate custom translation, training and model hosting.", [
+        meter("Document translation", "million document characters",
+          "Enter millions of billable characters for standard document jobs only. Check for separately charged image translation."),
+        meter("Document image translation", "1K translated image units",
+          "Round each translated image up in 500-character increments with at least one unit. Sum the units and divide by 1,000.")
+      ]),
+
+    "AI Content Safety": guide("content-safety",
+      "For Standard web text analysis, round each input up to records of 1,000 Unicode code points and quote per 1,000 records. Exclude safeguards already bundled with a model deployment.", [
+        meter("Prompt Shields", "1K prompt shield records",
+          "Count separately metered prompt screening records in thousands. Exclude any already included in the text row."),
+        meter("Groundedness detection", "1K groundedness records",
+          "Use separately billed groundedness text records in thousands. Keep this check out of general text analysis totals."),
+        meter("Protected material detection", "1K protected material records",
+          "Enter thousands of records billed for protected material checks only. Check whether a model deployment includes them."),
+        meter("Image analysis", "1K analyzed images",
+          "Use billed images in thousands. Check the selected image or multimodal quote and exclude embedded safety filters.")
+      ]),
+
+    "AI Video Indexer": guide("video-indexer",
+      "Use the Standard video preset rate per input minute for paid cloud indexing. Split presets and repeat runs. Audio has a separate rate even on the same file when both tracks are analyzed.", [
+        meter("Audio indexing", "audio indexing input minute",
+          "Use input minutes of files with audio analysis enabled. Match the audio preset and exclude any minutes already on a separate audio row."),
+        meter("Video modification", "modification input minute",
+          "Enter separately metered input minutes for encoding or face redaction. Check whether multiple actions share one modification job."),
+        meter("Media storage", "GB-month",
+          "Only for separately billed Blob Storage. Use stored media by tier and redundancy and check operations and network transfer.", "Blob Storage")
+      ]),
+
+    // https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/pricing-explainer
+    "AI Content Understanding": guide("content-understanding",
+      "Quote Standard document extraction per 1,000 pages. Check the analyzer for contextualization and model charges. Use linked model usage only once across this estimate and any separate Foundry or OpenAI rows.", [
+        meter("Context processing", "million context tokens",
+          "For an applicable document analyzer use 1,000 context tokens per page. Quote one contextualization level per pass, per million tokens."),
+        meter("Generative model input", "million model input tokens",
+          "Use uncached input tokens from the linked model in millions. Price any cached input separately and exclude all input already priced elsewhere."),
+        meter("Generative model output", "million model output tokens",
+          "Use the linked deployment’s billed output tokens in millions. Exclude any output already on an OpenAI or other model row."),
+        meter("Example embeddings", "million embedding tokens",
+          "Use measured embedding tokens for labeled examples in millions. Confirm the embedding deployment quote and exclude repeated billing.")
+      ]),
+
+    "Bot Service": guide("bot-services",
+      "Quote S1 premium channel traffic per 1,000 messages. Standard channel messages are included. Check separately provisioned app hosting, diagnostics and any AI calls.", [
+        meter("Bot hosting", "instance-hour",
+          "Include running App Service plan instances once across hosted apps. A channel registration alone does not provision a hosting plan.", "App Service"),
+        meter("Bot telemetry", "GB",
+          "Count separately billed Application Insights ingestion once. Check whether an existing workspace row already includes these logs.", "Application Insights"),
+        meter("Voice input", "audio hour",
+          "Use only separate Standard real-time speech transcription. Sum audio seconds and divide by 3,600.", "AI Speech")
+      ]),
+
+    "Integration Accounts": guide("logic-apps",
+      "Use the Standard integration account hourly quote for provisioned time, once across all workflows. Agreements and maps are capacity limits. Check separate Logic Apps execution, connector and retention meters.", [
+        meter("Consumption workflow actions", "action execution",
+          "Only for linked Consumption workflows. Count separately billed built-in executions once. Use the Logic Apps guide for connector calls.", "Logic Apps")
+      ]),
+
+    "API Management": guide("api-management",
+      "Consumption has one rate per 10,000 API operations. Count operations within requests. Deduct 100 units for the first million monthly operations once per eligible subscription. Quote dedicated tiers separately.", []),
+
+    "Event Grid": guide("event-grid",
+      "Basic has one rate per million operations. Count publishes, delivery attempts and paid filters in 64 KB increments. Apply the monthly 0.1 million allowance once. Quote Standard and MQTT separately.", []),
+
+    "App Configuration": guide("app-configuration",
+      "Use the Standard daily rate for the original store. Replicas have a separate daily charge. Compute excess requests for each store and replica each day before summing. The hourly quota is a throughput limit.", [
+        meter("Store request overage", "10K excess store requests",
+          "For each Standard store-day count requests beyond 200,000. Sum only the excess and divide by 10,000. Exclude replica requests."),
+        meter("Geographic replicas", "replica-day",
+          "Count each configured Standard replica by region and billed days. Exclude the original store from the replica count."),
+        meter("Replica request overage", "10K excess replica requests",
+          "Apply 200,000 included requests per Standard replica-day. Divide the remaining requests by 10,000 and use the replica quote.")
+      ]),
+
+    "Static Web Apps": guide("app-service/static",
+      "Match the Standard hourly charge to the quoted 730-hour app-month estimate. Use hours on Standard divided by 730 when that basis applies. Share the 100 GB bandwidth allowance across the subscription.", [
+        meter("Bandwidth overage", "GB of bandwidth overage",
+          "Sum chargeable subscription bandwidth above the allowance once. Use the Static Web Apps overage quote and exclude duplicate egress rows."),
+        meter("Enterprise-grade edge", "edge app-month",
+          "Count months with the managed edge add-on per app. Confirm partial periods and avoid a second Front Door charge for this feature."),
+        meter("Consumption API executions", "million executions",
+          "Count separately billed Consumption function runs in millions. Check shared allowances and price execution memory-time in Functions.", "Functions")
+      ]),
+
+    // https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-messages-and-connections
+    "SignalR Service": guide("signalr-service",
+      "Price Standard per unit-day. Divide actual provisioned unit-seconds by 86,400. Check peak connections for capacity and apply the included million messages per unit each day.", [
+        meter("Outbound message overage", "million excess outbound messages",
+          "Count outbound copies per recipient, rounding each up in 2 KB blocks. Sum daily excess after the allowance and divide by a million.")
+      ]),
+
+    // https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model
+    "Web PubSub": guide("web-pubsub",
+      "Use the Standard daily unit quote, prorated by allocated seconds. Each unit-day covers one million equivalent messages. Recalculate the allowance per day when capacity changes.", [
+        meter("Outbound traffic overage", "million excess equivalent messages",
+          "Use outbound traffic in 2 KB equivalents, including broadcast copies. Exclude inbound traffic. Sum daily overage in millions.")
+      ]),
+
+    "Communication Services": guide("communication-services",
+      "For IP calls sum connected minutes per billable Azure participant. Exclude eligible Teams app users. Quote recording by its actual mode. PSTN, carrier messaging, leased numbers and streaming require separate quotes.", [
+        meter("Mixed recording", "mixed recording minute",
+          "Use recorded duration once per mixed recording. Match audio-only or audio-video pricing and split recordings of different types."),
+        meter("Closed captions", "caption minute",
+          "Use separately billed minutes of captions from the usage report. Check whether the call offer includes this feature."),
+        meter("Chat messages", "chat message sent",
+          "Count chargeable Azure chat messages sent. Exclude free Teams app activity, phone messages and email."),
+        meter("Email sends", "email sent",
+          "Count billable outgoing emails. Include the email transfer row for the volume charge, even when using the same resource."),
+        meter("Email transfer", "MB of email data",
+          "Sum billed email size in MB including attachments. This is in addition to the send charge. Check existing email volume rows.")
+      ]),
+
+    "Notification Hubs": guide("notification-hubs",
+      "Use one Standard base charge per namespace-month. Aggregate monthly pushes across the subscription by tier. Apply its shared allowance once and split excess into the quoted volume bands.", [
+        meter("Additional pushes", "million excess pushes",
+          "Price each band of excess Standard pushes in millions. Keep subscription totals on one row per band, separate from namespace counts."),
+        meter("Private Link add-on", "Private Link add-on month",
+          "Count only billed months of the Notification Hubs feature. Confirm the scope on the quote and check separate endpoint charges."),
+        meter("Availability zone add-on", "zone add-on month",
+          "Count monthly add-on units on the offer for enabled zone support. Check the scope before multiplying by namespace count.")
+      ], "Count distinct paid namespaces. Several notification hubs can share a namespace and its base charge."),
+
+    "Relay": guide("service-bus",
+      "For Hybrid Connections convert billed whole hours to listener-months on the 730-hour basis. Confirm how the included 5 GB applies across listeners before pricing overage. WCF Relay uses different meters.", [
+        meter("Hybrid data overage", "GB of hybrid transfer overage",
+          "Enter only transfer above the confirmed allowance in GB. Check the listener grouping on your bill and apply the allowance just once.")
+      ]),
+
+    "Fluid Relay": guide("fluid-relay",
+      "Use the selected plan’s quote per million inbound operations. Include control traffic and round incoming payloads up in 2 KB blocks. Use the same plan for outbound operations, connected time and storage.", [
+        meter("Operations out", "million outbound operations",
+          "Count all copies delivered to clients, including the sender when echoed. Use measured outgoing operations divided by a million."),
+        meter("Connected clients", "million client connectivity minutes",
+          "Sum time for every connected client, including concurrent users. Divide total minutes by a million."),
+        meter("Stored session data", "GB-month of session data",
+          "Use prorated storage for Fluid session artifacts in GB-months. Exclude copies billed separately in other storage accounts.")
+      ]),
+
+    "IoT Hub": guide("iot-hub",
+      "Price provisioned S1 unit-months. Check daily capacity of 400,000 messages per unit, 4 KB telemetry increments and throttling. Use the 31-day billing basis for partial terms. Additional capacity means more units.", [
+        meter("Provisioning", "1K operations",
+          "Include registrations and billable service API calls in thousands once across all hubs sharing a provisioning service.", "IoT Hub Device Provisioning Service"),
+        meter("Device Update devices", "device-month",
+          "Only for Standard Device Update. Count managed devices once and add the separate monthly instance fee in the Device Update guide.", "Device Update for IoT Hub")
+      ]),
+
+    "IoT Hub Device Provisioning Service": guide("iot-hub",
+      "S1 has one price per 1,000 operations. Include repeat registrations, service changes, queries and applicable six-month enrollment keep-alives. Price the destination IoT Hub separately, once across provisioning services.", []),
+
+    "IoT Operations": guide("iot-operations",
+      "Use the Essentials license per node-hour after any eligible trial. Count nodes running workloads per instance. Check cluster infrastructure separately. Device Registry is billed even during the Operations trial.", [
+        meter("Registered assets", "asset-hour",
+          "Use asset hours including registered discoveries. Add registered device hours separately in Device Registry. Exclude assets already listed.", "Device Registry")
+      ]),
+
+    // The IoT Hub price sheet lists certificate meters under Azure Device Registry.
+    // https://azure.microsoft.com/en-us/pricing/details/iot-hub/
+    "Device Registry": guide("iot-operations",
+      "Quote registered assets per hour, including registered discoveries. Keep devices separate. Check optional certificate management on the IoT Hub price sheet. Exclude the IoT Operations node license from this rate.", [
+        meter("Registered devices", "registered device-hour",
+          "Count registered devices and discovered devices by hours in the registry. Check lifecycle dates and exclude the asset inventory."),
+        meter("Certificate authorities", "certificate authority-hour",
+          "Only for optional registry certificate management. Sum billed hours for each authority and check existing IoT Hub cost rows."),
+        meter("Certificate operations", "1K certificate operations",
+          "Count billable certificate issuances and renewals in thousands. Use the registry operations quote, separate from provisioning.")
+      ], "Count individual registered assets across registries. Review discovered assets and price devices separately."),
+
+    "Maps": guide("azure-maps",
+      "Use the Gen2 quote per 1,000 routing transactions. Count each batch route and round each matrix up in groups of four cells. Check the monthly allowance and volume band for each meter separately.", [
+        meter("Base map tiles", "1K base map tile transactions",
+          "Group base map tile requests in increments of 15. Enter the transaction count in thousands and exclude traffic and imagery layers."),
+        meter("Traffic tiles", "1K traffic tile transactions",
+          "Group traffic tile requests in increments of 15. Divide the billed transactions by 1,000. Keep traffic queries separate."),
+        meter("Traffic queries", "1K traffic transactions",
+          "Use non-tile traffic transactions in thousands. Exclude traffic already included in route calculations."),
+        meter("Search", "1K search transactions",
+          "Count batch queries individually and geocode autocomplete in groups of ten requests. Divide search transactions by 1,000.")
+      ]),
+
+    "IoT Central": guide("iot-central",
+      "For existing Standard tier 1 apps prorate device-months from hourly peak active counts. Allow two free devices per app. Pool 5,000 messages per full device-month including the free devices.", [
+        meter("Message overage", "1K excess messages",
+          "Round each message up in 4 KB units. Subtract the earned allocation per app once. Enter only excess messages in thousands.")
+      ])
+  };
+
+  globalThis.ChargesApps = Object.freeze(charges);
+  if (typeof module !== "undefined" && module.exports) module.exports = globalThis.ChargesApps;
+})();

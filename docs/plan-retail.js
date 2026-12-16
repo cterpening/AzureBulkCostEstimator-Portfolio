@@ -6,6 +6,7 @@
   const compute=globalThis.RetailCompute || require('./retail-compute.js');
   const rules=Object.freeze([
     ...compute.rules,
+    ...(globalThis.RetailBands || require('./retail-bands.js')),
     ...(globalThis.RetailNetwork || require('./retail-network.js')),
     ...(globalThis.RetailData || require('./retail-data.js')),
     ...(globalThis.RetailApps || require('./retail-apps.js'))
@@ -43,7 +44,9 @@
       throw Error('Choose a supported SKU and unit, or use a quote.');
     }
     if (rule?.global===true && region!=='Global') throw Error('This offer requires the explicit Global billing region.');
-    validateRegion(region);
+    if (rule?.zone) {
+      if(region!==rule.zone) throw Error('Confirm the billing zone. This offer requires '+rule.zone+'.');
+    } else validateRegion(region);
     if (linux(row)) {
       if(typeof sku!=='string') throw Error('Enter an ARM VM size.');
       catalog.query(region,sku);
@@ -52,8 +55,10 @@
     return {region,service,sku,unit};
   }
   function url(req) {
-    validateRegion(req?.region);
-    const fields={armRegionName:req.region,priceType:'Consumption'};
+    if (req?.meterId || !byKey.get(signature(req||{}))?.zone) validateRegion(req?.region);
+    // Some primary DNS meters use an explicitly empty API region.
+    // Only the curated Nonregional label can request that exact value.
+    const fields={armRegionName:req.region==='Nonregional'?'':req.region,priceType:'Consumption'};
     if (req.meterId) fields.meterId=model.meterId(req.meterId);
     else {
       const target=request(req);
@@ -68,12 +73,18 @@
     out.searchParams.set('$filter',Object.entries(fields).map(([k,v])=>`${k} eq '${v.replaceAll("'","''")}'`).join(' and '));
     return out.href;
   }
+  function checkScope(row) {
+    if (!row.meterId && byKey.get(signature(row))?.thresholds && (!row.scope?.trim() || row.included)) {
+      throw Error('Name the monthly pricing group and leave included units at zero for this graduated offer.');
+    }
+  }
   function groups(rows) {
     const found=new Map(), unsupported=new Map();
     let priced=0;
     for (const row of rows) {
       if (row.rate!==null) {priced++;continue;}
       try {
+        checkScope(row);
         const req=request(row), token=key(req);
         if (!found.has(token)) found.set(token,{req,rows:[]});
         found.get(token).rows.push(row);
@@ -122,15 +133,16 @@
     if (digits*1000000000n%units || digits>1000000n*units) throw Error('Price is outside the supported nine-decimal precision or range.');
     return Number(digits*1000000000n/units)/1e9;
   }
-  function validateItem(req,item,checkedAt,now=Date.now()) {
+  function validateItem(req,item,checkedAt,now=Date.now(),minimum=0) {
     url(req);
     const fetched=utc(checkedAt);
     if (fetched>now || now-fetched>=86400000) throw Error('Refresh the lookup. Results must be less than 24 hours old.');
-    if (!item || item.armRegionName!==req.region || item.type!=='Consumption' ||
+    const region=req.region==='Nonregional'?'':req.region;
+    if (!item || item.armRegionName!==region || item.type!=='Consumption' ||
         item.currencyCode!=='USD' || item.isPrimaryMeterRegion!==true || item.reservationTerm!=null ||
-        item.tierMinimumUnits!==0 || item.retailPrice!==item.unitPrice ||
+        item.tierMinimumUnits!==minimum || item.retailPrice!==item.unitPrice ||
         dimensions.some(k=>typeof item[k]!=='string' || !item[k].trim() || item[k].length>256)) {
-      throw Error('Expected a primary, flat USD consumption meter in this exact region.');
+      throw Error('Expected a primary USD consumption meter with the exact region, price and tier.');
     }
     if (['serviceFamily','armSkuName'].some(k=>item[k]!==undefined &&
         (typeof item[k]!=='string' || item[k].length>256))) throw Error('Unexpected price dimensions.');
@@ -152,6 +164,25 @@
     if (item.effectiveEndDate) quote.validUntil=item.effectiveEndDate;
     return quote;
   }
+  // Never infer graduation just from the number of API rows. Only paired
+  // schedules with reviewed units and exact breakpoints are eligible.
+  function validateSchedule(req,item,tiers,checkedAt,now) {
+    const rule = req.meterId ? null : byKey.get(signature(req));
+    const thresholds = rule?.thresholds;
+    const first = validateItem(req,item,checkedAt,now);
+    if (!thresholds) {
+      if (tiers !== undefined) throw Error('Unexpected additional bands on a flat meter.');
+      return first;
+    }
+    if (!Array.isArray(tiers) || tiers.length !== thresholds.length) throw Error('Incomplete or unexpected price tiers.');
+    first.bands = model.tierText(tiers.map((next,i) => {
+      const quote=validateItem(req,next,checkedAt,now,thresholds[i]);
+      if (quote.matchedMeter!==first.matchedMeter || next.effectiveStartDate!==item.effectiveStartDate ||
+          quote.validUntil!==first.validUntil) throw Error('Price tiers have different meter IDs or validity periods.');
+      return thresholds[i]+'='+model.decimalText(quote.rate);
+    }).join(' | '));
+    return first;
+  }
   function envelope(item) {
     return {Items:[item],Count:1,NextPageLink:null,BillingCurrency:'USD',CustomerEntityType:'Retail',CustomerEntityId:'Default'};
   }
@@ -160,8 +191,10 @@
         page.NextPageLink!==null || !Array.isArray(page.Items) || page.Items.length!==page.Count) {
       throw Error('Use one complete page of public USD retail prices.');
     }
-    let item;
-    if(linux(req)) {
+    let item, tiers;
+    if (!req.meterId && byKey.get(signature(req))?.thresholds) {
+      [item,...tiers]=page.Items.slice().sort((a,b)=>a.tierMinimumUnits-b.tierMinimumUnits);
+    } else if(linux(req)) {
       catalog.readQuote(JSON.stringify(page),req.region,req.sku,utc(checkedAt));
       // The page has exactly one conforming VM and may also contain Spot,
       // low-priority and Windows prices.
@@ -172,11 +205,14 @@
       if (page.Items.length!==1) throw Error('No single flat rate. Check availability, tiers and multiple offers.');
       [item]=page.Items;
     }
-    validateItem(req,item,checkedAt,now);
+    validateSchedule(req,item,tiers,checkedAt,now);
     // Only retain the matching offer's validation fields, never the raw response.
     const keys=[...dimensions,'armRegionName','type','currencyCode','isPrimaryMeterRegion','tierMinimumUnits',
       'retailPrice','unitPrice','meterId','effectiveStartDate','effectiveEndDate','serviceFamily','armSkuName'];
-    return {request:req,checkedAt,item:Object.fromEntries(keys.filter(k=>item[k]!==undefined).map(k=>[k,item[k]]))};
+    const retain=m=>Object.fromEntries(keys.filter(k=>m[k]!==undefined).map(k=>[k,m[k]]));
+    const result={request:req,checkedAt,item:retain(item)};
+    if(tiers) result.tiers=tiers.map(retain);
+    return result;
   }
   function verifyRow(row,item) {
     if (!row.meterId) return;
@@ -190,12 +226,13 @@
     if(!text || text.length>262144) throw Error('Paste one complete Microsoft response up to 256 KiB.');
     let page;
     try {page=JSON.parse(text);} catch {throw Error('Paste the JSON response from the price query.');}
+    checkScope(row);
     const req=request(row);
     if (linux(req) && page?.schema===1) return catalog.readQuote(text,req.region,req.sku,now);
     const checkedAt=new Date(now).toISOString();
-    const {item}=select(req,page,checkedAt,now);
+    const {item,tiers}=select(req,page,checkedAt,now);
     verifyRow(row,item);
-    return validateItem(req,item,checkedAt,now);
+    return validateSchedule(req,item,tiers,checkedAt,now);
   }
   function preview(rows,results,now=Date.now()) {
     if(results?.kind!==resultsKind || !Array.isArray(results.results) || !results.results.length ||
@@ -213,9 +250,9 @@
       if (!group) throw Error('A returned request has no matching unpriced row in this plan. Download a fresh request file.');
       try {
         if (entry.error) throw Error(String(entry.error).slice(0,240));
-        const quote=validateItem(group.req,entry.item,entry.checkedAt,now);
+        const quote=validateSchedule(group.req,entry.item,entry.tiers,entry.checkedAt,now);
         for(const row of group.rows) verifyRow(row,entry.item);
-        matched.push({...group,quote,item:entry.item});
+        matched.push({...group,quote,item:entry.item,tiers:entry.tiers});
       } catch(err) { failures.push({...group,reason:err.message}); }
     }
     for(const group of ready) if(!seen.has(key(group.req))) failures.push({...group,reason:'No result returned.'});
@@ -226,12 +263,13 @@
     if (byId.size!==rows.length) throw Error('Duplicate planner row ID.');
     const changed=new Set();
     for(const group of selected) {
-      const quote=validateItem(group.req,group.item,group.quote.checkedAt,now);
+      const quote=validateSchedule(group.req,group.item,group.tiers,group.quote.checkedAt,now);
       for(const original of group.rows) {
         const row=byId.get(original.id);
-        if (!row || row.rate!==null || changed.has(row.id) || key(request(row))!==key(group.req)) {
+        if (!row || row.rate!==null || row.scope!==original.scope || changed.has(row.id) || key(request(row))!==key(group.req)) {
           throw Error('The plan changed or a row was selected twice. Review the lookup again.');
         }
+        checkScope(row);
         verifyRow(row,group.item);
         const {previousRate,...rest}=row;
         const updated=model.validateRow({...rest,...quote});
@@ -244,6 +282,6 @@
     return next;
   }
   globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,options,request,url,groups,makeRequests,
-    checkRequests,select,preview,apply,read,scale,resultsKind});
+    checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

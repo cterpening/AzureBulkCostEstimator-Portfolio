@@ -12,7 +12,8 @@
   const fields = Object.freeze({
     name: "Resource name", service: "Service", region: "Region", sku: "SKU / tier",
     quantity: "Quantity", unit: "Billing unit", usage: "Usage per resource",
-    included: "Included units", rate: "USD unit price", source: "Rate source", meterId: "Retail meter ID"
+    included: "Included units", rate: "USD unit price", source: "Rate source", meterId: "Retail meter ID",
+    scope: "Pricing group", bands: "Additional tiers"
   });
 
   // Inspect the first record containing separators, ignoring quoted delimiters.
@@ -111,7 +112,7 @@
     rate: ["usdunitprice", "unitpriceusd", "usdperunit", "rateusd", "usdprice", "priceusd", "unitprice",
       "unitrate", "retailprice", "hourlyrate", "rate", "price"],
     source: ["ratesource", "pricesource", "source"],
-    meterId: ["retailmeterid", "meterid"]
+    meterId: ["retailmeterid", "meterid"], scope: ["pricinggroup"], bands: ["additionaltiers"]
   };
 
   // Keep the headings alongside automated guesses without making them
@@ -279,7 +280,7 @@
         let row = {
           id: "row-" + number, name: values.name || "Resource",
           service, region: values.region || "", sku: values.sku || "", unit,
-          meterId: values.meterId, quantity, usage, included, rate: notUSD ? null : rate,
+          meterId: values.meterId, scope: values.scope || undefined, bands: !notUSD && values.bands || undefined, quantity, usage, included, rate: notUSD ? null : rate,
           source: notUSD || rate === null ? "missing" : source
         };
         if (row.source === "lookup" || !unit || hourlyMismatch || (wrongUsage && !values.unit)) {
@@ -306,9 +307,9 @@
     for (const [i, raw] of lines.entries()) {
       if (!raw.trim()) continue;
       const parts = raw.trim().replace(/^[-*•]\s+/, "").split("|").map(value => value.trim());
-      const [line, region = "", sku = "", unit = "", meterId = ""] = parts;
-      if (!line || parts.length > 5 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
-        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit | meter ID, or switch to spreadsheet mode.");
+      const [line, region = "", sku = "", unit = "", meterId = "", scope = ""] = parts;
+      if (!line || parts.length > 6 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
+        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit | meter ID | pricing group, or switch to spreadsheet mode.");
       }
       const match = /^(\d+)(?:\s*[x×]\s+|\s+)(.+)$/i.exec(line);
       const service = match ? match[2].trim() : line;
@@ -318,9 +319,9 @@
       // A display label may be longer than a service key. Preserve it as
       // the resource name so it can be corrected without losing its neighbors.
       const long = service.length > 64;
-      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit, meterId] });
+      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit, meterId, scope] });
     }
-    const { rows, issues } = convertRows(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6 }, {}, true);
+    const { rows, issues } = convertRows(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6, scope: 7 }, {}, true);
     // Check the canonical services after alias matching. Keep preview metadata
     // separate so only validated plan fields make it into a saved row.
     const matches = records.map(({ number }, i) => ({

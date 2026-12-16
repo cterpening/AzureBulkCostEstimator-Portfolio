@@ -140,7 +140,7 @@
     }
     for (const [i,m] of draft.matches.entries()) {
       const {row,standard,check,needsUnit}=resolve(draft,i,choices.get(m.number)?.service);
-      const hint=standard && row.service!=='Custom meter' ? services[row.service][3] :
+      const hint=standard && row.service!=='Custom meter' ? globalThis.PlanChargeGuides[row.service]?.scope || services[row.service][3] :
         'Confirm the billable service and unit on the offer. Some resources have no separate charge.';
       add(m,row,'',[check,hint].filter(Boolean).join(' '),needsUnit);
       if (!standard || !Object.hasOwn(components,row.service)) continue;

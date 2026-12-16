@@ -7,21 +7,21 @@
   const headings = {
     id: "Planner row ID", name: "Resource name", service: "Service", region: "Region", sku: "SKU",
     quantity: "Quantity", unit: "Billing unit", usage: "Usage each", included: "Included units",
-    rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID"
+    rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID", scope: "Pricing group"
   };
   const evidenceFields = {
     matchedMeter: "Matched meter ID", checkedAt: "Lookup checked UTC",
-    validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service"
+    validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers"
   };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
-  const billing = new Set(["service", "region", "sku", "unit", "meterId"]);
+  const billing = new Set(["service", "region", "sku", "unit", "meterId", "scope"]);
   const normalize = cell => String(cell ?? "").trim().toLowerCase();
 
   function recognizes(headerCells) {
     const names = new Set(headerCells.map(normalize));
     // A removed ID column must not silently turn a return into an append.
     return names.has(normalize(headings.id)) ||
-      Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" || names.has(normalize(heading)));
+      Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" || field === "scope" || names.has(normalize(heading)));
   }
 
   function columns(headerCells) {
@@ -29,7 +29,7 @@
     return Object.entries({...headings,...evidenceFields}).map(([field, heading]) => {
       const name = normalize(heading);
       const index = names.indexOf(name);
-      if (index < 0 && (field === "meterId" || Object.hasOwn(evidenceFields,field))) return [field, -1];
+      if (index < 0 && (field === "meterId" || field === "scope" || Object.hasOwn(evidenceFields,field))) return [field, -1];
       if (index < 0) throw new Error(`Missing column “${heading}”. Keep the headings from the downloaded inputs.`);
       if (names.lastIndexOf(name) !== index) throw new Error(`Duplicate column “${heading}”. Keep only one.`);
       return [field, index];
@@ -70,17 +70,20 @@
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    const { manualAt, parentService, ...lookupEvidence } = evidence;
-    return { values, source, parentService, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
+    const { manualAt, parentService, bands, ...lookupEvidence } = evidence;
+    if (bands && values.rate === undefined) throw Error("Include the first USD rate with additional tiers.");
+    return { values, source, parentService, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
   }
 
-  function replaceRate(row, rate, source, checkedAt) {
+  function replaceRate(row, rate, source, checkedAt, bands) {
     row.rate = rate;
     row.source = source;
     delete row.previousRate;
     delete row.checkedAt;
     delete row.validUntil;
     delete row.matchedMeter;
+    delete row.bands;
+    if (bands) row.bands = bands;
     if (checkedAt) row.checkedAt = checkedAt;
   }
 
@@ -95,7 +98,7 @@
 
     for (const { number, cells } of records) {
       try {
-        const { values, source, parentService, lookupEvidence, manualAt } = answers(cells, mapping);
+        const { values, source, parentService, bands, lookupEvidence, manualAt } = answers(cells, mapping);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
@@ -113,12 +116,12 @@
           (source === "lookup" || Object.keys(lookupEvidence).length > 0 ||
             (!source && (row?.source === "lookup" || row?.previousRate?.source === "lookup")));
         if (copiedLookup) {
-          if (row?.source !== "lookup" || row.rate !== values.rate || meterChanges.length) heldLookups.add(id);
+          if (row?.source !== "lookup" || row.rate !== values.rate || row.bands !== bands || meterChanges.length) heldLookups.add(id);
           replaceRate(candidate, null, "missing");
-          candidate.previousRate = { rate: values.rate, source: "lookup", reason: "imported", ...lookupEvidence };
+          candidate.previousRate = { rate: values.rate, source: "lookup", reason: "imported", ...(bands ? { bands } : {}), ...lookupEvidence };
           delete values.rate;
           delete values.source;
-        } else if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source, manualAt);
+        } else if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source, manualAt, bands || (meterChanges.length || row?.source!=="manual" ? undefined : row?.bands));
         else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
         const incoming = model.validateRow(candidate);
         if (!row) {
@@ -133,8 +136,10 @@
         // pass. Existing readings in an unknown unit require confirmation.
         const confirmUnit = !row.unit && meterChanges.includes("unit") &&
           (row.usage !== null || row.included > 0);
-        const differentMeter = confirmUnit || meterChanges.some(field => !!row[field]);
-        const filledMeter = meterChanges.some(field => !row[field] && !(field === "unit" && confirmUnit));
+        const confirmScope = meterChanges.includes("scope") && row.included > 0;
+        const differentMeter = confirmScope || confirmUnit || meterChanges.some(field => !!row[field]);
+        const filledMeter = meterChanges.some(field => !row[field] && !(field === "unit" && confirmUnit) &&
+          !(field === "scope" && confirmScope));
         const resetUsage = meterChanges.includes("service") || meterChanges.includes("unit");
         const hadPrice = row.rate !== null;
         if (copiedLookup && !hadPrice && !row.previousRate && !differentMeter) {
@@ -150,15 +155,15 @@
           const reconfirm = resetUsage && (field === "usage" || (field === "included" && after > 0));
           if (before === after && !reconfirm) {
             const sameSource = !source || source === row.source || incoming.source === row.source;
-            if (field !== "rate" || (!meterChanges.length && sameSource)) continue;
+            if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands)) continue;
           }
           const billingConflict = differentMeter && numbers.has(field);
           // Reimporting a sheet must not silently reinstate a held price.
           const pendingRate = field === "rate" && row.previousRate;
           const pendingUsage = field === "usage" && row.confirmUsage;
-          if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) &&
+          if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) && !(field === "scope" && confirmScope) &&
               (before == null || before === "")) {
-            if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt);
+            if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt, incoming.bands);
             else row[field] = after;
             changed = true;
           } else {
@@ -166,6 +171,8 @@
             if (billingConflict) conflict.billingConflict = true;
             if (pendingUsage) conflict.confirmUsage = true;
             if (field === "rate") {
+              if (row.bands) conflict.beforeBands = row.bands;
+              if (incoming.bands) conflict.afterBands = incoming.bands;
               conflict.beforeSource = row.source;
               conflict.afterSource = incoming.source;
               if (incoming.checkedAt) conflict.checkedAt = incoming.checkedAt;
@@ -199,6 +206,7 @@
       if (choices.has(index)) {
         const row = model.holdPrice(byId.get(id), "meter");
         row[field] = after;
+        if (field === "scope" && row.included) row.included = 0;
         if (field === "unit" || field === "service") {
           // Keep a declined reading from returning as an automatic fill on
           // the next import, including after saving and reopening the plan.
@@ -213,13 +221,13 @@
       }
     }
     for (const index of choices) {
-      const { id, field, after, afterSource, checkedAt } = preview.conflicts[index];
+      const { id, field, after, afterSource, checkedAt, afterBands } = preview.conflicts[index];
       if (billing.has(field)) continue;
       if (numbers.has(field) && skipped.has(id)) {
         throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck ${headings[field]}.`);
       }
       const row = byId.get(id);
-      if (field === "rate") replaceRate(row, after, afterSource, checkedAt);
+      if (field === "rate") replaceRate(row, after, afterSource, checkedAt, afterBands);
       else row[field] = after;
       if (field === "usage") delete row.confirmUsage;
     }

@@ -33,7 +33,7 @@ def _workbook_bytes(book):
 
 
 def _check_draft(book, resolved):
-    assert book.sheetnames == ["Inventory", "Guidance", "Review", "Retail offers"]
+    assert book.sheetnames == ["Inventory", "Guidance", "Review", "Retail offers", "Cost checks"]
     assert book["Inventory"]["M5"].value == "Retail meter ID"
     assert "Managed Disks" in {cell.value for cell in book["Retail offers"]["B"]}
     sheet, review = book["Inventory"], book["Review"]

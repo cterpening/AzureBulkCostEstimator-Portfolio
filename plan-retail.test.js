@@ -20,19 +20,20 @@ const guid = i => `123abcde-1234-4bcd-b123-${i.toString(16).padStart(12, "0")}`;
 const wire = value => JSON.parse(JSON.stringify(value));
 const plan = rows => ({ name: "Synthetic", budget: null, rows });
 const resultFile = results => ({ kind: retail.resultsKind, results });
-const regional = retail.rules.find(r => !r.global && !r.multiplier);
-const globalOnly = retail.rules.find(r => r.global === true);
+const regional = retail.rules.find(r => !r.global && !r.multiplier && !r.zone);
+const globalOnly = retail.rules.find(r => r.global === true && !r.thresholds);
 const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
-  region: r.global === true ? "Global" : "eastus", sku: r.sku, service: r.service,
-  unit: r.unit, quantity: 2, usage: 3.25, included: 0.5, rate: null, source: "missing"
+  region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
+  unit: r.unit, quantity: 2, usage: r.thresholds ? 3 : 3.25, included: r.thresholds ? 0 : 0.5,
+  ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
 
 function item(r = regional, i = 0) {
   return {
     serviceName: r.apiService, productName: r.product, skuName: r.apiSku,
     meterName: r.meter, unitOfMeasure: r.apiUnit, meterId: guid(i),
-    isPrimaryMeterRegion: true, armRegionName: r.global === true ? "Global" : "eastus",
+    isPrimaryMeterRegion: true, armRegionName: r.zone === "Nonregional" ? "" : r.zone || (r.global === true ? "Global" : "eastus"),
     effectiveStartDate: iso(now - day), retailPrice: 0.25, unitPrice: 0.25,
     tierMinimumUnits: 0, currencyCode: "USD", type: "Consumption"
   };
@@ -75,10 +76,11 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.equal(uri.searchParams.get("meterRegion"), "'primary'");
     const filter = uri.searchParams.get("$filter");
     for (const [field, value] of Object.entries({
-      armRegionName: rows[i].region, priceType: "Consumption", serviceName: r.apiService,
+      armRegionName: r.zone === "Nonregional" ? "" : rows[i].region, priceType: "Consumption", serviceName: r.apiService,
       productName: r.product, skuName: r.apiSku, meterName: r.meter
     })) assert.ok(filter.includes(`${field} eq '${value.replaceAll("'", "''")}'`), filter);
-    const response = page({ ...item(r, i), unrelated: "do not retain" });
+    const response = page({ ...item(r, i), unrelated: "do not retain" },
+      ...(r.thresholds || []).map(tierMinimumUnits=>({...item(r,i),tierMinimumUnits})));
     const result = retail.select(request, response, checkedAt, now);
     assert.deepEqual(wire(web.select(request, response, checkedAt, now)), result);
     const direct = web.read(rows[i], JSON.stringify(response), now);

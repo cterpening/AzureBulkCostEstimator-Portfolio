@@ -10,8 +10,10 @@ import openpyxl
 from playwright.sync_api import sync_playwright
 
 from check_catalog import run_catalog, run_mixed_inventory
+from check_companions import run_companions
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
+from check_groups import run_groups
 from check_overlap import run_overlap
 from check_retail import run_retail
 from check_sheet import run_sheet
@@ -57,6 +59,8 @@ with sync_playwright() as p:
         return buffer.getvalue().encode()
 
     run_repricing(new, upload, download, submit)
+    run_groups(new, upload, download, submit)
+    run_companions(new, upload, download, submit)
     run_overlap(new)
     run_catalog(new, upload, download, submit)
     run_mixed_inventory(new, upload, download, submit)
@@ -259,7 +263,7 @@ with sync_playwright() as p:
     pg.click("#excel-template")
     pg.click("#check-all")
     book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
-    assert book.sheetnames == ["Inventory", "Guidance", "Retail offers"]
+    assert book.sheetnames == ["Inventory", "Guidance", "Retail offers", "Cost checks"]
     offers = list(book["Retail offers"].iter_rows(min_row=6, min_col=2, values_only=True))
     assert len(offers) == pg.evaluate(
         "PlanRetail.rules.length + Object.keys(PlanRetail.linuxUnits).length"

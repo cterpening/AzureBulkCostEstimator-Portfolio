@@ -1,0 +1,338 @@
+// Optional cost lines for the specific starting offers in PlanServices.
+// The scope and hints describe what to measure. No usage or prices are preset.
+(() => {
+  "use strict";
+
+  function guide(page, scope, extras = [], count) {
+    const source = page.startsWith("https://") ? page : "https://azure.microsoft.com/en-us/pricing/details/" + page + "/";
+    const entry = {source, scope, extras: Object.freeze(extras)};
+    if (count) entry.count = count;
+    return Object.freeze(entry);
+  }
+
+  function meter(label, unit, hint, service) {
+    const entry = {label, unit, hint};
+    if (service) entry.service = service;
+    return Object.freeze(entry);
+  }
+
+  const ingestion = meter("Log ingestion", "GB",
+    "Enter separately billed logs by workspace and table plan. Exclude any volume covered by this service or another row.", "Log Analytics");
+  const publicIP = meter("Public IP addresses", "address-hour",
+    "Count chargeable address hours by SKU. Exclude any address already covered by a prefix or another row.", "Public IP");
+  const replica = meter("Replica storage", "GB-month",
+    "Enter average billable storage by tier and redundancy. Exclude capacity already counted as disks.", "Blob Storage");
+  const transactions = meter("Replication transactions", "10K replication operations",
+    "Group billable storage operations by type and tier in tens of thousands. Confirm the storage quote uses this unit.");
+  const disks = meter("Persistent disks", "disk-month",
+    "Count OS and data disks by size and tier. Exclude disks already priced with the VM or on a separate row.", "Managed Disks");
+
+  globalThis.ChargesNetwork = Object.freeze({
+    __proto__: null,
+    "Bandwidth": guide("bandwidth",
+      "Quote Internet egress per GB by source, routing choice and volume band. Apply the eligible first 100 GB once per monthly billing scope. Check service-specific transfer pricing first.", [
+        meter("Inter-region transfer", "GB inter-region outbound",
+          "Use the source and destination rate for separate inter-region traffic. Exclude any GB already covered by peering or another transfer row.")
+      ]),
+    "ExpressRoute": guide("expressroute",
+      "Quote Standard 1 Gbps metered circuit-months by peering location. The fixed fee covers both ports and inbound data. Local and unlimited circuits have different transfer terms.", [
+        meter("Metered data transfer", "GB metered outbound",
+          "Total outbound GB for the metered circuit by ExpressRoute zone. Exclude traffic covered by an unlimited plan."),
+        meter("Provider connectivity", "provider-month",
+          "Add only a separately quoted monthly connectivity fee. Check the provider agreement for other charges."),
+        meter("Virtual network gateway", "gateway-hour",
+          "Count each deployed gateway once by SKU, including when several circuits share it.", "ExpressRoute Gateway")
+      ]),
+    "ExpressRoute Gateway": guide("expressroute",
+      "Use ErGw1AZ provisioned gateway-hours at the regional rate. For ErGwScale, obtain a separate scale unit quote and enter scale unit-hours in place of fixed gateway-hours.", [
+        meter("Connected circuit", "circuit-month",
+          "Count each circuit once across all linked gateways. Check the circuit guide for metered outbound data.", "ExpressRoute")
+      ]),
+    "Network Watcher": guide("network-watcher",
+      "Quote virtual network flow logs per GB collected. Apply the eligible 5 GB monthly allowance once across the relevant networks. Retained log volume and analytics have separate meters.", [
+        meter("Flow log storage", "GB-month",
+          "Average retained log GB by storage tier and redundancy. Check the storage account for write transactions.", "Blob Storage"),
+        meter("Traffic Analytics", "GB processed",
+          "Choose one processing interval for each flow. The Traffic Analytics price includes its Log Analytics cost."),
+        meter("Network diagnostics", "diagnostic check",
+          "Count checks per instance, including scale set packet capture. Apply the eligible 1,000 monthly checks once."),
+        meter("Connection Monitor", "test-month",
+          "Count tests per instance. Apply the first 10 eligible tests once and use the marginal rate for each later band."),
+        meter("Other network analytics", "GB",
+          "Enter only independent DNS or application gateway log ingestion. Exclude logs covered by Traffic Analytics.", "Log Analytics")
+      ]),
+    "Public IP": guide("ip-addresses",
+      "Standard static IPv4 has one address-hour fee from the second hour until deletion, even on a deallocated VM. Quote prefixes separately per IP from creation and check the BYOIP exemption."),
+    "Route Server": guide("route-server",
+      "Quote deployment hours per Route Server. If route maps are deployed, check the applicable deployment SKU before pricing. Verify software version for branch and circuit connections.", [
+        meter("Additional routing infrastructure", "routing unit-hour",
+          "Sum extra unit-hours above 4,000 VMs across the local and peered networks. Check each additional 1,000-VM block."),
+        meter("NVA route maps", "NVA route map connection-hour",
+          "Sum hours of network virtual appliance connections with route maps applied."),
+        meter("Site-to-site connections", "S2S connection unit-hour",
+          "Count branch site connection unit-hours only for the upgraded Route Server software that bills them."),
+        meter("ExpressRoute connections", "ExpressRoute connection unit-hour",
+          "Use billed connection units by hour only on eligible upgraded Route Servers. Check circuit fees separately.")
+      ]),
+    "Traffic Manager": guide("traffic-manager",
+      "Enter DNS queries in millions per profile. Use a separate marginal rate above one billion monthly queries in the billing scope. Split Azure and external endpoints for each health check rate.", [
+        meter("Basic endpoint monitoring", "monitored endpoint-month",
+          "Count monitored Azure or external endpoints by type. Keep nested endpoints separate."),
+        meter("Fast health checks", "fast check endpoint-month",
+          "Add the interval surcharge only where fast probing is enabled. Match the endpoint type."),
+        meter("HTTPS health checks", "HTTPS check endpoint-month",
+          "Use the HTTPS add-on rate for each endpoint with HTTPS monitoring, split by endpoint type."),
+        meter("Nested profiles", "nested endpoint-month",
+          "Count nested profiles used as endpoints. Review queries billed on the child profiles separately."),
+        meter("Real User Measurements", "million measurements",
+          "Count millions of regional measurements only if Real User Measurements is enabled."),
+        meter("Traffic View", "million data points",
+          "Enter millions of data points processed for Traffic View, separate from DNS queries.")
+      ]),
+    "Virtual Network Manager": guide("virtual-network-manager",
+      "Quote VNet-hours only for managed networks with deployed configurations. Check older managers for subscription-based billing, which replaces this meter.", [
+        meter("Network verifier", "reachability analysis run",
+          "Count each reachability analysis run in the verifier workspace."),
+        meter("IP address management", "active IP-hour",
+          "Sum hours of active addresses associated with NICs in networks linked to a managed IP pool."),
+        meter("Peering traffic", "GB",
+          "Enter source outbound GB for created peerings. Review destination ingress in the peering guide and avoid duplicate transfer rows.", "Virtual Network Peering")
+      ]),
+    "Virtual Network Peering": guide("virtual-network",
+      "Use outbound GB per source for a regional peer. For global peering, quote each end by zone. Record reverse traffic separately with source and destination swapped.", [
+        meter("Destination ingress", "GB peering inbound",
+          "Use the same one-way volume at the destination ingress rate. Check for an existing inbound row at that peer.")
+      ]),
+    "Virtual WAN": guide("virtual-wan",
+      "Price each Standard hub-hour once. Check the hub offer for route maps or third-party integration. Quote hub gateways, network appliances and secured hub meters by region and tier.", [
+        meter("Hub data processing", "GB hub processing",
+          "Use GB processed by the Standard hub. Check separate regional transfer and peering charges."),
+        meter("Site-to-site gateway scale", "S2S scale unit-hour",
+          "Sum provisioned 500 Mbps scale units across hours for aggregate branch site bandwidth."),
+        meter("Site-to-site connections", "S2S connection-hour",
+          "Count branch site connection units for each hour deployed at the hub."),
+        meter("Point-to-site gateway scale", "P2S scale unit-hour",
+          "Sum provisioned 500 Mbps point-to-site units across deployment hours."),
+        meter("Point-to-site connections", "P2S connection-hour",
+          "Use billed point-to-site connection units for each deployment hour."),
+        meter("ExpressRoute gateway scale", "ExpressRoute scale unit-hour",
+          "Sum 2 Gbps units by hour. Check the incremental price for units six through ten separately."),
+        meter("ExpressRoute connections", "ExpressRoute connection-hour",
+          "Sum connection units per deployment hour. Review any separately billed ExpressRoute circuits."),
+        meter("Additional routing infrastructure", "routing unit-hour",
+          "Count extra routing units by hour above 2,000 connected VMs across all attached networks in 1,000-VM blocks."),
+        meter("Network virtual appliance", "NVA unit-hour",
+          "Sum deployed 500 Mbps infrastructure units by hour. Check the vendor license separately."),
+        meter("Firewall appliance traffic", "GB firewall NVA processing",
+          "Use only load balancer processing for a firewall NVA. Check for duplicate appliance traffic rows."),
+        meter("Secured hub firewall", "secured hub firewall-hour",
+          "Quote the selected secured hub firewall tier per deployment hour. Exclude duplicate standalone firewall rows."),
+        meter("Secured hub firewall traffic", "GB secured hub firewall processing",
+          "Use GB processed by the secured hub firewall at its own tier rate. Exclude traffic already priced on a firewall row.")
+      ]),
+    "VPN Gateway": guide("vpn-gateway",
+      "Price VpnGw1AZ gateway-hours while provisioned. Check each hour for concurrent tunnel overages per gateway before summing. Other SKUs can have different tunnel limits.", [
+        meter("Additional site-to-site tunnels", "S2S tunnel-hour",
+          "Sum only simultaneous tunnels above the first 10 in each hour on VpnGw1AZ, up to 30 total."),
+        meter("Additional point-to-site connections", "P2S connection-hour",
+          "Sum only simultaneous connections above 128 each hour on VpnGw1AZ, up to 250 total."),
+        meter("Inter-VNet transfer", "GB outbound inter-VNet",
+          "Sum outbound GB between VPN-connected networks by source zone. Exclude inbound traffic."),
+        meter("Point-to-site egress", "GB",
+          "Price outbound P2S GB at the applicable bandwidth rate. Check for shared allowances and existing egress rows.", "Bandwidth"),
+        publicIP
+      ]),
+
+    "Managed Prometheus": guide("monitor",
+      "Quote ingestion in groups of 10 million samples per workspace. Ingestion includes 18 months of retention. Use the query processing meter for PromQL reads.", [
+        meter("Query processing", "10M query samples",
+          "Sum data points processed across PromQL queries in tens of millions. Include repeated reads by dashboards and rules.")
+      ]),
+    "Managed Grafana": guide("managed-grafana",
+      "Count two Standard units for X1 or four for X2, then enter hours per unit. Check eligibility for the first 30 days on one new instance per subscription before pricing.", [
+        meter("Zone redundancy", "zone redundancy unit-hour",
+          "For enabled instances, count one redundancy unit for X1 or two for X2 per billable hour."),
+        meter("Active users", "active user-month",
+          "Count each active user, service account or API key once per calendar month across all instances in the subscription.")
+      ]),
+    "Automation": guide("automation",
+      "Sum runbook minutes by account. Apply the eligible 500 monthly minutes once. Check all free units against the offer since flat discounts and fixed monthly credits can exclude them.", [
+        meter("Watchers", "watcher-hour",
+          "Sum watcher run hours. Apply the eligible 744-hour allowance once per monthly billing scope."),
+        meter("Non-Azure configuration nodes", "registered node-month",
+          "Prorate registered non-Azure nodes hourly. Check eligibility for the first five nodes and exclude free Azure nodes."),
+        ingestion
+      ]),
+    "Site Recovery": guide("site-recovery",
+      "Use the monthly average of daily protected instance counts per group, excluding each instance’s first 31 days. Quote replication storage, operations and transfer even during those days.", [
+        disks, replica, transactions,
+        meter("Recovery point storage", "GB-month",
+          "Use consumed snapshot capacity by disk type and redundancy. Keep replica disks separate.", "Disk Snapshots"),
+        meter("Replication egress", "GB inter-region outbound",
+          "Use compressed GB sent between regions at the applicable route rate. Check for an existing transfer row."),
+        meter("Recovery compute", "hour",
+          "Enter actual or planned VM run hours for drills and failover by target region, size and OS.", "Virtual Machines")
+      ], "Count replication groups and enter average paid protected instances per group."),
+    "Azure Arc": guide("azure-arc",
+      "Quote Essential Machine Management preview per server-month. Core inventory is free. Check Windows benefits and Defender for Servers Plan 2 coverage. Update Manager is included in the bundle.", [
+        meter("Defender for Servers", "server-hour",
+          "Count Plan 1 hours only if purchased separately. Recheck bundle eligibility if using Plan 2.", "Defender for Cloud"),
+        ingestion
+      ]),
+    "Update Manager": guide("azure-update-management-center",
+      "Quote one server-day for each day an Arc server is connected and managed. Exclude Azure VMs and coverage from Azure Local, eligible ESUs, Defender for Servers Plan 2 or a management bundle."),
+    "Azure Migrate": guide("azure-migrate",
+      "Quote extended server replication per instance-month after each machine’s first 180 days. Check storage, transactions and transfer from day one. Confirm any separate partner licensing.", [
+        replica, transactions,
+        meter("Replication data transfer", "GB",
+          "Enter only separately billed outbound GB by route. Exclude free inbound traffic and existing transfer rows.", "Bandwidth"),
+        meter("Agent-based dependency analysis", "GB",
+          "Use separately billed workspace ingestion for agent-based dependency visualization. Exclude agentless analysis.", "Log Analytics")
+      ]),
+
+    "Azure DevOps": guide("devops",
+      "Quote Basic user-months per organization. Exclude entitled subscribers and apply the five free Basic seats once. Check multi-organization billing before counting shared users.", [
+        meter("Basic with Test Plans", "user-month",
+          "Count only paid Test Plans users. Remove those users from the Basic seat count.", "Test Plans"),
+        meter("Additional parallel jobs", "job-month",
+          "Count paid parallel jobs per organization. Split Microsoft-hosted and self-hosted offers.", "Azure Pipelines"),
+        meter("Artifacts storage", "GiB-month",
+          "Average billable package storage per organization. Apply the 2 GiB allowance once and check each higher band."),
+        meter("Code Security", "Code Security committer-month",
+          "Count distinct billable committers in repositories where Code Security is enabled."),
+        meter("Secret Protection", "Secret Protection committer-month",
+          "Use the separately billed committer count for repositories with Secret Protection enabled.")
+      ], "Count organizations and enter Basic user-months per organization. Separate different entitlements."),
+    "Azure Pipelines": guide("devops",
+      "Quote paid parallel job-months per organization by hosting type. Verify granted jobs and limits on included minutes. Per-minute offers use separate terms in place of job pricing.", [
+        meter("Self-hosted agent compute", "hour",
+          "Only add Azure VM hours for independently provisioned self-hosted agents. Check disk costs separately.", "Virtual Machines")
+      ]),
+    "Test Plans": guide("devops",
+      "Quote Basic with Test Plans per paid user-month in each organization. Basic access is included. Exclude eligible subscription seats and avoid counting the same users in Azure DevOps Basic."),
+    "DevTest Labs": guide("devtest-lab",
+      "Lab management is free. Quote actual lab VM-hours by size, OS, license and region. Exclude duplicate Virtual Machines rows. Check separately billed networking.", [
+        disks,
+        meter("Custom template storage", "GB-month",
+          "Use average stored capacity for custom image VHDs at the applicable storage rate. Exclude OS disks on other rows.", "Blob Storage"),
+        meter("Lab secret operations", "10K operations",
+          "Count separately billed vault calls for repository credentials in tens of thousands.", "Key Vault")
+      ]),
+    "Load Testing": guide("load-testing",
+      "Per run, multiply 10 users per engine by runtime in minutes (minimum 10) and divide by 60. Use the larger of that minimum and actual virtual user-hours. Check the rate above 10,000 hours.", [
+        meter("Playwright cloud browsers", "browser test minute",
+          "Only for separate Playwright runs. Convert cloud browser seconds to minutes by OS and check trial eligibility.")
+      ], "Count test suites and enter total billable virtual user-hours per suite after each run’s minimum."),
+    "Chaos Studio": guide("chaos-studio",
+      "Quote action-minutes per experiment. Sum billable durations for each action, including simultaneous actions. Check target resource changes and diagnostics for separate costs.", [
+        meter("Additional VM runtime", "hour",
+          "Only add extra VM hours incurred by the experiment, such as independently billed scale-out.", "Virtual Machines"),
+        ingestion
+      ]),
+
+    "Key Vault": guide("key-vault",
+      "Quote ordinary Standard operations in tens of thousands. Separate advanced keys and renewals. For Premium HSM keys, verify a separate schedule for active key versions and operations.", [
+        meter("Advanced software key operations", "10K advanced key operations",
+          "Group RSA 3072, RSA 4096 and ECC operations in tens of thousands. Remove them from ordinary operations."),
+        meter("Certificate renewals", "renewal request",
+          "Count certificate renewal requests separately. Check the issuer agreement for certificate purchases."),
+        meter("Automated rotations", "scheduled key rotation",
+          "Count scheduled key rotations at the rotation rate. Verify any separately metered key operations.")
+      ]),
+    "Confidential Ledger": guide("confidential-ledger",
+      "Use one ledger instance-hour for the three-node deployment. The first 100 GB of storage is included per ledger. Check availability and obtain the rate in the selected region.", [
+        meter("Additional ledger storage", "GB-month",
+          "Enter average capacity above 100 GB per ledger. Avoid deducting that allowance again from the excess volume.")
+      ]),
+    "DDoS Protection": guide("ddos-protection",
+      "Quote Network Protection per plan-month across linked networks and subscriptions in a tenant. Skip IP Protection for the same resources. Check protected Application Gateway WAF benefits.", [
+        meter("Additional protected IPs", "protected IP-month",
+          "Count covered public IP resources across the plan. Apply the first 100 once per plan before pricing excess IPs.")
+      ]),
+    "Defender for Cloud": guide("defender-for-cloud",
+      "Quote protected server-hours under Plan 1 or Plan 2 for each server. Check trials and prepaid commitments first. Verify each additional workload plan and its own billing unit.", [
+        // https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-storage-introduction
+        meter("Defender for Storage", "storage account-month",
+          "Count protected account-months on the current per-account plan. Check separately for classic transaction pricing."),
+        meter("High-volume storage transactions", "million excess storage transactions",
+          "Sum only the excess above 73 million monthly transactions for each protected account, in millions."),
+        meter("Blob malware scanning", "GB scanned",
+          "Use scanned blob GB for the optional add-on. Check scanning caps and include usage from day one of the trial."),
+        meter("Defender for Containers", "worker vCore-hour",
+          "Quote protected Kubernetes worker vCore-hours. Check the licensed plan and exclude control plane capacity."),
+        meter("Excess image assessments", "image digest scan",
+          "Count scans above the monthly allowance of 20 per charged vCore based on prior-month usage. Check zero-core environments."),
+        meter("Defender for Key Vault", "protected vault-month",
+          "Count protected vaults for the selected month. Check existing coverage and any trial allowance."),
+        meter("Defender for AI Services", "1K protected tokens",
+          "Group protected tokens by the thousand under the selected plan. Verify trial limits and exclude model inference fees.")
+      ]),
+    "DNS Security Policy": guide("dns",
+      "Quote millions of DNS queries evaluated while rules are configured. Check any underlying DNS zones and resolver endpoints separately from policy pricing.", [
+        meter("Domain lists", "1K listed domains-month",
+          "Use thousands of domains per list. Prorate by enabled hours if a list is discontinued before month-end."),
+        meter("Hosted zones", "zone-month",
+          "Count only separately hosted DNS zones. Check whether the existing DNS inventory already includes them.", "DNS")
+      ]),
+    "Firewall Manager": guide("firewall-manager",
+      "Policy Analytics is billed by enabled hour per policy regardless of firewall count. Divide enabled hours by 730 for a policy-month quote. Check separately deployed firewall and hub costs.", [
+        meter("Shared firewall policy", "policy-region-month",
+          "For each policy associated with multiple firewalls, count affected regions once. Review base and child policies separately."),
+        meter("Firewall deployment", "deployment-hour",
+          "Use standalone firewall deployment hours by SKU. Check processing charges in the firewall guide and exclude secured hub duplicates.", "Firewall"),
+        meter("Third-party hub integration", "integrated hub-hour",
+          "Only add separately billed secured hub integration hours. Check the hub offer and third-party agreement first.")
+      ], "Count policies with analytics enabled. Enter the fraction of a quoted month per policy."),
+    "Managed HSM": guide("key-vault",
+      "Quote Standard B1 per provisioned pool-hour. Use the pool fee once per billable pool. Premium vault key-months and per-operation vault pricing are separate offers."),
+    // https://learn.microsoft.com/en-us/azure/sentinel/billing
+    "Microsoft Sentinel": guide("azure-sentinel",
+      "Quote simplified Analytics pay-as-you-go per billable GB after benefits. This covers Log Analytics ingestion for those records. Check classic and commitment offers separately.", [
+        meter("Extended analytics retention", "GB-month analytics retention",
+          "Use average analytics capacity beyond the included 90 days at the applicable retention rate. Exclude lake-only days."),
+        meter("Lake-only ingestion", "GB lake-only ingestion",
+          "Quote ingestion for lake-only tables. Exclude records mirrored from Analytics."),
+        meter("Lake-only processing", "GB lake-only processing",
+          "Use billable ingestion GB processed on lake-only tables. Exclude records sent to both tiers."),
+        meter("Data lake retention", "compressed GB-month",
+          "Enter billable lake storage after analytics retention, applying the quoted six-to-one compression once."),
+        meter("Data lake queries", "GB scanned",
+          "Use uncompressed GB scanned by lake queries and KQL jobs. Check repeated reads separately."),
+        meter("Data lake compute", "compute-hour",
+          "Multiply active notebook or graph job hours by allocated cores. Confirm the compute pool and applicable rate.")
+      ]),
+
+    // https://azure.microsoft.com/en-us/pricing/details/load-balancer/
+    "Entra Domain Services": guide("microsoft-entra-ds",
+      "Quote each managed domain by SKU and hour. The Standard instance includes two domain controllers. Check separately billed IP and Standard load balancer resources.", [
+        publicIP,
+        meter("Standard load balancer bundle", "rule bundle-hour",
+          "Count one initial bundle per hour with any billable rules. It covers the first five. Skip hours with only inbound NAT rules."),
+        meter("Additional load balancing rules", "rule-hour",
+          "Count billable rules above the first five on each balancer per hour. Exclude inbound NAT rules.", "Load Balancer"),
+        meter("Load balancer traffic", "GB load balanced",
+          "Use billable inbound and outbound GB processed by the load balancer. Check for existing network rows.")
+      ]),
+    // https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing
+    "Entra External ID": guide("microsoft-entra-external-id",
+      "Quote Basic monthly active users across all tenants linked to a subscription. Apply the 50,000 eligible users once per subscription. Premium add-ons have independent eligibility and usage.", [
+        meter("SMS authentication", "SMS verification attempt",
+          "Count phone verification attempts by destination country band, including unsuccessful attempts."),
+        meter("Guest ID Governance", "governed guest MAU",
+          "Count eligible active guests using governance features in workforce tenants. Exclude the Basic allowance."),
+        meter("Global Secure Access for guests", "GSA guest MAU",
+          "Use eligible active business guests covered by Private Access, subject to the product terms."),
+        meter("Go-Local data residency", "Go-Local MAU",
+          "Check the quote for active users in eligible external tenants with Go-Local enabled in Australia or Japan.")
+      ], "Count subscriptions and enter monthly active users across all linked tenants per subscription."),
+    "Entra ID": guide("https://www.microsoft.com/en-us/security/microsoft-entra-pricing",
+      "Quote P1 per licensed user-month at the applicable commitment term. Exclude rights already included with Microsoft 365 or a higher tier. Sign-ins have no separate P1 seat fee."),
+    "Entra Workload ID": guide("https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-faqs",
+      "Quote Premium identity-months for eligible apps and service principals using premium features. Check the managed identity access review exception and the tenant’s licensing inventory.", [
+        meter("Access reviewers", "user-month",
+          "Quote Entra ID P2 for reviewers who lack coverage. Confirm the SKU is P2 before pricing.", "Entra ID")
+      ])
+  });
+
+  if (typeof module !== "undefined" && module.exports) module.exports = globalThis.ChargesNetwork;
+})();

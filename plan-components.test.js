@@ -15,7 +15,9 @@ const { review, apply } = require("./docs/plan-answers.js");
 
 test("the same read-only companion catalog loads in a browser without Node or network access", () => {
   const context = {};
-  runInNewContext(readFileSync(require.resolve("./docs/retail-extras.js"), "utf8"), context);
+  for (const file of ["retail-extras","charges-apps","charges-data","charges-network"]) {
+    runInNewContext(readFileSync(require.resolve("./docs/"+file+".js"), "utf8"), context);
+  }
   runInNewContext(readFileSync(require.resolve("./docs/plan-components.js"), "utf8"), context);
   assert.deepEqual(JSON.parse(JSON.stringify(context.PlanComponents)), JSON.parse(JSON.stringify(components)));
   assert.deepEqual({ ...context.PlanCountChecks }, { ...countChecks });

@@ -16,12 +16,12 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 104 extra charges for 43 guides, with 33 quantity checks. The
+- [x] Offer 361 extra charges for 126 guides, with 58 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
-- [x] Exercise all 135 starting meters and 104 optional charges in a
+- [x] Exercise all 135 starting meters and 361 optional charges in a
   [10,000-row browser test](check_catalog.py). Synthetic inputs produced
   the same $15,149.32 monthly total in CSV and Excel with every ID intact.
 - [x] Check mismatched currencies, usage units and billing quantities on
@@ -31,18 +31,26 @@ private inventories, credentials and price data outside the repository.
 - [x] Warn when selected charges overlap existing meters. Preserve parent
   services through renamed rows and require review before repeating usage
   on matching generated charges in [bulk edits](check_overlap.py).
-- [ ] Extend related charges and quantity checks to every applicable guide.
-  Test regional, tiered, shared and commitment pricing separately. Verify
-  coverage per scenario before describing an estimate as complete.
-- [x] Match 280 SKU and unit combinations for 41 guides plus Linux VM
+- [x] Review the starting offer and optional meters for all 135 guides.
+  The nine single-meter cases have explicit scope notes. Verify the editor
+  and Cost checks worksheet in [Chromium](check_companions.py).
+- [ ] Verify additional scenarios for each guide, including regional
+  restrictions, commitments and licenses. Distinguish user confirmation
+  from automatic checks before describing the whole estimate as complete.
+- [x] Match 288 SKU and unit combinations for 45 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [ ] Verify more live combinations by service and region, including
   databases and AI deployments. Collect explicit pricing evidence for each
   profile. Keep ambiguous, throttled and unsupported requests unpriced.
-- [ ] Support graduated and shared pricing after validating the billing
-  scope. Include a worked tier-boundary example with repeated resources.
+- [x] Support shared monthly marginal rates for an explicitly named scope.
+  Check compatible meters, scope changes, exact billing boundaries, repeat
+  imports and stable allocation in [tier tests](tier-pricing.test.js) and
+  a [worked browser example](check_groups.py). Verify Private Link in
+  both directions, Traffic Manager Azure Endpoint and DNS public queries.
+- [ ] Verify further graduated offers. Keep daily-prorated hosted zone
+  fees and offers missing expected bands out of automatic tier matching.
 - [ ] Reconcile the name index with new Microsoft releases. Keep unlisted
   services and source text editable when mappings change.
 
@@ -121,7 +129,7 @@ Blob Storage
   Tested every registered name and alias through paste and import, keyboard
   search, multi-category selection, template creation and prices left blank.
 
-- [ ] **WEB-16 · Expand related meters within each service.**
+- [x] **WEB-16 · Expand related meters within each service.**
   Offer optional companion rows with their own units. Start with container
   memory and requests, OpenAI cached and output tokens, and database storage.
   Check for existing rows before adding charges and keep rates unfilled.
@@ -142,7 +150,7 @@ Blob Storage
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
 
-- [ ] **WEB-07 · Recheck a price when its billing details change.**
+- [x] **WEB-07 · Recheck a price when its billing details change.**
   Keep the source and date of a rate with the saved plan. Mark a manual or
   imported rate for confirmation after a change of region, SKU or billing
   unit. Preserve a price when only a display label changes. Cover a confirmed
@@ -154,6 +162,9 @@ Blob Storage
   Use a fictional allowance of 5 GB and two 4 GB rows. Exactly 3 GB must
   remain billable regardless of row order. Separate months must reset the
   allowance. Flag inconsistent groups before producing a full estimate.
+
+  One-month grouping and the 5 GB example pass in `tier-pricing.test.js`.
+  Explicit month boundaries across periods remain open.
 
 ## Later · Local scripts and optional chat
 

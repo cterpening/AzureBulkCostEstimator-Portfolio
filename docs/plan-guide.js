@@ -115,10 +115,13 @@
       const standard = Object.hasOwn(services, row.service) && services[row.service][0] === row.unit;
       const guide = standard ? guides[row.service] : guides["Custom meter"];
       const add = (field, question, hint) => {
-        if (row[field] !== null && row[field] !== "") return;
+        if (field !== "scope" && row[field] !== null && row[field] !== "") return;
         open.push({ id: row.id, name: row.name, origin: row.origin || "Plan row " + (index + 1),
           service: row.service, unit: row.unit, region: row.region, sku: row.sku, field, question, hint });
       };
+      if (row.scopeIssue && row.quantity !== null && row.usage !== null && row.rate !== null && row.unit) {
+        add("scope", "Check pricing group " + row.scope, row.scopeIssue);
+      }
       add("unit", "Which billing unit appears on the offer?", "Confirm the service, tier and unit before pricing this row.");
       add("quantity", `How many ${guide.quantity==='VMs'?'VMs':guide.quantity[0].toLowerCase()+guide.quantity.slice(1)} are in this group?`,
         "Count matching resources in your inventory or deployment design. Separate different regions, SKUs and units.");

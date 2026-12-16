@@ -109,7 +109,18 @@ def run_evidence(new, upload, download, submit):
             "name": f"Test {index}",
             "service": rule["service"],
             "quantity": 1,
-            "region": "Global" if rule.get("global") is True else "eastus",
+            "region": rule.get("zone")
+            or ("Global" if rule.get("global") is True else "eastus"),
+            **(
+                {
+                    "scope": f"test-{index}",
+                    "bands": " | ".join(
+                        f"{minimum}=0.000000001" for minimum in rule["thresholds"]
+                    ),
+                }
+                if rule.get("thresholds")
+                else {}
+            ),
             "sku": rule["sku"],
             "unit": rule["unit"],
             "usage": 5000000,

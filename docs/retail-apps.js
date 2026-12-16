@@ -71,7 +71,7 @@
 
   // These are audio-only input minutes. A video preset needs its own row.
   // https://azure.microsoft.com/en-us/pricing/details/video-indexer/
-  const audio = group("AI Video Indexer", "Foundry Tools", "Azure Video Indexer", "input minute", "1");
+  const audio = group("AI Video Indexer", "Foundry Tools", "Azure Video Indexer", "audio indexing input minute", "1");
   for (const preset of ["Basic Audio Indexing Analysis", "Standard Audio Analysis", "Advanced Audio Indexing Analysis"]) {
     audio(preset, preset, preset + " Input Content Minutes");
   }

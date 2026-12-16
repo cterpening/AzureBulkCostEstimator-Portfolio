@@ -189,7 +189,7 @@ def _batch(new, upload, download, submit):
     pg.select_option("#retail-tab", "failed")
     issues = pg.inner_text("#retail-list")
     assert pg.locator(".retail-group").count() == 4
-    for failure in ("flat", "24 hours", "Example lookup failure", "No result returned"):
+    for failure in ("primary USD consumption meter", "24 hours", "Example lookup failure", "No result returned"):
         assert failure in issues, issues
     pg.select_option("#retail-tab", "matched")
     pg.check("#retail-all")
