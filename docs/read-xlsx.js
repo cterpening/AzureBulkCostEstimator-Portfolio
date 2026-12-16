@@ -117,6 +117,12 @@
     }
     if (type === "b") return text === "1" ? "TRUE" : "FALSE";
     check(["n", "str", "d"].includes(type), "Unsupported cell type.");
+    // Some writers serialize 0.07 as 0.07000000000000001. Accept only
+    // floating-point noise within an ulp, never round genuine extra precision.
+    if (type === "n" && /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) {
+      const n = Number(text), candidate = Math.round(n * 1e6) / 1e6;
+      if (n > 0 && n <= 1e9 && Math.abs(n - candidate) <= Math.min(Number.EPSILON * n, 1e-10)) return String(candidate);
+    }
     // Excel often stores tiny rates such as 0.000001 in exponential notation.
     if (type === "n" && /e/i.test(text) && Number.isFinite(Number(text)) && Number(text) !== 0) {
       return String(Number(text));

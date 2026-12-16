@@ -63,36 +63,41 @@
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    return { values, sample: source === "sample" };
+    return { values, source };
   }
 
-  // Only the original, unedited quote can retain lookup provenance.
-  function assign(row, field, value, source) {
-    row[field] = value;
-    if (field === "rate") row.source = source === "sample" ? "sample" : "manual";
-    else if (row.source === "lookup" && billing.has(field)) row.source = "manual";
+  function replaceRate(row, rate, source) {
+    row.rate = rate;
+    row.source = source;
+    delete row.previousRate;
+    delete row.checkedAt;
+    delete row.validUntil;
   }
 
   function review(currentRows, headerCells, records) {
     const mapping = columns(headerCells);
     if (!records.length || records.length > 10000) throw new Error("Return between 1 and 10,000 input rows.");
-    const rows = currentRows.map(model.validateRow);
-    const current = new Map(rows.map(row => [row.id, row]));
-    if (rows.length !== current.size) throw new Error("Duplicate row ID in the current plan.");
+    const current = new Map(currentRows.map(row => [row.id, model.validateRow(row)]));
+    if (currentRows.length !== current.size) throw new Error("Duplicate row ID in the current plan.");
     const locations = new Map(), sampleInputs = new Set();
     const updates = [], additions = [], unchanged = [], conflicts = [];
-    const draft = { region: "", sku: "", quantity: null, usage: null, included: 0, rate: null, source: "missing" };
+    const draft = { region: "", sku: "", unit: "", quantity: null, usage: null, included: 0, rate: null, source: "missing" };
 
     for (const { number, cells } of records) {
       try {
-        const { values, sample } = answers(cells, mapping);
+        const { values, source } = answers(cells, mapping);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
-        if (sample) sampleInputs.add(id);
+        if (source === "sample") sampleInputs.add(id);
         const row = current.get(id);
-        // Validate even values that would initially be held back as conflicts.
-        const incoming = model.validateRow({ ...(row || draft), ...values });
+        // Validate proposed values together without pricing a different meter
+        // at a withheld rate or attaching an old lookup date to a new price.
+        let candidate = { ...(row || draft), ...values };
+        const meterChanges = row ? [...billing].filter(field => row[field] !== candidate[field]) : [];
+        if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source);
+        else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
+        const incoming = model.validateRow(candidate);
         if (!row) {
           additions.push(incoming);
           continue;
@@ -101,44 +106,81 @@
         const priorConflicts = conflicts.length;
         // A number supplied for a different SKU, unit, region or service
         // may be wrong for the retained meter, even if it fills a blank.
-        const differentMeter = [...billing].some(field => row[field] && row[field] !== incoming[field]);
+        const differentMeter = meterChanges.some(field => row[field] !== "");
+        const filledMeter = meterChanges.some(field => row[field] === "");
+        const hadPrice = row.rate !== null;
         for (const field of Object.keys(values)) {
           if (field === "source" || field === "id") continue;
           const before = row[field], after = incoming[field];
-          if (before === after) continue;
+          // A blank source or an unchanged lookup label is not a request
+          // to relabel the same quote as manual. A new meter needs consent
+          // even when the returned sheet repeats the original price.
+          if (before === after) {
+            const sameSource = !source || source === row.source || incoming.source === row.source;
+            if (field !== "rate" || (!meterChanges.length && sameSource)) continue;
+          }
           const billingConflict = differentMeter && numbers.has(field);
-          if (!billingConflict && (before === null || before === "")) {
-            assign(row, field, after, incoming.source);
+          // Reimporting a sheet must not silently reinstate a held price.
+          const pendingRate = field === "rate" && row.previousRate;
+          if (!billingConflict && !pendingRate && (before === null || before === "")) {
+            if (field === "rate") replaceRate(row, after, incoming.source);
+            else row[field] = after;
             changed = true;
           } else {
             const conflict = { id, name: row.name, field, before, after };
             if (billingConflict) conflict.billingConflict = true;
-            if (field === "rate" && incoming.source === "sample") conflict.source = "sample";
+            if (field === "rate") {
+              conflict.beforeSource = row.source;
+              conflict.afterSource = incoming.source;
+              if (incoming.source === "sample") conflict.source = "sample";
+            }
             conflicts.push(conflict);
           }
         }
-        if (changed) updates.push(row);
+        if (filledMeter && hadPrice) current.set(id, model.holdPrice(row, "meter"));
+        if (changed) updates.push(current.get(id));
         else if (conflicts.length === priorConflicts) unchanged.push(row);
       } catch (cause) {
         throw new Error(`Row ${number}. ${cause.message}`, { cause });
       }
     }
+    if (current.size + additions.length > 10000) throw new Error("The combined plan would exceed 10,000 rows.");
+    const rows = [...current.values()];
     const absent = rows.filter(row => !locations.has(row.id));
-    if (rows.length + additions.length > 10000) throw new Error("The combined plan would exceed 10,000 rows.");
     rows.push(...additions);
     model.calculate({ name: "Preview", budget: null, rows });
     return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs };
   }
 
-  function apply(preview, selected = new Set()) {
-    const rows = preview.rows.map(row => ({ ...row }));
-    const byId = new Map(rows.map(row => [row.id, row]));
-    for (const index of selected) {
-      const { id, field, after, source } = preview.conflicts[index];
-      assign(byId.get(id), field, after, source);
+  function apply(preview, selected) {
+    const byId = new Map(preview.rows.map(row => [row.id, { ...row }]));
+    // Process meter choices first, independent of checkbox order.
+    const choices = new Set(selected);
+    const skipped = new Map();
+    for (const [index, { id, field, after }] of preview.conflicts.entries()) {
+      if (!billing.has(field)) continue;
+      if (choices.has(index)) {
+        const row = model.holdPrice(byId.get(id), "meter");
+        row[field] = after;
+        byId.set(id, row);
+      } else {
+        if (!skipped.has(id)) skipped.set(id, []);
+        skipped.get(id).push(headings[field]);
+      }
+    }
+    for (const index of choices) {
+      const { id, field, after, afterSource } = preview.conflicts[index];
+      if (billing.has(field)) continue;
+      if (numbers.has(field) && skipped.has(id)) {
+        throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck ${headings[field]}.`);
+      }
+      const row = byId.get(id);
+      if (field === "rate") replaceRate(row, after, afterSource);
+      else row[field] = after;
     }
     // A mix of old and new answers can exceed the safe cost limits even
     // when both complete versions were individually valid.
+    const rows = [...byId.values()];
     model.calculate({ name: "Import", budget: null, rows });
     return rows;
   }

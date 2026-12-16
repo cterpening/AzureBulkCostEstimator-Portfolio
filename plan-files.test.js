@@ -95,7 +95,7 @@ test("accept BOM, quoted and reordered fields, optional Source, blanks and real 
   ].join("\r\n"));
   assert.deepEqual(rows[0], {
     id: "csv-1", name: 'DB, "North"', service: "SQL", sku: "Example", region: "eastus",
-    unit: "hour", rate: .123456, quantity: 2, included: 2.25, usage: 10, source: "lookup"
+    unit: "hour", rate: .123456, quantity: 2, included: 2.25, usage: 10, source: "manual"
   });
   assert.equal(new Set(rows.map(item => item.id)).size, 3);
   assert.equal(rows[1].rate, null);

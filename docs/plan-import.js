@@ -207,7 +207,7 @@
         const row = model.validateRow({
           id: "row-" + number, name: values.name || "Resource",
           service, region: values.region || "", sku: values.sku || "", unit,
-          quantity, usage, included, rate, source: rate === null ? "missing" : source
+          quantity, usage, included, rate, source: rate === null ? "missing" : source === "lookup" ? "manual" : source
         });
         // Derive names only after validation so a bad service is identified
         // by its original field, even when no name column was supplied.
@@ -223,26 +223,31 @@
   // assert a particular billing unit, rate or charge.
   const workspaceChoices = Object.freeze(["API Center workspace", "API Management workspace", "Virtual Desktop workspace"]);
 
-  function roughList(text) {
+  function roughList(text, detailed = false) {
     const lines = text.split(/\r\n|\r|\n/);
     const records = [];
     for (const [i, raw] of lines.entries()) {
-      const line = raw.trim().replace(/^[-*•]\s+/, "");
-      if (!line) continue;
+      if (!raw.trim()) continue;
+      const parts = raw.trim().replace(/^[-*•]\s+/, "").split("|").map(value => value.trim());
+      const [line, region = "", sku = "", unit = ""] = parts;
+      if (!line || parts.length > 4 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
+        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit, or switch to spreadsheet mode.");
+      }
       const match = /^(\d+)(?:\s*[x×]\s+|\s+)(.+)$/i.exec(line);
       const service = match ? match[2].trim() : line;
-      if (/[\t,;]/.test(line) || /^\d+(?![\d\p{L}])/u.test(service)) {
+      if (/^\d+(?![\d\p{L}])/u.test(service)) {
         throw Error("Line " + (i+1) + ". Use a service name with an optional count, or switch to spreadsheet mode.");
       }
       // A display label may be longer than a service key. Preserve it as
       // the resource name so it can be corrected without losing its neighbors.
       const long = service.length > 64;
-      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : ""] });
+      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit] });
     }
-    const { rows, issues } = convert(records, { service: 0, quantity: 1, name: 2 });
+    const { rows, issues } = convert(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5 });
     // Check the canonical services after alias matching. Keep preview metadata
     // separate so only validated plan fields make it into a saved row.
     const matches = records.map(({ number }, i) => ({
+      ...(detailed ? { label: records[i].cells[2] || records[i].cells[0], suppliedUnit: records[i].cells[5] } : {}),
       number, original: lines[number - 1], unresolved: !!records[i].cells[2] || !Object.hasOwn(services, rows[i].service)
     }));
     return { rows, issues, matches };

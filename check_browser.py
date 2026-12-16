@@ -9,6 +9,10 @@ from pathlib import Path
 import openpyxl
 from playwright.sync_api import sync_playwright
 
+from check_catalog import run_catalog
+from check_expiry import run_expiry
+from check_sheet import run_sheet
+
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -49,6 +53,22 @@ with sync_playwright() as p:
         writer.writerows(rows)
         return buffer.getvalue().encode()
 
+    run_catalog(new, upload, download, submit)
+    run_expiry(new, upload, download, submit)
+    run_sheet(new, upload, download, submit)
+    pg = new(390)
+    pg.click("#paste")
+    pg.fill("#pasted", "1 VM")
+    pg.click("#find-types summary")
+    pg.fill("#type-search", "VNet")
+    pg.press("#type-search", "Enter")
+    pg.keyboard.press("Enter")
+    assert pg.input_value("#pasted") == "1 VM\nmicrosoft.network/virtualnetworks"
+    pg.fill("#type-search", "Workspace")
+    assert pg.locator("#type-results button").count() >= 3
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    pg.click("#cancel")
+    pg.close()
     pg = new()
     pg.click("#first-add")
     pg.fill("#resource", "Web A")

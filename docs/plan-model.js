@@ -55,6 +55,41 @@
     return Number(value);
   }
 
+  function utc(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) ||
+        !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,19) !== value.slice(0,19)) {
+      throw new Error("Use a valid UTC date and time for pricing evidence.");
+    }
+    return value;
+  }
+
+  function holdPrice(row, reason) {
+    if (row.rate === null) return row;
+    const {rate, source, checkedAt, validUntil, ...rest} = row;
+    const previousRate = {rate, source, reason};
+    if (checkedAt) previousRate.checkedAt = checkedAt;
+    return {...rest, rate:null, source:"missing", previousRate};
+  }
+
+  function expiry(row) {
+    if (row.source !== "lookup") return Infinity;
+    if (!row.checkedAt) return 0;
+    const end = Date.parse(row.checkedAt) + 86400000;
+    return row.validUntil ? Math.min(end, Date.parse(row.validUntil)) : end;
+  }
+
+  // The baseline is a historical snapshot. Recheck only the active plan.
+  function reviewPrices(project, now = Date.now()) {
+    let changed = false;
+    const rows = project.rows.map(row => {
+      if (row.source !== "lookup") return row;
+      if (row.checkedAt && Date.parse(row.checkedAt) <= now && expiry(row) > now) return row;
+      changed = true;
+      return holdPrice(row, row.checkedAt ? "expired" : "undated");
+    });
+    return changed ? {...project, rows} : project;
+  }
+
   function evaluateRow(input) {
     requireRecord(input, "Row");
     const { id, name, service, region, sku, unit, quantity, usage, included, rate, source } = input;
@@ -77,15 +112,33 @@
       service: label(service, "Service", 64),
       region: label(region, "Region", 80, true),
       sku: label(sku, "SKU", 80, true),
-      unit: label(unit, "Unit", 48),
+      // A draft can be unclassified. Even a zero rate needs a confirmed unit.
+      unit: unit === "" && rate === null ? "" : label(unit, "Unit", 48),
       quantity,
       usage: usage === 0 ? 0 : usage,
       included: included === 0 ? 0 : included,
       rate: rate === 0 ? 0 : rate,
       source
     };
+    if (input.checkedAt !== undefined) {
+      if (rate === null) throw new Error("A price date requires a price.");
+      row.checkedAt = utc(input.checkedAt);
+    }
+    if (input.validUntil !== undefined) {
+      if (source !== "lookup" || !row.checkedAt) throw new Error("An offer expiry requires a dated lookup.");
+      row.validUntil = utc(input.validUntil);
+    }
+    if (input.previousRate !== undefined) {
+      const prior = input.previousRate;
+      requireRecord(prior, "Previous price");
+      if (rate !== null || !["meter", "undated", "expired"].includes(prior.reason) ||
+          !["manual", "lookup", "sample"].includes(prior.source)) throw new Error("Invalid previous price.");
+      fixed(prior.rate, "Previous price", 1_000_000);
+      row.previousRate = { rate: prior.rate, source: prior.source, reason: prior.reason };
+      if (prior.checkedAt !== undefined) row.previousRate.checkedAt = utc(prior.checkedAt);
+    }
     // A draft has no calculable units, even if the price is zero.
-    if (quantity === null || perInstance === null) {
+    if (!row.unit || quantity === null || perInstance === null) {
       return { row, gross: null, billed: null, cost: null };
     }
     // Apply the allowance once, then round the complete line half up.
@@ -191,7 +244,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, validateRow });
+  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

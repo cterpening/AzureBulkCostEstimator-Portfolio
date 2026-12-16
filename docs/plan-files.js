@@ -29,6 +29,9 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
+        for (const key of ["checkedAt", "validUntil", "previousRate"]) {
+          if (row[key] !== undefined) saved[key] = row[key];
+        }
         const origin = project.rows[index].origin;
         // Optional in version 1. File paths and raw pasted text never belong here.
         if (typeof origin === "string" && /^(?:(?:List line|CSV row|Clipboard row|Returned row) [1-9]\d{0,7}|Excel .{1,40} row [1-9]\d{0,7})$/u.test(origin)
@@ -43,7 +46,7 @@
     return readText(JSON.stringify(data), "Plan");
   }
 
-  function open(text) {
+  function open(text, now = Date.now()) {
     const json = readText(text, "Plan");
     let data;
     try {
@@ -52,7 +55,7 @@
       throw new Error("Invalid JSON. Open a plan saved by the planner.");
     }
     if (data?.version !== VERSION) throw new Error("Unsupported plan version. Expected version " + VERSION + ".");
-    const project = inputs(data.project);
+    const project = model.reviewPrices(inputs(data.project), now);
     if (data.baseline === null) return { project, baseline: null };
     try {
       return { project, baseline: inputs(data.baseline) };
@@ -136,6 +139,7 @@
         throw new Error(label + " needs sample, manual, lookup or missing for Source.");
       }
       if (row.rate === null) row.source = "missing";
+      else if (row.source === "lookup") row.source = "manual";
       return row;
     });
     return inputs({ name: "CSV import", budget: null, rows }).rows;

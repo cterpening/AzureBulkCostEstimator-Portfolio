@@ -115,14 +115,15 @@
       const standard = Object.hasOwn(services, row.service) && services[row.service][0] === row.unit;
       const guide = standard ? guides[row.service] : guides["Custom meter"];
       const add = (field, question, hint) => {
-        if (row[field] !== null) return;
+        if (row[field] !== null && row[field] !== "") return;
         open.push({ id: row.id, name: row.name, origin: row.origin || "Plan row " + (index + 1),
           service: row.service, unit: row.unit, region: row.region, sku: row.sku, field, question, hint });
       };
+      add("unit", "Which billing unit appears on the offer?", "Confirm the service, tier and unit before pricing this row.");
       add("quantity", `How many ${guide.quantity==='VMs'?'VMs':guide.quantity[0].toLowerCase()+guide.quantity.slice(1)} are in this group?`,
         "Count matching resources in your inventory or deployment design. Separate different regions, SKUs and units.");
-      add("usage", `What is the monthly usage per resource (${row.unit})?`, guide.hint);
-      add("rate", `What is the USD price per ${row.unit}?`,
+      add("usage", `What is the monthly usage per resource (${row.unit || 'confirm unit'})?`, guide.hint);
+      add("rate", `What is the USD price per ${row.unit || 'billing unit'}?`,
         "Check the price sheet or pricing calculator for the same region, SKU, billing unit and tier. Enter zero only for a confirmed free rate.");
     });
     return open;

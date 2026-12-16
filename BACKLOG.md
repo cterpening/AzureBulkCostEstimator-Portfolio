@@ -1,6 +1,36 @@
 # Website backlog
 
-The v0.2 prototype supports the workflow below. Next up is **WEB-05**.
+## Active goal · All Azure services from pasted list to verified estimate
+
+Support every service and resource type, including those added since the
+latest Microsoft name index. Treat the 135 guides as a starting point.
+Follow the [service coverage tracker](SERVICE-COVERAGE.md). For each guide,
+verify one-resource and bulk calculations, editable returns, price matching
+or a documented quote route, rate validity and any required related charges.
+Track unresolved billing decisions separately from calculation tests. Keep
+private inventories, credentials and price data outside the repository.
+
+## Paste, pricing and accuracy
+
+- [x] Search and preserve all 2,082 distinct resource types in Microsoft FinOps
+  v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
+  download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
+  service, type and display entries and a separate 10,000-row return.
+- [x] Offer 93 extra charges for 38 guides, with 33 quantity checks. The
+  [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
+  same fictional $43 monthly total twice, from both a blank and a saved list.
+- [x] Hold expired lookups and changed-meter prices. Test delayed timers,
+  editing, export and baselines in [Chromium](check_expiry.py).
+- [ ] Extend related charges and quantity checks to every applicable guide.
+  Test regional, tiered, shared and commitment pricing separately. Verify
+  coverage per scenario before describing an estimate as complete.
+- [ ] Extend verified price selection beyond hourly on-demand Linux VMs.
+  Record SKU, region, currency, rate scale, tier, source and validity window.
+  Require a quote or a choice when more than one meter fits.
+- [ ] Reconcile the name index with new Microsoft releases. Keep unlisted
+  services and source text editable when mappings change.
+
+The v0.2 prototype supports the workflow below.
 Work on one item at a time and record the tests that passed beside each
 completed item. Later version numbers are suggestions.
 

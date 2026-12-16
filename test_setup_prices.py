@@ -53,6 +53,15 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 select(data)
 
+    def test_selected_offer_must_cover_the_whole_cache_window(self):
+        short = dict(VM, effectiveEndDate="2025-06-01T23:59:59.999999Z")
+        with self.assertRaisesRegex(ValueError, "24-hour cache"):
+            select(page(short))
+        windows = dict(short, productName=VM["productName"] + " Windows")
+        for end in ("2025-06-02T00:00:00Z", "2025-06-02T00:00:00.000001Z"):
+            with self.subTest(end=end):
+                self.assertEqual(select(page(windows, dict(VM, effectiveEndDate=end))), VM["retailPrice"])
+
     def test_mismatched_or_incomplete_envelope(self):
         for key, value in {
             "BillingCurrency": "EUR", "CustomerEntityId": "custom", "CustomerEntityType": "private",
@@ -160,6 +169,25 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.connection.call_count, 1)
         self.assertEqual(setup.main(["--refresh"]), 0)
         self.assertEqual(self.connection.call_count, 2)
+
+    def test_short_offer_never_creates_or_replaces_a_cache_file(self):
+        short = dict(VM, effectiveEndDate="2025-06-01T12:00:00Z")
+        boundary = dict(VM, effectiveEndDate="2025-06-02T00:00:00Z")
+        with patch.object(setup, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = NOW.replace(microsecond=750000)
+            self.response.read.return_value = json.dumps(page(short)).encode()
+            with redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(setup.main([]), 1)
+            self.assertIn("direct price response into the planner or refresh later", error.getvalue())
+            self.assertFalse(self.path.exists())
+
+            self.response.read.return_value = json.dumps(page(boundary)).encode()
+            self.assertEqual(setup.main([]), 0)
+            saved = self.path.read_bytes()
+            self.assertEqual(json.loads(saved)["fetchedAt"], "2025-06-01T00:00:00Z")
+            self.response.read.return_value = json.dumps(page(short)).encode()
+            self.assertEqual(setup.main(["--refresh"]), 1)
+            self.assertEqual(self.path.read_bytes(), saved)
 
     def test_only_valid_same_query_under_one_day_is_fresh(self):
         entry = {"schema": 1, "currency": "USD", "region": REGION, "sku": SIZE,

@@ -5,6 +5,12 @@ const {readFileSync, readdirSync} = require('node:fs');
 const {calculateFleet, rates} = require('./docs/model.js');
 const {parse, template, exportReport} = require('./docs/csv.js');
 
+test('the published coverage list matches the guides and their starting units', () => {
+  const render=require('./service-coverage.js');
+  const coverage=readFileSync('SERVICE-COVERAGE.md','utf8').replaceAll('\r\n','\n');
+  assert.equal(coverage,render(),'Run node service-coverage.js to refresh the guide inventory.');
+});
+
 test('the import template reconciles all three groups to the report', () => {
   const result = calculateFleet(parse(template()), rates);
   assert.equal(result.total, 211364);
@@ -16,10 +22,10 @@ test('the import template reconciles all three groups to the report', () => {
 
 test('the website contains just the reviewed static files', () => {
   const expected = [
-    '.nojekyll','app.js','catalog-apps.js','catalog-compute.js','catalog-data.js','catalog-network.js',
+    '.nojekyll','NOTICE.txt','app.js','azure-names.js','catalog-apps.js','catalog-compute.js','catalog-data.js','catalog-network.js',
     'csv.js','fleet.html','fleet.svg','index.html','model.js',
-    'plan-answers.js','plan-entry.js','plan-files.js','plan-guide.js','plan-import.js','plan-loader.js',
-    'plan-model.js','plan-services.js','plan-workbook.js','planner.css','planner.js',
+    'plan-answers.js','plan-components.js','plan-entry.js','plan-files.js','plan-guide.js','plan-import.js','plan-loader.js',
+    'plan-model.js','plan-services.js','plan-sheet.js','plan-workbook.js','planner.css','planner.js',
     'read-xlsx.js','service-picker.js','styles.css'
   ];
   assert.deepEqual(readdirSync('docs').sort(), expected);

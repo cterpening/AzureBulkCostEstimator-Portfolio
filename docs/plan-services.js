@@ -156,6 +156,9 @@
     return n;
   }
   function readVM(text,region,sku,now=Date.now()) {
+    return readQuote(text,region,sku,now).rate;
+  }
+  function readQuote(text,region,sku,now=Date.now()) {
     query(region,sku);
     if (!text || text.length > 262144) throw Error('Paste a single price response or choose a local compute.json.');
     let doc;
@@ -165,7 +168,7 @@
         throw Error('Choose a USD price file for the selected region and VM size.');
       const age = now - timestamp(doc.fetchedAt);
       if (age < 0 || age >= 86400000) throw Error('Price file outside the 24-hour window. Refresh your lookup.');
-      return hourly(doc.compute);
+      return {rate:hourly(doc.compute),checkedAt:doc.fetchedAt};
     }
     if (doc?.BillingCurrency !== 'USD' || doc.CustomerEntityType !== 'Retail' || doc.CustomerEntityId !== 'Default' ||
         !Array.isArray(doc.Items) || doc.Count !== doc.Items.length || doc.NextPageLink !== null)
@@ -185,11 +188,13 @@
           (i.effectiveEndDate !== undefined && timestamp(i.effectiveEndDate) <= now)) {
         throw Error('Inconsistent or inactive VM price.');
       }
-      matches.push(hourly(i.retailPrice));
+      const quote={rate:hourly(i.retailPrice),checkedAt:new Date(now).toISOString()};
+      if(i.effectiveEndDate) quote.validUntil=i.effectiveEndDate;
+      matches.push(quote);
     }
     if (matches.length !== 1) throw Error('Expected one matching Linux on-demand rate. Check the offer or enter a manual price.');
     return matches[0];
   }
-  globalThis.PlanServices = Object.freeze({services, templates, query, readVM, profiles, categories, match, search});
+  globalThis.PlanServices = Object.freeze({services, templates, query, readVM, readQuote, profiles, categories, match, search});
   if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.PlanServices;
 })();

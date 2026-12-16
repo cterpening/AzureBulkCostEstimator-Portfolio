@@ -108,7 +108,9 @@
         const v = Array.isArray(entry) && entry[1] === "text" ? entry[0] : entry;
         return typeof v === "string" ? Math.ceil(v.length / (widths[j] - 3)) : 1;
       }));
-      return `<row r="${i + 2}" ht="${i ? lines * 14 : 24}" customHeight="1">` +
+      // Preserve the original list text even when it exceeds Excel's maximum display height.
+      const height = name === "Review" ? Math.min(lines * 14, 409) : lines * 14;
+      return `<row r="${i + 2}" ht="${i ? height : 24}" customHeight="1">` +
         row.map((v, j) => cell(column(j) + (i + 2), v)).join("") + "</row>";
     });
     return `<worksheet xmlns="${main}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
@@ -215,8 +217,34 @@
       </dataValidations>`;
   }
 
+  function reviewSheet(records, review) {
+    if (!Array.isArray(review) || review.length !== records.length) {
+      throw new Error("Provide one review entry per inventory row.");
+    }
+    const rows = [headings(["Inventory row", "Planner row ID", "Source line", "Original",
+      "Azure resource type", "Service candidates", "Meter", "What to verify"])];
+    for (const [i, entry] of review.entries()) {
+      const id = records[i][10];
+      if (!id || !Number.isSafeInteger(entry?.line) || entry.line < 1) {
+        throw new Error(`Inventory row ${i + 6} needs a planner row ID and source line.`);
+      }
+      const text = value => {
+        if (typeof value !== "string" || value.length > 32767) {
+          throw new Error(`Review row ${i + 6} needs text of up to 32,767 characters per cell.`);
+        }
+        return [value || null, "text"];
+      };
+      // Keep the source and suggestions as text, separate from editable answers.
+      rows.push([i + 6, text(id), entry.line, text(entry.original), text(entry.type),
+        text(entry.candidates), text(entry.meter), text(entry.hint)]);
+    }
+    return sheet("Review", "Review service matches",
+      "Edit Inventory only. Row numbers show the original order. Match by Planner row ID after sorting.",
+      [19, 42, 16, 38, 46, 42, 30, 60], rows, true);
+  }
+
   // The CSV writer, preview and workbook share the same rate-redacted inputs.
-  function inventory({ headers, records }, services, guides) {
+  function inventory({ headers, records, review }, services, guides) {
     const input = [headings(headers)], names = new Set();
     const columnStyles = ["text", "text", "text", "text", "count", "text", "body", "body", "rate", "text", "text"];
     for (const record of records) {
@@ -248,14 +276,18 @@
       const guide = guides[name];
       help.push([name, guide.quantity + ". " + guide.hint, guide.usage + ". " + services[name][3]]);
     }
-    return assemble({
-      Inventory: sheet("Inventory", "Monthly plan inputs",
-        "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance.",
+    const note = review === undefined
+      ? "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance."
+      : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
+    const sheets = {
+      Inventory: sheet("Inventory", "Monthly plan inputs", note,
         [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42], input, true, inventoryRules(records.length)),
       Guidance: sheet("Guidance", "How to update the plan",
         "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimal places.",
         [32, 56, 70], help)
-    });
+    };
+    if (review !== undefined) sheets.Review = reviewSheet(records, review);
+    return assemble(sheets);
   }
 
   function assemble(sheets) {

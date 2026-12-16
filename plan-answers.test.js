@@ -13,6 +13,14 @@ const vm = {
 const inventory = (rows, rates = false) => files.inventory({ name: "Test", budget: null, rows }, rates);
 const { headers, records: [original] } = inventory([vm], true);
 const record = (cells, number = 6) => ({ number, cells });
+const dated = { ...vm, sku: "Standard_D2s_v5", checkedAt: "2026-04-15T00:00:00.000Z", validUntil: "2026-04-16T00:00:00.000Z" };
+function choose(preview, ...fields) {
+  return new Set(fields.map(field => {
+    const index = preview.conflicts.findIndex(c => c.field === field);
+    assert.notEqual(index, -1, "Expected a conflict for " + field);
+    return index;
+  }));
+}
 
 test("reorder five exported CSV rows, fill one blank and import twice without duplicating either VM", () => {
   const { rows } = importer.roughList("4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM");
@@ -84,23 +92,116 @@ test("blank cells preserve answers, zero fills blanks and conflicts require fiel
   assert.equal(draft.usage, null);
 });
 
-test("only unchanged pricing details preserve a lookup, and fictional prices stay marked", () => {
-  const changed = ["Other", "Custom", "westus", "Other", 1, "GB", 1, 0, 0, "lookup", vm.id];
-  const preview = review([vm], headers, [record(changed)]);
-  assert.deepEqual(preview.unchanged, []);
-  for (const [index, { field }] of preview.conflicts.entries()) {
-    const [result] = apply(preview, new Set([index]));
-    assert.equal(result.source, ["name", "quantity", "usage"].includes(field) ? "lookup" : "manual");
-    assert.equal(result.rate, field === "rate" ? 0 : vm.rate);
+test("name and usage edits preserve a dated lookup but replacement prices lose its provenance", () => {
+  const [cells] = inventory([dated], true).records;
+  cells[0] = "New label";
+  cells[6] = 176;
+  for (const source of ["lookup", ""]) {
+    cells[9] = source;
+    const preview = review([dated], headers, [record(cells)]);
+    assert.deepEqual(preview.conflicts.map(c => c.field), ["name", "usage"]);
+    assert.deepEqual(apply(preview, choose(preview, "usage", "name")), [{ ...dated, name: "New label", usage: 176 }]);
   }
-  assert.deepEqual(preview.rows, [vm]);
-  const blank = { ...vm, region: "" };
-  const filled = review([blank], headers, [record(inventory([vm]).records[0])]);
-  assert.deepEqual(apply(filled), [{ ...vm, source: "manual" }]);
+  cells[8] = 0;
+  for (const source of ["lookup", "manual", "sample"]) {
+    cells[9] = source;
+    const preview = review([dated], headers, [record(cells)]);
+    assert.deepEqual(apply(preview, choose(preview, "rate")),
+      [{ ...vm, sku: dated.sku, rate: 0, source: source === "sample" ? "sample" : "manual" }]);
+    assert.deepEqual(preview.rows, [dated]);
+  }
   assert.equal(apply(review([], headers, [record(original)]))[0].source, "manual");
-  changed[9] = "sample";
-  const sample = review([vm], headers, [record(changed)]);
-  assert.equal(apply(sample, new Set([sample.conflicts.length - 1]))[0].source, "sample");
+});
+
+test("partial meter choices withhold the old lookup and block numbers from the other meter", () => {
+  const cells = ["Other", "Custom", "westus", "Other", 1, "GB", 1, 2, 0, "lookup", vm.id];
+  const preview = review([dated], headers, [record(cells, 17)]);
+  const meter = ["service", "region", "sku", "unit"];
+  const held = { ...vm, sku: dated.sku, rate: null, source: "missing",
+    previousRate: { rate: vm.rate, source: "lookup", reason: "meter", checkedAt: dated.checkedAt } };
+  for (const field of meter) {
+    const { after } = preview.conflicts.find(c => c.field === field);
+    assert.deepEqual(apply(preview, choose(preview, field)), [{ ...held, [field]: after }]);
+  }
+  for (const field of ["quantity", "usage", "included", "rate"]) {
+    assert.throws(() => apply(preview, choose(preview, field, "service", "region", "sku")),
+      /Row 17.*Select.*Billing unit.*uncheck/);
+    assert.throws(() => apply(preview, choose(preview, "unit", field)),
+      /Row 17.*Service.*Region.*SKU/);
+  }
+  assert.deepEqual(apply(preview, choose(preview, "rate", ...meter)),
+    [{ ...vm, service: "Custom", region: "westus", sku: "Other", unit: "GB", rate: 0, source: "manual" }]);
+  assert.deepEqual(preview.rows, [dated]);
+});
+
+test("meter changes with a blank price hold zero and fictional rates without inventing price history", () => {
+  for (const source of ["manual", "sample", "missing"]) {
+    const row = { ...vm, region: "", source, rate: source === "missing" ? null : 0 };
+    const preview = review([row], headers, [record(inventory([vm]).records[0])]);
+    const expected = { ...vm, rate: null, source: "missing" };
+    if (row.rate !== null) expected.previousRate = { rate: 0, source, reason: "meter" };
+    assert.deepEqual(preview.updates, [expected]);
+    assert.deepEqual(apply(preview), [expected]);
+    const again = review([expected], headers, [record(inventory([vm]).records[0])]);
+    assert.deepEqual(again.unchanged, [expected]);
+  }
+});
+
+test("an identical returned price needs confirmation after a SKU edit, including on reimport", () => {
+  const [cells] = inventory([dated], true).records;
+  cells[3] = "Standard_D16s_v5";
+  const preview = review([dated], headers, [record(cells)]);
+  assert.throws(() => apply(preview, choose(preview, "rate")), /Select.*SKU.*uncheck USD per unit/);
+  const held = apply(preview, choose(preview, "sku"));
+  assert.equal(held[0].rate, null);
+  assert.equal(held[0].previousRate.rate, dated.rate);
+  const again = review(held, headers, [record(cells)]);
+  assert.deepEqual(apply(again), held);
+  const confirmed = [{ ...vm, sku: cells[3], source: "manual" }];
+  assert.deepEqual(apply(again, choose(again, "rate")), confirmed);
+  assert.deepEqual(apply(preview, choose(preview, "rate", "sku")), confirmed);
+  assert.deepEqual(review(confirmed, headers, [record(cells)]).unchanged, confirmed);
+});
+
+test("filling a blank SKU preserves the earlier price for review even when the sheet repeats it", () => {
+  const row = { ...vm, sku: "", rate: 0, source: "manual", checkedAt: dated.checkedAt };
+  const file = inventory([{ ...row, sku: "New size" }], true);
+  const [header, ...records] = importer.csv(files.csvTable(file.headers, file.records));
+  const preview = review([row], header.cells, records);
+  const held = { ...vm, sku: "New size", rate: null, source: "missing",
+    previousRate: { rate: 0, source: "manual", reason: "meter", checkedAt: dated.checkedAt } };
+  assert.deepEqual(preview.updates, [held]);
+  assert.deepEqual(apply(preview), [held]);
+  assert.deepEqual(apply(preview, preview.conflicts.keys()), [{ ...vm, sku: "New size", rate: 0, source: "manual" }]);
+});
+
+test("a name edit preserves an expired quote for review, and accepting a new price clears it", () => {
+  const row = { ...vm, rate: null, source: "missing",
+    previousRate: { rate: vm.rate, source: "lookup", reason: "expired", checkedAt: dated.checkedAt } };
+  const cells = original.slice();
+  cells[0] = "Renamed";
+  cells[8] = 0.25;
+  const preview = review([row], headers, [record(cells)]);
+  assert.deepEqual(apply(preview, choose(preview, "name")), [{ ...row, name: "Renamed" }]);
+  assert.deepEqual(apply(preview, choose(preview, "rate")), [{ ...vm, rate: 0.25, source: "manual" }]);
+});
+
+test("same-price source changes require review, and blank prices leave source untouched", () => {
+  for (const [beforeSource, afterSource] of [["sample", "manual"], ["manual", "sample"], ["lookup", "manual"]]) {
+    const row = { ...vm, source: beforeSource };
+    const cells = original.slice();
+    cells[9] = afterSource;
+    const preview = review([row], headers, [record(cells)]);
+    assert.equal(preview.conflicts.length, 1);
+    assert.equal(preview.conflicts[0].beforeSource, beforeSource);
+    assert.equal(preview.conflicts[0].afterSource, afterSource);
+    assert.deepEqual(apply(preview), [row]);
+    const approved = apply(preview, choose(preview, "rate"));
+    assert.deepEqual(approved, [{ ...row, source: afterSource }]);
+    assert.equal(inventory(approved, true).records[0][8], afterSource === "sample" ? null : vm.rate);
+    cells[8] = "";
+    assert.deepEqual(review([row], headers, [record(cells)]).unchanged, [row]);
+  }
 });
 
 test("a conflicting SKU holds new prices and other numeric answers for explicit review", () => {

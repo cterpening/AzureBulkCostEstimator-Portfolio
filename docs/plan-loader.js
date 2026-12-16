@@ -17,15 +17,29 @@
   click('import',()=>choose());
   function paste() {
     let draft, page=0, choices=new Map();
-    const size=12;
+    const size=12, groups=new Map(), selected=new Map();
     dialog('Build an import sheet',`<label>Start with<select id="paste-kind"><option value="list">A list of services and counts</option><option value="table">Spreadsheet rows with a header</option></select></label>
       <p id="paste-help"></p>
       <textarea id="pasted" aria-label="Resources to paste" maxlength="2000000"></textarea>
       <button type="button" class="text-button" id="try-list">Try an example list</button>
+      <details id="find-types"><summary>Find a service or search ${qty(PlanSheet.typeCount)} resource types</summary>
+        <input type="search" id="type-search" aria-label="Find Azure services and resource types" maxlength="128" placeholder="e.g. virtual network, OpenAI, Microsoft.Web">
+        <small id="type-status" role="status"></small>
+        <div id="type-results"></div>
+        <button type="button" class="text-button" id="more-types" hidden>More results</button>
+      </details>
       <div id="paste-preview" hidden>
+        <details id="extras"><summary id="extras-summary"></summary>
+          <p>Add one blank row per matching line. Skip charges already in the list. Count shared resources and allowances only once.</p>
+          <div id="meter-options"></div>
+        </details>
+        <div class="sheet-ready bar">
+          <div><strong id="sheet-size" role="status"></strong><small id="sheet-info"></small></div>
+          <button class="btn primary" type="button" id="list-excel">Download Excel ↓</button>
+        </div>
         <div class="bar review-bar"><strong id="match-count" role="status"></strong>
           <label class="inline"><input id="unmatched" type="checkbox">Only unresolved</label></div>
-        <small id="match-guide">Choose a service for each unclear line. Pick Custom meter if none fits. A dash means the count will stay blank.</small>
+        <small id="match-guide">Choose a guide or Custom meter to keep a name and fill in its unit later. You can also finish unresolved lines in Excel.</small>
         <button class="text-button" type="button" id="custom-batch" hidden></button>
         <div id="match-list"></div>
         <div class="bar table-end" id="match-pages">
@@ -40,26 +54,75 @@
           return mapSheet({sheets:['Clipboard'],read:async()=>records},'Clipboard',++serial);
         }
         const plan=current();
-        const rows=draft.matches.map(({number},i)=>({...resolved(i),id:id(),origin:`List line ${number}`}));
+        const {rows}=PlanSheet.build(draft,choices,selected,id);
         setPlan({...plan,rows:plan.rows.concat(rows)},undefined,true);
       },true);
-    function resolved(i) {
-      const service=choices.get(draft.matches[i].number)?.service;
-      return service ? PlanImport.resolveMatch(draft.rows[i],service) : draft.rows[i];
+    click('list-excel',()=>{
+      try {
+        error();
+        const sheet=PlanSheet.inventory(PlanSheet.build(draft,choices,selected,id));
+        const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides);
+        if(data.length>25*1024*1024) throw Error('This workbook exceeds 25 MiB. Split your list to keep each workbook importable.');
+        download('azure-import.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        text('sheet-info','Edit Inventory, then import it here. Keep the row IDs to avoid duplicates.');
+      } catch(e) {error(e.message);}
+    });
+    const resolved=i=>PlanSheet.resolve(draft,i,choices.get(draft.matches[i].number)?.service);
+    const matchKey=i=>draft.matches[i].label.toLowerCase();
+    function sizePreview() {
+      let extra=0;
+      for (const [service,count] of groups) extra+=(selected.get(service)?.size||0)*count;
+      const total=draft.rows.length+extra;
+      const tooMany=total>10000;
+      const combined=current().rows.length+total>10000;
+      $('list-excel').disabled=tooMany;
+      $('submit').disabled=combined || draft.matches.some(m=>m.unresolved&&!choices.has(m.number));
+      text('sheet-size',`${qty(total)} Excel ${total===1?'row':'rows'}${extra?' · '+qty(extra)+' extra':''}`);
+      text('sheet-info',tooMany?'Over 10,000 rows. Remove extra charges or split your list.':
+        'Includes your original list on Review. Fill in blank units before pricing.');
+      error(combined?'A plan supports 10,000 rows including extra charges. Split the list or remove charges.':'');
     }
-    function matchKey(i) {
-      const row=draft.rows[i];
-      return row.service==='Custom meter'?row.name:row.service;
+    function showExtras() {
+      const present=new Set(current().rows.map(r=>r.service));
+      groups.clear();
+      for(let i=0;i<draft.rows.length;i++) {
+        const {row,standard}=resolved(i);
+        present.add(row.service);
+        if(standard && Object.hasOwn(PlanComponents,row.service)) groups.set(row.service,1+(groups.get(row.service)||0));
+      }
+      for(const key of selected.keys()) if(!groups.has(key)) selected.delete(key);
+      $('extras').hidden=!groups.size;
+      text('extras-summary',`Add related charges · ${groups.size} ${groups.size===1?'service':'services'}`);
+      $('meter-options').innerHTML=Array.from(groups,([service,count])=>
+        `<fieldset><legend>${esc(service)} · ${qty(count)} ${count===1?'line':'lines'}</legend>`+
+        PlanComponents[service].map((meter,index)=>{
+          const collision=meter.service && present.has(meter.service);
+          return `<label class="inline"><input type="checkbox" data-parent="${esc(service)}" data-meter="${index}"
+              ${selected.get(service)?.has(meter.label)?'checked':''}>
+            <span>${esc(meter.label)} · ${esc(meter.unit)}
+            ${collision?`<strong>Check for overlap with ${esc(meter.service)} in your list or plan.</strong>`:''}
+            <small>${esc(meter.hint)}</small></span></label>`;
+        }).join('')+'</fieldset>').join('');
+      sizePreview();
     }
+    $('meter-options').onchange=e=>{
+      const input=e.target, service=input.dataset.parent;
+      const {label}=PlanComponents[service][input.dataset.meter];
+      if (!selected.has(service)) selected.set(service,new Set());
+      const list=selected.get(service);
+      if (input.checked) list.add(label);
+      else list.delete(label);
+      sizePreview();
+    };
     function showMatches() {
       const {matches,rows}=draft;
       const pending=i=>matches[i].unresolved && !choices.has(matches[i].number);
       const indexes=rows.map((_,i)=>i);
       const unknown=indexes.filter(pending);
-      const batch=unknown.filter(i=>!/^(?:workspace|sql)$/i.test(rows[i].service));
+      const batch=unknown.filter(i=>!matches[i].ambiguous);
       const canUndo=Array.from(choices.values()).some(c=>c.batch);
       $('custom-batch').hidden=batch.length<2 && !canUndo;
-      text('custom-batch',canUndo?'Undo bulk custom meters':`Keep ${qty(batch.length)} unlisted lines as custom meters`);
+      text('custom-batch',canUndo?'Undo bulk custom meters':`Keep ${qty(batch.length)} lines as custom meters`);
       click('custom-batch',()=>{
         if (canUndo) {
           for(const [number,c] of choices) if(c.batch) choices.delete(number);
@@ -73,8 +136,7 @@
       const filter=$('unmatched');
       if (!unknown.length) filter.checked=false;
       filter.disabled=!unknown.length;
-      $('submit').disabled=!!unknown.length;
-      text('match-count',`${qty(rows.length)} rows · ${unknown.length?qty(unknown.length)+' unresolved':'Ready to add'}`);
+      text('match-count',`${qty(rows.length)} ${rows.length===1?'line':'lines'} · ${unknown.length?qty(unknown.length)+' unresolved':'Ready to add'}`);
       const visible=filter.checked?unknown:indexes;
       page=Math.min(page,Math.ceil(visible.length/size)-1);
       const first=page*size;
@@ -83,18 +145,26 @@
       $('match-prev').disabled=!page;
       $('match-next').disabled=first+size>=visible.length;
       $('match-list').innerHTML=visible.slice(first,first+size).map(i=>{
-        const {original,number}=matches[i], row=resolved(i);
-        const workspace=rows[i].service.toLowerCase()==='workspace';
-        const choicesForRow=workspace?[...PlanImport.workspaceChoices,...services]:services;
-        const repeated=!workspace && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
+        const {original,number,ambiguous,indexed,type,candidates,suggestions}=matches[i];
+        const {row,check,needsUnit}=resolved(i);
+        const workspace=matchKey(i)==='workspace';
+        const suggested=workspace?PlanImport.workspaceChoices:suggestions;
+        const choicesForRow=[...new Set([...suggested,...services])];
+        if (!pending(i) && !choicesForRow.includes(row.service)) choicesForRow.unshift(row.service);
+        const repeated=!ambiguous && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
+        const detail=workspace?'Which workspace is this? Choose the matching service and check its billing unit.':
+          ambiguous?'Choose the billable service. '+(candidates||type):
+          indexed?'Azure resource identified. Check the meter for '+(candidates||type)+'.':
+          'Kept as entered in Excel. Add the billing unit from your quote.';
         return `<div class="match-line${pending(i)?' needs-choice':''}">
           <div><small>Line ${number}</small>${esc(original)}</div>
           <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(choicesForRow,pending(i)?'':row.service)}</select>
-          <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${pending(i)?'—':esc(row.unit)}</div>
-          ${workspace && pending(i)?'<small class="workspace-help">Which workspace is this? Choose API Center, API Management, Virtual Desktop or another service. Check the billing unit before entering a price.</small>':''}
-          ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(matchKey(i))}” lines</label>`:''}
+          <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${needsUnit?'—':esc(row.unit)}</div>
+          ${pending(i)||check?`<small class="${workspace?'workspace-help':'meter-help'}">${esc(pending(i)?detail:check)}</small>`:''}
+          ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(matches[i].label)}” lines</label>`:''}
         </div>`;
       }).join('');
+      showExtras();
     }
     $('match-list').onchange=e=>{
       if (!e.target.matches('select')) return;
@@ -117,27 +187,69 @@
       $('submit').disabled=!$('pasted').value.trim();
       text('submit',table?'Match columns':'Add to plan');
       text('paste-help',table?'Copy your column headings and data together. Match your columns next.':
-        'Paste one service per line. Counts are optional. Review your matches, then download the inputs from your plan.');
-      $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs\n4 managed disks\nSQL Database\nBlob Storage';
+        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit. Only the service is required.');
+      $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
+      $('find-types').hidden=table;
       $('try-list').hidden=table || !!$('pasted').value.trim();
-      if(!$('pasted').value.trim()) choices.clear();
+      if(!$('pasted').value.trim()) {choices.clear();selected.clear();draft=null;}
       if(table || $('submit').disabled) return;
       try {
-        draft=PlanImport.roughList($('pasted').value);
-        if(draft.issues.length) throw Error('Check the count on line '+draft.issues[0].number+'. Use whole numbers starting at 1.');
-        if(current().rows.length+draft.rows.length>10000) throw Error('A plan supports 10,000 rows.');
+        const next=PlanSheet.prepare($('pasted').value);
+        if(next.issues.length) throw Error('Check the count on line '+next.issues[0].number+'. Use whole numbers from 1 to 1,000,000.');
+        const prior=new Map(draft?.matches.map(m=>[m.number,m]));
+        for(const m of next.matches) {
+          const old=prior.get(m.number);
+          if (old?.original===m.original) m.ids=old.ids;
+        }
+        draft=next;
         const unchanged=draft.matches.filter(m=>choices.get(m.number)?.original===m.original);
         choices=new Map(unchanged.map(m=>[m.number,choices.get(m.number)]));
         page=0;
         $('paste-preview').hidden=false;
         showMatches();
-      } catch(e) { $('submit').disabled=true;error(e.message); }
+      } catch(e) { $('submit').disabled=true;$('paste-preview').hidden=true;error(e.message); }
     }
     click('try-list',()=>{$('pasted').value='4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM';review();$('pasted').focus();});
     // Insert a long paste at once and reject oversize input instead of silently
     // keeping only the first two million characters of a spreadsheet.
     const input=$('pasted');
+    const finder=$('type-search');
+    let found=[],limit=6;
+    function findTypes() {
+      const term=finder.value.trim();
+      found=PlanSheet.search(term);
+      text('type-status',!term?'Search by name, abbreviation or resource type. Select a result to add a line.':
+        found.length?`Showing ${qty(Math.min(limit,found.length))} of ${qty(found.length)} matches`:
+        'No matches. You can still paste this name and specify its billing unit.');
+      $('type-results').innerHTML=found.slice(0,limit).map(({title,note},i)=>
+        `<button type="button" data-add="${i}"><span>${esc(title)}<small>${esc(note)}</small></span>＋</button>`).join('');
+      $('more-types').hidden=found.length<=limit;
+    }
+    finder.oninput=()=>{limit=6;findTypes();};
+    finder.onkeydown=e=>{
+      if (e.key!=='Enter') return;
+      e.preventDefault();
+      $('type-results').querySelector('button')?.focus();
+    };
+    click('more-types',()=>{limit+=12;findTypes();});
+    $('find-types').ontoggle=()=>{
+      if ($('find-types').open) {findTypes();finder.focus();}
+    };
+    $('type-results').onclick=e=>{
+      const button=e.target.closest('button');
+      if (!button) return;
+      const item=found[button.dataset.add];
+      const line=(input.value && !input.value.endsWith('\n')?'\n':'')+item.value;
+      if (line.length+input.value.length>input.maxLength || input.value.split('\n').filter(s=>s.trim()).length>=10000) {
+        error('This list is full. Start a new sheet for additional lines.');
+        return;
+      }
+      input.setRangeText(line,input.value.length,input.value.length,'end');
+      input.scrollTop=input.scrollHeight;
+      review();
+      text('type-status',`Added ${item.title}. Choose another result or close search to continue.`);
+    };
     input.onpaste=e=>{
       const content=e.clipboardData?.getData('text/plain');
       if(!content) return;
@@ -145,6 +257,7 @@
       if(content.length>space) {
         e.preventDefault();
         $('submit').disabled=true;
+        $('paste-preview').hidden=true;
         error('Paste up to 2 million characters or import the file instead. Nothing was pasted.');
       } else if(content.length>10000) {
         e.preventDefault();
@@ -155,8 +268,10 @@
     $('paste-kind').onchange=input.oninput=review;
     review();$('pasted').focus();
   }
+  text('type-count',qty(PlanSheet.typeCount));
   click('paste',paste);
   click('paste-more',paste);
+  if(location.hash==='#sheet') paste();
   const drop=$('drop');
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('dragging');};
   drop.ondragleave=()=>drop.classList.remove('dragging');
@@ -228,7 +343,7 @@
           <button type="button" id="return-next" aria-label="Next results">›</button>
         </div>
       </div>
-      <small>New prices are marked manual unless labeled sample. Changing a lookup’s service, region, SKU or unit keeps the price as manual. Confirm it still applies.</small>
+      <small>Changing a service, region, SKU or unit puts the old price on hold. Confirm the returned price for that meter or enter a new one in the plan.</small>
       ${result.sampleInputs.size?`<label class="inline issues"><input type="checkbox" id="confirm-samples">I verified the example inputs in ${qty(result.sampleInputs.size)} sample rows. Blank prices remove the sample label on new rows.</label>`:''}
       <div class="preview-box" id="apply-summary" role="status"></div>`,
       'Apply answers',()=>{
@@ -236,6 +351,8 @@
         const rows=PlanAnswers.apply(result,selected);
         for(const row of rows) {
           const old=before.get(row.id);
+          if(row.source==='manual' && (!old || old.source!==row.source || old.rate!==row.rate || old.checkedAt && !row.checkedAt))
+            row.checkedAt=new Date().toISOString();
           if(old?.origin) row.origin=old.origin;
           else if(!old) row.origin='Returned row '+result.locations.get(row.id);
         }
@@ -264,7 +381,7 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${value(row.before)} → <strong>${value(row.after)}</strong>${row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} → <strong>${value(row.after)} ${esc(row.afterSource)}</strong>${row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           fields.filter(k=>old[k]!==row[k]).map(k=>`${label(k)} · ${value(old[k])} → ${value(row[k])}`).join('<br>'):
@@ -306,7 +423,7 @@
         if (!pending) return;
         const append=$('mode')?.value==='append';
         const project=append?current():{name:'Imported inventory',budget:null,rows:[]};
-        const rows=project.rows.concat(pending.rows.map((r,i)=>({...r,id:id(),origin:pending.origins[i]})));
+        const rows=project.rows.concat(pending.rows.map((r,i)=>({...r,id:id(),origin:pending.origins[i],checkedAt:r.source==='manual'?new Date().toISOString():undefined})));
         setPlan({...project,rows},append?undefined:null,true);
         toast(`Imported ${qty(pending.rows.length)} ${pending.rows.length===1?'row':'rows'} from ${sheet}`);
       },true);

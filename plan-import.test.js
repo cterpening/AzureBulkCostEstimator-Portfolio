@@ -153,7 +153,7 @@ test("worksheet records keep physical IDs and normalize explicit price provenanc
   ];
   const { rows } = convert(records, { name: 0, rate: 1, source: 2 }, { onePerRow: true });
   assert.deepEqual(rows.map(row => [row.id, row.source, row.quantity]), [
-    ["row-14", "lookup", 1], ["row-87", "missing", 1], ["row-95", "sample", 1]
+    ["row-14", "manual", 1], ["row-87", "missing", 1], ["row-95", "sample", 1]
   ]);
 });
 

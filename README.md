@@ -2,11 +2,14 @@
 
 [**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Local VM prices](#local-vm-prices) · [Website backlog](BACKLOG.md)
 
-The v0.2 prototype helps you build an input sheet, estimate one resource or review up to 10,000 rows from a spreadsheet. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a quantity, monthly usage and a unit rate.
+[**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a billing unit, quantity, monthly usage and a unit rate.
 
 ## Find services
 
-[Browse 135 service guides](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#services) across 12 categories. Search by product name, abbreviation such as `APIM`, or resource type such as `Microsoft.App/containerApps`. The same matches work in pasted lists and spreadsheet service columns. Unclear names such as `SQL` still need review.
+The [service coverage tracker](SERVICE-COVERAGE.md) lists the starting meter,
+unit, price input and outstanding cost checks for every guide.
+
+[Browse 135 service guides](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#services) across 12 categories. Search by product name, abbreviation such as `APIM`, or resource type such as `Microsoft.App/containerApps`. The list builder also searches 2,082 distinct Azure resource types. An ARM type describes a resource, which may have multiple charges or none. Check the match and use the unit on your offer.
 
 - **Add one** opens the editor with a billing unit, usage examples, a Microsoft reference and related charges to check.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
@@ -16,7 +19,29 @@ Each guide covers one starting meter. For example, the OpenAI guide starts with 
 
 ## Start with a rough list
 
-Choose **Start with a list** on the home page and paste your own lines or choose **Try an example list**.
+Choose [**Paste a list**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Only the service name or resource type is required. Write the count first if known. Separate region, SKU and billing unit with vertical bars. Leave empty fields in place.
+
+```text
+4 VMs | eastus | Standard_D2s_v5 | hour
+4 managed disks
+2 Container Apps | westus | Consumption
+Microsoft.Web/sites
+2 Cosmos DB
+Azure OpenAI
+New service | | Example SKU | 1K requests
+```
+
+1. Use **Find a service** to append more lines. You can also paste unlisted names directly. For each line, the builder preserves the original text in Excel. Long labels up to 128 characters go in Resource name.
+2. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Split different rates or bands across multiple rows, and assign shared allowances only once.
+3. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
+4. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
+5. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
+
+The name index uses [Microsoft FinOps toolkit v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15) under its [MIT notice](docs/NOTICE.txt). It contains names and mappings only. To regenerate it, run `python build_azure_names.py`. The script verifies both release files by SHA-256. Search and workbook creation run locally.
+
+### Try the built-in example
+
+Choose **Try an example list**.
 
 ```text
 4 VMs
@@ -46,9 +71,9 @@ An input sheet opened in an empty planner creates a new plan without the old bud
 
 ## Track unanswered questions
 
-Choose **Open questions** above the resource table. Search by resource, SKU or source location, then filter by quantity, usage or price. Select a question to focus the field in the editor. **Download questions** creates a follow-up CSV with only the filtered questions, row IDs, source locations, units and collection guidance. Enter answers in the plan or the editable input sheet. A question list is for reference.
+Choose **Open questions** above the resource table. Search by resource, SKU or source location, then filter by unit, quantity, usage or price. Select a question to focus the field in the editor. **Download questions** creates a follow-up CSV with only the filtered questions, row IDs, source locations, units and collection guidance. Enter answers in the plan or the editable input sheet. A question list is for reference.
 
-When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Recheck any existing price after a change in billing details. New imported prices are manual unless marked sample. Verify example inputs before accepting redacted sample rows.
+When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Changing the service, SKU, region or unit puts the prior price on hold. Confirm a price for the updated meter. New imported prices are manual unless marked sample. Verify example inputs before accepting redacted sample rows.
 
 ## Bring an existing spreadsheet
 
@@ -95,7 +120,7 @@ Alternatively, download this repository and use Python 3.11 or newer to fetch a 
 python setup_prices.py --region eastus --sku Standard_D2s_v5
 ```
 
-Select `.price-cache/compute.json` in the VM price section. In the fleet calculator choose **Edit rates → Load VM price**. Files must match the SKU and region in the planner and be less than 24 hours old. Add `--refresh` to request a fresh lookup. A failed request leaves the prior file intact. Recheck saved estimates before relying on historical rates.
+Select `.price-cache/compute.json` in the VM price section. In the fleet calculator choose **Edit rates → Load VM price**. Files must match the SKU and region in the planner and be less than 24 hours old. Add `--refresh` to request a fresh lookup. The helper declines an offer that would expire during the 24-hour window. Refresh files created by older versions because those files omit the offer end. A failed request leaves the prior file intact. The planner excludes undated or expired VM lookups, including after reopening a saved plan. A dated lookup expires in 24 hours or at the offer end, whichever comes first. For pasted responses the lookup clock starts at entry. Fetch a fresh response before pasting. A historical baseline keeps its original amounts. Manual rates require your own freshness check.
 
 The [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) lookup covers compute only. Enter other authorized rates separately. Use distinct rows for tier bands, storage, licensing and similar charges. The estimator does not automatically discover a full bill.
 

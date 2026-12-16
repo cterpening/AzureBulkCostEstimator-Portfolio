@@ -1,7 +1,7 @@
 (()=>{
   'use strict';
   const {$,esc,qty,money,click,text,options,id,dialog,error,toast,commitRows,current,issues} = PlannerUI;
-  const {services,query,readVM}=PlanServices;
+  const {services,query,readQuote}=PlanServices;
   const o = (key,value) => Object.hasOwn(services,key)?services[key][value]:services['Custom meter'][value];
   const numeric = k=>$(k).value===''?null:$(k).valueAsNumber;
   const key = k=>$(k).value.trim();
@@ -15,7 +15,8 @@
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
-    let source=row.source;
+    let {source, checkedAt, validUntil, previousRate}=row;
+    let quoteTimer;
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
         <label>Service<select id="service">${PlannerUI.serviceOptions(selected)}</select></label>
@@ -45,10 +46,11 @@
         <div class="bar"><span id="answer"></span><button type="button" class="text-button" id="apply-usage">Use this amount</button></div>
       </details>
       <div class="form-grid three">
-        <label>Billing unit<input id="unit" required maxlength="48" value="${esc(row.unit)}"></label>
+        <label>Billing unit<input id="unit" placeholder="Required for a price" maxlength="48" value="${esc(row.unit)}"></label>
         <label>Included per row${numericBox('included',row.included)}</label>
         <label>USD per unit${numericBox('rate',row.rate,'0.000001',0,1000000)}</label>
       </div>
+      <small id="price-note" role="status"></small>
       <small>Use your price sheet or check the <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Azure Pricing Calculator</a>. Match the rate to the billing unit above.</small>
       <details id="lookup"><summary>Get VM price · Linux on demand</summary>
         <p>Enter the exact ARM region and size above. Open the filtered query at Microsoft and copy the complete response here. Only the region and VM size are sent when you open the link.</p>
@@ -72,16 +74,30 @@
           if (next) show(next.id);
           else toast('No other incomplete rows.');
         }
-      },true);
+      },true,preview);
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=numeric('rate');
       return {id:row.id,service:charge,name:key('resource')||charge,region:key('region'),sku:key('sku'),
         quantity:numeric('quantity'),usage:numeric('usage'),unit:key('unit'),included:numeric('included')??0,
-        rate,source:rate===null?'missing':source==='missing'?'manual':source};
+        rate,source:rate===null?'missing':source==='missing'?'manual':source,
+        checkedAt:rate===null?undefined:checkedAt,validUntil:rate===null?undefined:validUntil,
+        previousRate:rate===null?previousRate:undefined};
     }
     function preview() {
       error();
+      if (source==='lookup' && numeric('rate')!==null) {
+        const [checked]=PlanModel.reviewPrices({rows:[get()]}).rows;
+        if (checked.previousRate) {
+          previousRate=checked.previousRate;
+          $('rate').value='';source='missing';checkedAt=validUntil=undefined;
+        }
+      }
+      const prior=previousRate;
+      const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date'};
+      text('price-note',prior?`${why[prior.reason]}. Previous ${prior.source} price of $${qty(prior.rate)} is excluded. Check the meter and enter a current price.`:
+        checkedAt?`${source==='lookup'?'Lookup':'Price entered'} · ${checkedAt}`:'');
+      $('price-note').classList.toggle('issues',!!prior);
       try {
         const r=PlanModel.calculate({name:'Preview',budget:null,rows:[get()]}).rows[0];
         text('preview',r.cost===null?'Draft · still needed: '+issues(r).join(', '):
@@ -89,7 +105,10 @@
       } catch(e) { text('preview',e.message); }
     }
     function invalidateRate() {
-      if (source==='lookup' || source==='sample') { $('rate').value='';source='missing'; }
+      if(numeric('rate')!==null) {
+        previousRate=PlanModel.holdPrice({rate:numeric('rate'),source,checkedAt},'meter').previousRate;
+      }
+      $('rate').value='';source='missing';checkedAt=validUntil=undefined;
       $('json-rate').value=''; $('rate-file').value='';
     }
     const methods={runtime:['Hours per day','Active days',8,22],daily:['Units per day','Days per month',1,30],
@@ -147,15 +166,18 @@
     $('factor-a').oninput=$('factor-b').oninput=calculation;
     click('apply-usage',()=>{ $('usage').value=calculated;preview(); });
     $('service').onchange=()=>{
-      $('unit').value=o(key('service'),0);
-      $('sku').value='';$('usage').value='';$('included').value=0;$('rate').value='';
-      source='missing';invalidateRate();guidance();
+      $('unit').value=key('service')==='Custom meter'?'':o(key('service'),0);
+      $('sku').value='';$('usage').value='';$('included').value=0;
+      invalidateRate();guidance();
     };
     $('unit').oninput=()=>{invalidateRate();guidance();};
     for (const k of ['quantity','usage','rate','included','resource','custom','sku','region']) {
       $(k).oninput=()=>{
-        if (k==='sku'||k==='region') invalidateRate();
-        if (k==='rate') source='manual';
+        if (k==='sku'||k==='region'||k==='custom') invalidateRate();
+        if (k==='rate') {
+          source='manual';previousRate=validUntil=undefined;
+          checkedAt=numeric('rate')===null?undefined:new Date().toISOString();
+        }
         preview();
       };
     }
@@ -171,10 +193,17 @@
         if (file && file.size>262144) throw Error('Price file is too large.');
         const data=file?await file.text():key('json-rate');
         if (field!==$('rate') || file!==$('rate-file').files[0]) return;
-        field.value=readVM(data,key('region'),key('sku')); source='lookup';
+        const quote=readQuote(data,key('region'),key('sku'));
+        field.value=quote.rate;source='lookup';checkedAt=quote.checkedAt;
+        validUntil=quote.validUntil;previousRate=undefined;
+        clearTimeout(quoteTimer);
+        quoteTimer=setTimeout(()=>{
+          if (PlannerUI.modal.open && field===$('rate') && source==='lookup') preview();
+        },Math.max(1,PlanModel.expiry(get())-Date.now()));
         $('json-rate').value='';$('rate-file').value='';$('lookup').open=false;preview();
       } catch(e) { error(e.message); }
     });
+    PlannerUI.modal.addEventListener('close',()=>clearTimeout(quoteTimer),{once:true});
     guidance();
     if (!original) $('resource').focus();
   }
@@ -184,7 +213,7 @@
     for (const r of matched) {
       // Unclassified meters can represent unrelated charges even when every
       // other label is blank. Keep them apart until the user identifies them.
-      const group=JSON.stringify([r.service,r.region,r.sku,r.unit,r.service==='Custom meter'?r.id:null]);
+      const group=JSON.stringify([r.service,r.region,r.sku,r.unit,r.service==='Custom meter'||!r.unit?r.id:null]);
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(r);
     }
@@ -193,7 +222,7 @@
       <label>Service, region, SKU and unit<select id="b-group">
       ${list.map((items,i)=>{
         const r=items[0];
-        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit].join(' · '))} (${items.length})</option>`;
+        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit||'No unit'].join(' · '))} (${items.length})</option>`;
       }).join('')}</select></label>
       <p id="b-counts"></p>
       <div class="form-grid three">
@@ -207,19 +236,22 @@
         if (!count) throw Error('Enter a value for at least one matching field.');
         commitRows(rows);
         toast(`Updated ${qty(count)} rows`);
-      },true);
+      },true,preview);
     function update(){
       const members=list[Number(key('b-group'))];
       const ids=new Set(members.map(r=>r.id));
       let count=0;
-      const rows=project.rows.map(r=>{
+      const rows=PlanModel.reviewPrices(current()).rows.map(r=>{
         if (!ids.has(r.id)) return r;
         let next=r;
         for (const field of ['quantity','usage','rate']) {
           const n=numeric('b-'+field);
           if (n!==null && (r[field]===null || $('overwrite').checked) && (r[field]!==n || (field==='rate' && r.source!=='manual'))) {
             next={...next,[field]:n};
-            if (field==='rate') next.source='manual';
+            if (field==='rate') {
+              next.source='manual';next.checkedAt=new Date().toISOString();
+              delete next.validUntil;delete next.previousRate;
+            }
           }
         }
         if (next!==r) count++;
@@ -228,7 +260,7 @@
       return {rows,count};
     }
     function preview() {
-      const members=list[Number(key('b-group'))];
+      const members=PlanModel.reviewPrices({rows:list[Number(key('b-group'))]}).rows;
       text('b-counts',['quantity','usage','rate'].map(k=>`${members.filter(r=>r[k]===null).length} missing ${k}`).join(' · '));
       try {
         const {rows,count}=update();

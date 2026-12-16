@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 
 CACHE = Path(__file__).resolve().parent / ".price-cache" / "compute.json"
+CACHE_LIFETIME = timedelta(hours=24)
 MAX_BYTES = 256 * 1024
 SKU = re.compile(r"Standard_([A-Z]{1,3})[1-9][0-9]{0,3}([a-z]{0,6})(?:_(v[1-9][0-9]?))?")
 
@@ -115,9 +116,13 @@ def select_rate(page, region, sku, now):
         if (item["meterName"] != label or item["skuName"] not in (sku, label)
                 or item["productName"].lower() != product.lower()):
             continue
-        if (timestamp(item.get("effectiveStartDate")) > now
-                or ("effectiveEndDate" in item and timestamp(item["effectiveEndDate"]) <= now)):
+        end = timestamp(item["effectiveEndDate"]) if "effectiveEndDate" in item else None
+        if timestamp(item.get("effectiveStartDate")) > now or (end is not None and end <= now):
             raise ValueError("The VM rate is outside its effective period.")
+        # Schema 1 records fetchedAt to whole seconds and cannot store an earlier offer end.
+        if end is not None and end - now.replace(microsecond=0) < CACHE_LIFETIME:
+            raise ValueError("This VM offer expires before the 24-hour cache window ends. "
+                             "Paste the direct price response into the planner or refresh later.")
         price = rate(item.get("retailPrice"))
         if price != rate(item.get("unitPrice")):
             raise ValueError("Retail and unit prices disagree.")
@@ -140,7 +145,7 @@ def fresh(region, sku, now):
                 or entry["region"] != region or entry["sku"] != sku or entry["currency"] != "USD"):
             return False
         rate(entry["compute"])
-        return timedelta(0) <= now - timestamp(entry["fetchedAt"]) < timedelta(hours=24)
+        return timedelta(0) <= now - timestamp(entry["fetchedAt"]) < CACHE_LIFETIME
     except (FileNotFoundError, ValueError):
         return False
 

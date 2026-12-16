@@ -67,7 +67,24 @@ dialog input[type=checkbox] {width:16px;height:16px;flex:none}
 .start-grid label {font-size:14px;font-weight:600;margin:auto 0 7px}
 #pasted {height:112px;margin-top:0}
 #try-list,#custom-batch {font-size:14px;margin-top:8px;text-align:left}
-.match-line .workspace-help {grid-column:1/-1}
+.match-line .workspace-help,.match-line .meter-help {grid-column:1/-1}
+.match-line {overflow-wrap:anywhere}
+.sheet-ready {margin:14px 0;padding:14px;gap:12px;flex-wrap:wrap;background:#edf4ff;border-radius:12px}
+.sheet-ready>div {flex:1 1 245px}
+.sheet-ready small,#meter-options small,#meter-options strong {display:block;margin-top:3px}
+#meter-options strong {color:#915308;font-size:13px}
+#meter-options fieldset {border:1px solid var(--border);border-radius:10px;margin:12px 0 0;min-width:0}
+#meter-options legend {font-weight:600;padding:0 5px}
+#meter-options label.inline {padding:6px 0;gap:9px}
+#meter-options label+label {border-top:1px solid var(--border)}
+#meter-options span {overflow-wrap:anywhere}
+#paste-help {font-size:14px}
+#type-status {display:block;margin:6px 0}
+#type-results {max-height:250px;overflow:auto}
+#type-results button {display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%;text-align:left;font-size:14px;margin:0 0 4px;overflow-wrap:anywhere}
+#type-results small {display:block;font-weight:400}
+#find-types + #paste-preview details {margin-top:0}
+@media(max-width:520px){#list-excel {width:100%;justify-content:center}}
 .review-bar {margin-top:12px;flex-wrap:wrap;gap:4px 10px}
 .match-line {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.6fr) .45fr minmax(0,.9fr);align-items:center;gap:8px 13px;padding:9px;border-bottom:1px solid var(--border);font-size:14px}
 .match-line small {font-size:12px}

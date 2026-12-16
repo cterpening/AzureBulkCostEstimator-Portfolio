@@ -19,6 +19,9 @@
   <script defer src="plan-services.js"></script>
   <script defer src="plan-guide.js"></script>
   <script defer src="plan-import.js"></script>
+  <script defer src="azure-names.js"></script>
+  <script defer src="plan-components.js"></script>
+  <script defer src="plan-sheet.js"></script>
   <script defer src="plan-answers.js"></script>
   <script defer src="read-xlsx.js"></script>
   <script defer src="planner.js"></script>
@@ -62,9 +65,9 @@
     <div class="start-grid">
       <article class="panel builder">
         <div class="row"><span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H4v16h16v-8M8 9h2M8 13h2M8 17h5M14 12l-2 .5.5-2L19 4l2 2z"/></svg></span><h2>Build an import sheet</h2></div>
-        <p>Paste what you know. Check the matches and download a sheet with missing fields marked.</p>
+        <p>Paste any Azure service or search <span id="type-count">Azure</span> resource types. Add charges and download Excel.</p>
         <div class="list-sample"><span>4 VMs</span><span>4 managed disks</span><span>Blob Storage</span></div>
-        <button class="btn primary" id="paste">Start with a list <span>→</span></button>
+        <button class="btn primary" id="paste">Paste a list <span>→</span></button>
       </article>
       <article class="panel">
         <div class="row"><span class="symbol violet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5-9 5zM3 7v10l9 5 9-5V7M12 12v10"/></svg></span><h2>Enter resources</h2></div>
@@ -138,7 +141,7 @@
       <h2 id="inventory-title">Resources <span id="count"></span></h2>
       <div class="row">
         <input type="search" placeholder="Find a resource or SKU" aria-label="Search charges" id="search">
-        <select aria-label="Filter charges" id="filter"><option value="all">All charges</option><option value="missing">Needs input</option><option value="quantity">No quantity</option><option value="usage">No usage</option><option value="rate">No rate</option><option value="sample">Sample rates</option><option value="manual">Manual rates</option><option value="lookup">Lookups</option></select>
+        <select aria-label="Filter charges" id="filter"><option value="all">All charges</option><option value="missing">Needs input</option><option value="unit">No unit</option><option value="quantity">No quantity</option><option value="usage">No usage</option><option value="rate">No rate</option><option value="sample">Sample rates</option><option value="manual">Manual rates</option><option value="lookup">Lookups</option></select>
         <button class="btn" id="bulk">Bulk edit</button>
         <button class="btn" id="import">Import file</button>
         <button class="btn primary" id="add">+ Add charge</button>
@@ -170,7 +173,8 @@
       <p>Each guide starts with one meter. Check the billing unit and Microsoft reference in the editor, then add any other charges as separate rows. A service match does not retrieve a price. Use a custom meter when the unit or product you need is missing.</p>
     </details>
     <details><summary>How do I build a sheet and bring answers back?</summary>
-      <p>Choose <strong>Start with a list</strong>. Paste one service per line, with a count if known. Check ambiguous matches, then choose <strong>Add to plan</strong>. You can also start from an existing inventory.</p>
+      <p>Choose <strong>Paste a list</strong>. Enter a service or an Azure resource type on each line. You can add a count, region, SKU and unit, as in <code>4 VMs | eastus | Standard_D2s_v5 | hour</code>. Leave unknown fields empty. Use separate lines for different tiers and regions.</p>
+      <p>Choose any extra charges that apply, then <strong>Download Excel</strong>. Open the Review tab to check your original lines and possible matches. Complete blank units on Inventory or in the plan before pricing. Choose <strong>Add to plan</strong> to keep working here with the same row IDs.</p>
       <p>Use <strong>Download input sheet</strong> to create an Excel or CSV file with all your rows. Excel highlights unanswered fields and includes a Guidance tab. Prices are optional. Save your plan separately before closing the tab.</p>
       <p>Keep the planner row IDs intact. Reopen your saved plan, then choose <strong>Import file</strong>. Review changes before applying them. Blank cells keep the answers in your plan. Edit a row directly to clear a value.</p>
     </details>
@@ -198,6 +202,7 @@
 </main>
 <footer><div class="wrap">
   <p>Independent engineering project. Microsoft and Azure are trademarks of the Microsoft group of companies. This tool has no Microsoft affiliation or endorsement.</p>
+  <a href="NOTICE.txt">Microsoft FinOps data notice</a>
   <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio">GitHub ↗</a>
 </div></footer>
 <div id="toast" role="status" hidden></div>
