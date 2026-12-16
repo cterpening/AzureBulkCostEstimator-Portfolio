@@ -42,7 +42,7 @@
   // https://azure.microsoft.com/en-us/pricing/details/expressroute/
   // https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/
   // Scale units, extra connections and circuits cannot use the gateway rate.
-  const express = group("ExpressRoute Gateway", "ExpressRoute", "ExpressRoute Gateway");
+  const express = group("ExpressRoute Gateway", "ExpressRoute", "ExpressRoute Gateway", "also");
   for (const sku of ["ErGw1AZ", "ErGw2AZ", "ErGw3AZ"]) {
     express(sku, "gateway-hour", sku, sku + " Gateway", "1 Hour");
   }

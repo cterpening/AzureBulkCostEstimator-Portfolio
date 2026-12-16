@@ -44,7 +44,7 @@
           "Count each deployed gateway once by SKU, including when several circuits share it.", "ExpressRoute Gateway")
       ]),
     "ExpressRoute Gateway": guide("expressroute",
-      "Use ErGw1AZ provisioned gateway-hours at the regional rate. For ErGwScale, obtain a separate scale unit quote and enter scale unit-hours in place of fixed gateway-hours.", [
+      "Use ErGw1AZ provisioned gateway-hours at the primary billing location. For ErGwScale, enter scale unit-hours in place of fixed gateway-hours.", [
         meter("Connected circuit", "circuit-month",
           "Count each circuit once across all linked gateways. Check the circuit guide for metered outbound data.", "ExpressRoute")
       ]),

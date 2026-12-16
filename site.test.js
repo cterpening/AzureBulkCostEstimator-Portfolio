@@ -26,8 +26,10 @@ test('the website contains just the reviewed static files', () => {
     'charges-apps.js','charges-data.js','charges-network.js','csv.js','fleet.html','fleet.svg','index.html','model.js',
     'plan-answers.js','plan-components.js','plan-entry.js','plan-files.js','plan-guide.js','plan-import.js','plan-loader.js',
     'plan-model.js','plan-regions.js','plan-retail.js','plan-review.js','plan-services.js','plan-sheet.js','plan-workbook.js','planner.css','planner.js',
-    'read-xlsx.js','region-ui.js','retail-allowances.js','retail-analytics.js','retail-apps.js','retail-bands.js','retail-compute.js','retail-data.js','retail-databases.js','retail-extras.js',
-    'retail-integration.js','retail-intelligence.js','retail-network.js','retail-operations.js','retail-platform.js','retail-ui.js','review-ui.js','service-picker.js','styles.css'
+    'read-xlsx.js','region-ui.js','retail-allowances.js','retail-analytics.js','retail-apps.js','retail-bands.js','retail-clusters.js',
+    'retail-compute.js','retail-connectivity.js','retail-data.js','retail-databases.js','retail-edge.js','retail-extras.js',
+    'retail-infrastructure.js','retail-integration.js','retail-intelligence.js','retail-network.js','retail-operations.js',
+    'retail-platform.js','retail-specialty.js','retail-ui.js','review-ui.js','service-picker.js','styles.css'
   ];
   assert.deepEqual(readdirSync('docs').sort(), expected);
   for (const page of ['index.html','fleet.html']) {

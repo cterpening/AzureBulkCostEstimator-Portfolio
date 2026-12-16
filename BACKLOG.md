@@ -37,7 +37,7 @@ private inventories, credentials and price data outside the repository.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
-- [x] Match 895 SKU and unit combinations for 97 guides plus Linux VM
+- [x] Match 1,114 SKU and unit combinations for 118 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
@@ -48,8 +48,21 @@ private inventories, credentials and price data outside the repository.
 - [x] Add 420 mappings for database, analytics, integration and operations
   meters. Verify that one per-core response can safely price distinct sizes.
   A matching nonprimary copy cannot override a primary billing record.
-- [ ] Expand coverage for the 32 guides without built-in offers and the
-  11 that only cover another unit. Prioritize grant and tier calculations,
+- [x] Expand retail matching to 124 guides with 219 additional offers.
+  Confirm all 219 sets of meter dimensions, units and bands against primary
+  metadata. Check fresh responses through cost calculation for Azure Files,
+  Stream Analytics, Entra External ID, Site Recovery, ExpressRoute and OpenShift.
+  [Infrastructure tests](retail-infrastructure.test.js) check the 730-hour
+  storage conversion and linked tier choices. [Cluster tests](retail-clusters.test.js)
+  group 10,000 jobs by monthly scope and keep dedicated capacity separate.
+- [x] [Search long offer lists](check_offer_search.py) without dropping row
+  exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
+  linked charge rows bring the total to 10,000 IDs and only five retail
+  requests. [Check quoting instructions](check_quote_help.py) for the 27
+  starting units without a built-in match. Verify 1,114 offers and one
+  exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
+- [ ] Expand coverage for the 11 guides without built-in offers and the
+  16 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.

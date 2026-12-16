@@ -18,7 +18,9 @@ from check_companions import run_companions
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
 from check_groups import run_groups
+from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
+from check_quote_help import run_quote_help
 from check_retail import run_retail
 from check_reviews import run_reviews
 from check_sheet import run_sheet
@@ -71,6 +73,9 @@ with sync_playwright() as p:
     run_groups(new, upload, download, submit)
     run_allowances(new, upload, download, submit)
     run_capacity_offers(new, upload, download, submit)
+    run_offer_search(new, upload, download, submit)
+    run_file_shares(new, upload, download, submit)
+    run_quote_help(new, upload, download, submit)
     run_companions(new, upload, download, submit)
     run_overlap(new)
     run_catalog(new, upload, download, submit)

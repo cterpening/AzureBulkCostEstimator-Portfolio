@@ -12,11 +12,14 @@
     let offset=0;
     dialog('Choose a retail offer',`<div class="retail-group">
       <strong>${esc(name(rows[0]))}</strong>
-      <p>Replace this SKU on selected unpriced rows across the plan. The region, units, quantities and usage stay the same. Check sizing, licensing and any allowances first. Related charge decisions on changed rows will reopen for review.</p>
-      <label>New SKU<select id="offer-choice" required>
-        <option value="">Choose an offer…</option>
-        ${choices.map(rule=>`<option value="${esc(rule.sku)}">${esc(rule.sku)}</option>`).join('')}
-      </select></label>
+      <p>Set the SKU for selected unpriced rows. Region, units, quantities and usage stay the same. Check sizing, licenses and allowances. A new SKU reopens related charges for review.</p>
+      ${choices.length>6?`<label>Filter offers<input id="offer-search" type="search" autocomplete="off"
+        placeholder="Model, SKU, product, meter or unit" maxlength="256" enterkeyhint="next"
+        aria-controls="offer-choice" aria-describedby="offer-count"></label>
+        <div class="bar"><small id="offer-count" role="status"></small>
+          <button type="button" id="offer-clear" class="text-button">Clear search</button>
+        </div>`:''}
+      <label>New SKU<select id="offer-choice" required></select></label>
       <p id="offer-detail"></p>
       <div class="help-box" id="offer-group" hidden>
         <label>Monthly pricing group<input id="offer-scope" maxlength="64" placeholder="e.g. March · subscription A · jobs"></label>
@@ -51,7 +54,9 @@
       text('offer-allowance',api.allowance(rule) || 'Enter gross usage and leave included units at zero for graduated prices.');
       const conflict=scoped && [...selected].some(row=>row.included>0);
       $('offer-exclude').hidden=!conflict;
-      text('offer-preview',conflict?'Some rows already deduct included units. Check their usage and exclude them before sharing a price.':`${qty(selected.size)} of ${qty(group.rows.length)} rows selected. Prices stay blank until you verify a match.`);
+      text('offer-preview',conflict?'Some rows already deduct included units. Check their usage and exclude them before sharing a price.':
+        `${rule?rule.sku+' · ':''}${qty(selected.size)} of ${qty(group.rows.length)} rows selected. Prices stay blank until you verify a match.`);
+      $('offer-confirm').disabled=!rule;
       $('offer-all').checked=selected.size===rows.length;
       $('offer-all').indeterminate=selected.size>0 && selected.size<rows.length;
       $('submit').disabled=!rule || !selected.size || conflict || (scoped && !$('offer-scope').value.trim()) || !$('offer-confirm').checked;
@@ -67,7 +72,38 @@
       preview();
     }
     function reset() { $('offer-confirm').checked=false;preview(); }
-    $('offer-choice').onchange=reset;
+    const search=$('offer-search'), choice=$('offer-choice');
+    function filterOffers() {
+      const previous=choice.value;
+      const terms=(search?.value||'').toLowerCase().split(/\s+/).filter(Boolean);
+      const matches=terms.length?choices.filter(rule=>{
+        const details=[rule.sku,rule.apiSku,rule.product,rule.meter,rule.unit,rule.apiUnit].join(' ').toLowerCase();
+        return terms.every(term=>details.includes(term));
+      }):choices;
+      choice.innerHTML=`<option value="">${matches.length?'Choose an offer…':'No matching offers'}</option>`+
+        matches.map(rule=>`<option value="${esc(rule.sku)}">${esc(rule.sku)}</option>`).join('');
+      // Never substitute the first result for a filtered-out choice.
+      choice.disabled=!matches.length;
+      if (previous && matches.some(rule=>rule.sku===previous)) choice.value=previous;
+      else $('offer-scope').value='';
+      if (search) {
+        text('offer-count',`${qty(matches.length)} of ${qty(choices.length)} offers${matches.length?'':' · Try another term.'}`);
+        $('offer-clear').disabled=!search.value;
+      }
+      reset();
+    }
+    if (search) {
+      const clear=()=>{ search.value='';filterOffers();search.focus(); };
+      click('offer-clear',clear);
+      search.oninput=filterOffers;
+      search.onkeydown=e=>{
+        if (e.isComposing) return;
+        if (e.key==='Escape' && search.value) { e.preventDefault();clear(); }
+        if (e.key==='Enter') { e.preventDefault();if (!choice.disabled) choice.focus(); }
+      };
+      search.focus({preventScroll:true});
+    }
+    choice.onchange=()=>{ $('offer-scope').value='';reset(); };
     $('offer-scope').oninput=reset;
     click('offer-exclude',()=>{
       for(const row of selected) if (row.included>0) selected.delete(row);
@@ -87,6 +123,7 @@
     click('offer-next',()=>{offset+=size;render();});
     click('offer-prev',()=>{offset-=size;render();});
     click('offer-back',openRetail);
+    filterOffers();
     render();
   }
   function openRetail() {
@@ -174,7 +211,10 @@
         if (group.reason) {
           const first=group.rows.find(api.canAssign);
           const choose=!results && first && api.alternatives(first).length;
+          const row=group.rows[0];
+          const info=api.quoteAdvice(row) && (globalThis.PlanChargeGuides?.[row.service]?.source || PlanServices.profiles[row.service].url);
           return `<div class="retail-group">${title}<p>${esc(group.reason)}</p>
+            ${info?`<p><a href="${esc(info)}" target="_blank" rel="noopener noreferrer">Microsoft guidance for ${esc(row.service)} ↗</a></p>`:''}
             ${choose?`<button type="button" class="btn" data-choose="${pos}">Choose offer · ${qty(group.rows.filter(api.canAssign).length)} eligible</button> `:''}
             ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
         }

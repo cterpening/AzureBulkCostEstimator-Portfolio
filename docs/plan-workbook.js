@@ -345,13 +345,18 @@
       <formula1>"each,combined"</formula1></dataValidation>`;
   }
 
+  function priceHelp(name,services,retail) {
+    const advice=retail?.quoteAdvice?.({service:name,unit:services[name][0]});
+    return [services[name][3],advice].filter(Boolean).join(" ");
+  }
+
   function template(names, services, guides, retail) {
     const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", retail?"Monthly usage":"Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID","Pricing group","Additional tiers","Usage basis"]:[])])];
     const help = [headings(["Service", "What to count", "Usage per resource", "How to estimate it", "Checks"])];
     for (const name of names) {
       const guide = guides[name];
       input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null,null,null,"each"]:[])]);
-      help.push([name, guide.quantity, guide.usage, guide.hint, services[name][3]]);
+      help.push([name, guide.quantity, guide.usage, guide.hint, priceHelp(name,services,retail)]);
     }
     const sheets = {
       Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
@@ -416,11 +421,16 @@
 
   // The CSV writer, preview and workbook share the same rate-redacted inputs.
   function inventory({ headers, records, review }, services, guides, retail) {
-    const input = [headings(headers)], names = new Set();
+    const input = [headings(headers)], names = new Set(), alternatives = new Map();
     const columnStyles = ["text", "text", "text", "text", "count", "text", "body", "body", "rate", "text", "text", "text"];
     for (const record of records) {
       input.push(record.map((value, i) => [value === "" ? null : value, columnStyles[i] || "text"]));
       const service = record[1], unit = record[5];
+      const alt=retail && globalThis.PlanReview?.alternative({service,unit});
+      if (alt) {
+        alternatives.set(service,[service+" · "+unit,alt.quantity+". "+alt.hint,alt.usage+". "+alt.caution]);
+        continue;
+      }
       // Custom names and nonstandard billing units need the generic prompts.
       names.add(Object.hasOwn(services, service) && services[service][0] === unit ? service : "Custom meter");
     }
@@ -463,8 +473,9 @@
     ];
     for (const name of names) {
       const guide = guides[name];
-      help.push([name, guide.quantity + ". " + guide.hint, guide.usage + ". " + services[name][3]]);
+      help.push([name, guide.quantity + ". " + guide.hint, guide.usage + ". " + priceHelp(name,services,retail)]);
     }
+    help.push(...alternatives.values());
     const note = review === undefined
       ? "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance."
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";

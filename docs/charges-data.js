@@ -113,7 +113,7 @@
 
     // https://learn.microsoft.com/en-us/azure/storage/files/understanding-billing
     "Azure Files": guide("storage/files",
-      "Provisioned v2 SSD LRS bills hourly. With a 730-hour monthly quote use provisioned GiB-hours divided by 730. Convert performance and retained storage the same way. Exclude operations bundled in this model.", [
+      "Provisioned v2 bills hourly. For the 730-hour offers divide actual GiB-hours by 730. Use the same conversion for performance and retained storage. SSD performance grants do not apply to HDD. Exclude bundled operations.", [
         meter("Provisioned IOPS", "IOPS-month",
           "Sum provisioned IOPS-hours above the included baseline per share, then divide by 730. Check the SSD allowance of 3,000 IOPS."),
         meter("Provisioned throughput", "MiB/s-month",
@@ -219,7 +219,7 @@
         meter("Event Hubs input", "throughput unit-hour",
           "For a Standard namespace use billed throughput units across hours once. Check ingress events and shared capacity.", "Event Hubs"),
         blobs, transfer
-      ], "Count jobs only when usage is per job. Apply monthly bands once per billing group."),
+      ], "Count jobs for Standard V2 or clusters for Dedicated V2. Apply monthly bands once per billing group."),
     "Microsoft Purview": guide("https://learn.microsoft.com/en-us/purview/data-governance-billing",
       "Price unique governed assets per day in Unified Catalog. Count each linked asset once regardless of governance concepts. Exclude ungoverned scans. Other Purview products need separate quotes.", [
         meter("Data quality and health management", "DGPU",

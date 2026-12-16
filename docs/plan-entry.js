@@ -319,8 +319,9 @@
       const offers=PlanRetail.options(row.service);
       const idx=offers.findIndex(r=>r.sku===row.sku && r.unit===row.unit);
       $('offer').value=idx>=0 && !row.meterId ? String(idx) : '';
-      text('lookup-title',vm?'Get VM price · Linux on demand':'Get a Microsoft retail price');
-      text('lookup-help',vm?
+      const quoteOnly=PlanRetail.quoteAdvice(row);
+      text('lookup-title',quoteOnly?'Verify a quote or meter ID':vm?'Get VM price · Linux on demand':'Get a Microsoft retail price');
+      text('lookup-help',quoteOnly?'Enter the authorized USD rate above, or check an exact retail meter below. Confirm the quote date and eligibility before using it.':vm?
         'Only use this for Linux on-demand compute. Check licenses and additional charges separately.':
         'Choose a supported retail offer or enter a meter ID below. Check the region and SKU against your deployment.');
       if (!row.meterId && offers[idx]?.thresholds) $('group-options').open=true;

@@ -29,6 +29,32 @@
     combinedHint:"Sum net device-hours after removing the first two active devices for each app each hour. Keep tiers separate.",
     caution:"Count all devices including the free pair for message allocation. Deduct the earned allowance per app before pricing excess messages."
   });
+  // The same related charges apply when a retail meter measures a
+  // different duration or deployment basis. Never convert usage silently.
+  function alternate(unit, quantity, usage, hint, caution) {
+    return Object.freeze({unit, quantity, usage, hint, caution});
+  }
+  const otherUnits = Object.freeze({
+    __proto__:null,
+    "NetApp Files":alternate("GiB-hour","Capacity pools","Provisioned GiB-hours per pool",
+      "Sum provisioned GiB for each hour. Remove separately billed cool capacity for the same hours.",
+      "Price cool storage separately. For Flexible pools check throughput above 128 MiB/s per pool. Review backup, restores and replication."),
+    "Stream Analytics":alternate("cluster SU-hour","Dedicated clusters","V2 SU-hours per cluster",
+      "Sum peak provisioned streaming units in each billed hour, with at least 12 SUs per cluster.",
+      "Dedicated capacity covers its jobs. Exclude these jobs from Standard V2. Group monthly tier usage separately."),
+    "Firewall Manager":alternate("policy-hour","Firewall policies","Hours of analytics per policy",
+      "Count the hours Policy Analytics is enabled for each policy.",
+      "Review shared policies, firewall deployment and third-party integrations separately."),
+    "ExpressRoute Gateway":alternate("scale unit-hour","Scalable gateways","Scale unit-hours per gateway",
+      "Sum billed scale units for each provisioned hour, including the minimum for your gateway.",
+      "Avoid repeating fixed gateway charges. Price each circuit once."),
+    "Azure Local":alternate("physical core-day","Physical cores","Billable days per core",
+      "Count chargeable days for each physical core after the trial. Keep L1 and L2 systems separate.",
+      "Check OEM and Hybrid Benefit coverage first. Review Windows guest rights and hardware separately."),
+    "Integration Accounts":alternate("account-month","Integration accounts","Billable months per account",
+      "Count each account once across all workflows. For part of a month verify the billed fraction before pricing.",
+      "Review linked workflow charges and any customer-managed storage for Premium.")
+  });
   // These guides have no companions for their consumption-only starting
   // units. Dedicated capacity has its own checks and separate usage meters.
   const extra = (label,unit,hint) => Object.freeze({label,unit,hint});
@@ -57,6 +83,7 @@
     Object.entries(capacityGuides).map(([service,alt])=>[service,alt.extras]))});
   const alternative = ({service,unit}) =>
     capacityGuides[service] && unit===capacityGuides[service].unit ? capacityGuides[service] :
+    otherUnits[service] && unit===otherUnits[service].unit ? otherUnits[service] :
     service==="Cosmos DB" && unit==="million RUs" ? serverless :
     service==="IoT Central" && unit==="device-hour" ? hourlyDevices :
     service==="Relay" && unit==="listener-hour" ? hourlyRelay : null;
@@ -98,16 +125,20 @@
     });
   }
 
-  // A curated token SKU identifies a specific model version, deployment and
-  // context band. Carry that identity to draft token charges, never the rate.
+  // Only carry an exact tier to its unambiguous companion meters. In
+  // particular, never copy a capacity SKU onto outbound bandwidth.
+  const sameTier = new Set(["Azure Files","SignalR Service","Front Door","Managed Grafana"]);
+  function tierLinked(row) {
+    return sameTier.has(row.service) || capacityGuides[row.service]?.unit===row.unit;
+  }
   function companionSku(row,unit) {
     if (row.meterId || !row.sku) return "";
-    const capacity=capacityGuides[row.service];
-    if (capacity && capacity.unit===row.unit) {
+    if (tierLinked(row)) {
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       const offers=retail.options(row.service);
       const parent=offers.find(r=>r.sku===row.sku && r.unit===row.unit);
-      return parent ? offers.find(r=>r.apiSku===parent.apiSku && r.unit===unit)?.sku || "" : "";
+      const targets=parent && offers.filter(r=>r.apiSku===parent.apiSku && r.unit===unit);
+      return targets?.length===1 ? targets[0].sku : "";
     }
     if (row.service!=="OpenAI") return "";
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
@@ -116,8 +147,9 @@
 
   function matches(item, row) {
     if (!row || item.retired || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
-    if (capacityGuides[item.row.service]?.unit===item.row.unit) {
+    if (tierLinked(item.row) && item.row.service===row.service) {
       const expected=companionSku(item.row,item.unit);
+      if (expected && item.row.service==="Azure Files" && row.region!==item.row.region) return false;
       if (expected && row.sku && row.sku!==expected) {
         const retail=globalThis.PlanRetail || require("./plan-retail.js");
         if (retail.options(row.service).some(r=>r.unit===row.unit && r.sku===row.sku)) return false;
@@ -210,7 +242,7 @@
           }
           if (!matches({service,unit,row},target)) throw Error(row.service==="OpenAI" ?
             "Choose a matching token unit, model version, deployment, context and region." :
-            "Choose another row with the expected service and billing unit.");
+            "Choose another row with the expected service and billing unit. Check the offer and billing region.");
           record.link=target.id;
           record.target=stamp(target,label);
         }

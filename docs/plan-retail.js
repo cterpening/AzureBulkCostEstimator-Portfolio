@@ -8,6 +8,11 @@
     ...compute.rules,
     ...(globalThis.RetailAllowances || require('./retail-allowances.js')),
     ...(globalThis.RetailIntelligence || require('./retail-intelligence.js')),
+    ...(globalThis.RetailClusters || require('./retail-clusters.js')),
+    ...(globalThis.RetailConnectivity || require('./retail-connectivity.js')),
+    ...(globalThis.RetailSpecialty || require('./retail-specialty.js')),
+    ...(globalThis.RetailInfrastructure || require('./retail-infrastructure.js')),
+    ...(globalThis.RetailEdge || require('./retail-edge.js')),
     ...(globalThis.RetailPlatform || require('./retail-platform.js')),
     ...(globalThis.RetailAnalytics || require('./retail-analytics.js')),
     ...(globalThis.RetailDatabases || require('./retail-databases.js')),
@@ -30,6 +35,43 @@
   }
   const options=service=>byName.get(service)||[];
   const linux=row=>Object.hasOwn(compute.linux,row.service) && compute.linux[row.service]===row.unit;
+  // Pricing decisions for starting units that have no curated lookup.
+  // Keep the reason visible beside the SKU, including when a different
+  // charge for this service does have a retail match.
+  const quoteNotes=Object.freeze({
+    __proto__:null,
+    "Bandwidth":"Confirm the source, route, volume bands and shared allowance with the provider.",
+    "Virtual Desktop":"Check the session host OS and license terms. Price the host VM once and confirm external access separately.",
+    "Azure Migrate":"Confirm which replication days exceed each machine’s included period. Use the applicable migration offer.",
+    "Managed Redis":"Confirm cache size, node count and high availability. Check that the price covers the entire cache.",
+    "DocumentDB":"Match the cluster tier and failover configuration. A generic vCore rate cannot establish this node price.",
+    "Power BI Pro":"Check bundled seats and the subscription term. Use a monthly equivalent for each paid user.",
+    "DDoS Protection":"Verify Network Protection plan scope and the included IP count. Exclude overlapping IP Protection charges.",
+    "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
+    "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
+    "Static Web Apps":"Verify the app tier and hourly proration basis. Check shared bandwidth before pricing any excess.",
+    "Communication Services":"Confirm the call type and billable participants. Check telephony destinations, recording and messaging separately.",
+    "Cosmos DB":"Confirm provisioned throughput by region. Serverless request units use a different meter.",
+    "Service Bus":"Verify the Standard base charge once per subscription. Premium capacity and operations use other meters.",
+    "Container Instances":"The retail CPU offer uses vCPU-hours. Convert your usage from seconds before selecting that unit.",
+    "Azure Local":"The retail host fee uses physical core-days. Verify trial dates and count only billable days for that offer.",
+    "Application Insights":"Check workspace ingestion first. Avoid duplicating Log Analytics charges. Retention uses a separate rate.",
+    "Update Manager":"For the monthly offer, use billable connected days divided by 31 and verify benefit eligibility.",
+    "Managed Instance for Apache Cassandra":"Confirm compute per managed node. An API vCore meter alone does not establish node cost. Check for duplicate disk charges.",
+    "NetApp Files":"The retail pool offer uses GiB-hours. Use actual provisioned capacity by hour and check cool storage separately.",
+    "Microsoft Fabric":"Confirm the full capacity price for your F SKU. Storage rates cover a separate charge.",
+    "DNS":"Confirm zone count, bands and daily proration. Query rates cover a separate meter.",
+    "Firewall Manager":"The retail analytics offer uses enabled policy-hours. Check shared policy fees separately.",
+    "Foundry Agent Service":"Confirm the CPU allocation and runtime. Memory and model tokens need separate prices.",
+    "Integration Accounts":"The retail offer uses account-months. Verify partial-month billing before switching units.",
+    "Notification Hubs":"Confirm the namespace base price and subscription-wide push allowance separately from add-ons.",
+    "Relay":"The retail offer uses billed listener-hours. Check the transfer allowance separately.",
+    "IoT Central":"The retail offer uses device-hours after per-app hourly allowances. Check message allocations separately."
+  });
+  function quoteAdvice({service,unit,meterId}) {
+    if (meterId || !quoteNotes[service] || unit!==catalog.profiles[service].unit) return "";
+    return "For "+unit+", use a verified USD quote or an exact meter ID. "+quoteNotes[service];
+  }
   const requestsKind='azure-retail-requests-v1', resultsKind='azure-retail-results-v1';
   function validateRegion(region) {
     if (typeof region!=='string' || (region!=='Global' && (!/^[a-z][a-z0-9]{1,31}$/.test(region) || region==='global'))) {
@@ -47,6 +89,8 @@
     }
     const rule=byKey.get(signature(row));
     if (!rule && !linux(row)) {
+      const advice=quoteAdvice(row);
+      if (advice) throw Error(advice);
       if (!options(service).length) throw Error('Use a quote or an exact meter ID.');
       throw Error('Choose a supported SKU and unit, or use a quote.');
     }
@@ -183,7 +227,7 @@
   // Convert API packs and per-vCore compute to the selected offer exactly,
   // rejecting unrepresentable rates instead of rounding them to zero.
   function scale(rate,multiplier=1) {
-    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,1000,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
+    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,730,1000,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
     const [whole,fraction='']=model.decimalText(rate).split('.');
     const digits=BigInt(whole+fraction)*BigInt(multiplier);
     const units=10n**BigInt(fraction.length);
@@ -369,6 +413,6 @@
     return next;
   }
   globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,options,request,url,groups,makeRequests,
-    alternatives,assignOffer,canAssign,allowance,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
+    alternatives,assignOffer,canAssign,quoteAdvice,allowance,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

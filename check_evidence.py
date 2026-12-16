@@ -181,7 +181,7 @@ def run_evidence(new, upload, download, submit):
         for _ in range(2):
             upload(pg, "prices." + fmt, data, "#import")
             pg.wait_for_selector("#return-list")
-            assert pg.inner_text('[data-group="unchanged"] strong') == str(len(rows))
+            assert pg.inner_text('[data-group="unchanged"] strong') == f"{len(rows):,}"
             submit(pg)
         assert json.loads(download(pg, "#save"))["project"] == plan
     pg.close()
