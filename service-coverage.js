@@ -31,6 +31,31 @@ const render=()=>{
   }
   const md=value=>value.replaceAll('|','\\|').replaceAll('\n',' ');
   const total=Object.keys(profiles).length;
+  // Resolve cross-service charges against the billable service, not the
+  // checklist owner. A matching unit is only a candidate pricing route.
+  function gaps(catalog) {
+    const items=[];
+    for (const [guide,checks] of Object.entries(catalog)) {
+      for (const check of checks) {
+        const service=check.service||guide, unit=check.unit;
+        if (retail.linux({service,unit}) || byService(service).some(r=>r.unit===unit)) continue;
+        items.push({guide,service,unit,label:check.label});
+      }
+    }
+    return items;
+  }
+  const startingGaps=gaps(components), allGaps=gaps(review.allComponents);
+  const affected=[...new Set(allGaps.map(gap=>gap.guide))].sort();
+  const gapTable=affected.map(guide=>{
+    const missing=allGaps.filter(g=>g.guide===guide);
+    const cells=missing.map(g=>{
+      const normal=startingGaps.some(item=>item.guide===guide && item.label===g.label &&
+        item.service===g.service && item.unit===g.unit);
+      const target=g.service===guide?"":md(g.service)+" · ";
+      return (normal?"":"**Alternate** · ")+target+md(g.label)+" ("+md(g.unit)+")";
+    });
+    return `| [${md(guide)}](${profiles[guide].url}) | ${missing.length} | ${cells.join("<br>")} |`;
+  });
   const lines=[
     '# Service coverage',
     '',
@@ -49,6 +74,16 @@ const render=()=>{
     'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. Use the exact billing region. For manual Cosmos DB throughput, transactional storage, internet egress, Service Bus, Relay, Analytics Logs, Notification Hubs, Integration Accounts, Network Protection, Communication Services email and Container Instances Windows software, a Global primary requires matching regional evidence for every tier on the same page. Direct regional prices take precedence when the applicable regional schedule is complete. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
     '',
     'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. Verified schedules include Private Link, Traffic Manager, DNS, selected AI meters and monthly grants. Grants for Logic Apps built-in actions and Container Apps requests use published allowances with flat paid API meters. Other automatic grants require the API to return both the zero and paid tiers. Each group restarts its bands, so avoid splitting one allowance over multiple groups. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
+    '',
+    '## Related charges without a matching retail unit',
+    '',
+    `Of ${extraCount} standard checklist entries, ${extraCount-startingGaps.length} have a built-in offer for the billable service and unit. **${startingGaps.length} need an exact meter ID or a quote.** Including the distinct alternate checks brings the gap to ${allGaps.length} entries across ${affected.length} guides. A service can appear on several checklists. These counts track charge definitions, not resource quantities.`,
+    '',
+    'Check the table before pricing a starter SKU. Each guide links to its Microsoft reference. An offer for the right unit can still be for a different tier, region, term or service configuration. Verify these separately. The list does not establish whether a public price exists.',
+    '',
+    '| Guide | Missing entries | Charge and billing unit |',
+    '| --- | ---: | --- |',
+    ...gapTable,
     '',
     '## What the checks establish',
     '',

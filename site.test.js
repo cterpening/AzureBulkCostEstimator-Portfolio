@@ -11,6 +11,25 @@ test('the published coverage list matches the guides and their starting units', 
   assert.equal(coverage,render(),'Run node service-coverage.js to refresh the guide inventory.');
 });
 
+test('the related-charge table counts checklist entries and resolves the billed service', () => {
+  const table=require('./service-coverage.js')().split('## Related charges without a matching retail unit')[1]
+    .split('## What the checks establish')[0];
+  const entries=new Map();
+  let total=0;
+  for (const [,name,count,items] of table.matchAll(/^\| \[([^\]]+)\]\([^)]+\) \| (\d+) \| (.*) \|$/gm)) {
+    assert.ok(!entries.has(name));
+    assert.equal(items.split('<br>').length,Number(count),name);
+    entries.set(name,items);
+    total+=Number(count);
+  }
+  assert.ok(entries.size>0);
+  assert.ok(table.includes(total+' entries across '+entries.size+' guides'));
+  assert.match(entries.get('Microsoft Fabric'),/Power BI Pro · Power BI Pro licenses/);
+  assert.match(entries.get('Logic Apps'),/\*\*Alternate\*\* · Workflow storage/);
+  assert.doesNotMatch(entries.get('Azure Migrate'),/Replica storage/);
+  assert.ok(!entries.has('Communication Services'));
+});
+
 test('the import template reconciles all three groups to the report', () => {
   const result = calculateFleet(parse(template()), rates);
   assert.equal(result.total, 211364);

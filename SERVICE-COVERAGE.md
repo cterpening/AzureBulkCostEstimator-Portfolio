@@ -16,6 +16,53 @@ Use [Find retail rates](README.md#find-retail-rates) or the individual editor. T
 
 Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. Verified schedules include Private Link, Traffic Manager, DNS, selected AI meters and monthly grants. Grants for Logic Apps built-in actions and Container Apps requests use published allowances with flat paid API meters. Other automatic grants require the API to return both the zero and paid tiers. Each group restarts its bands, so avoid splitting one allowance over multiple groups. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.
 
+## Related charges without a matching retail unit
+
+Of 374 standard checklist entries, 300 have a built-in offer for the billable service and unit. **74 need an exact meter ID or a quote.** Including the distinct alternate checks brings the gap to 77 entries across 38 guides. A service can appear on several checklists. These counts track charge definitions, not resource quantities.
+
+Check the table before pricing a starter SKU. Each guide links to its Microsoft reference. An offer for the right unit can still be for a different tier, region, term or service configuration. Verify these separately. The list does not establish whether a public price exists.
+
+| Guide | Missing entries | Charge and billing unit |
+| --- | ---: | --- |
+| [AI Content Understanding](https://azure.microsoft.com/en-us/pricing/details/content-understanding/) | 2 | Generative model input (million model input tokens)<br>Generative model output (million model output tokens) |
+| [AI Language](https://azure.microsoft.com/en-us/pricing/details/language/) | 3 | Key phrase extraction (1K key phrase records)<br>Language detection (1K language detection records)<br>Named entity recognition (1K entity recognition records) |
+| [API Management](https://azure.microsoft.com/en-us/pricing/details/api-management/) | 1 | **Alternate** · Additional gateway units (additional gateway unit-hour) |
+| [Automation](https://azure.microsoft.com/en-us/pricing/details/automation/) | 1 | Non-Azure configuration nodes (registered node-month) |
+| [Azure DevOps](https://azure.microsoft.com/en-us/pricing/details/devops/) | 3 | Artifacts storage (GiB-month)<br>Code Security (Code Security committer-month)<br>Secret Protection (Secret Protection committer-month) |
+| [Azure Local](https://azure.microsoft.com/en-us/pricing/details/azure-local/) | 1 | Windows Server guest subscription (physical core-month for Windows guests) |
+| [Azure Migrate](https://azure.microsoft.com/en-us/pricing/details/azure-migrate/) | 1 | Replication transactions (10K replication operations) |
+| [Bandwidth](https://azure.microsoft.com/en-us/pricing/details/bandwidth/) | 1 | Inter-region transfer (GB inter-region outbound) |
+| [Batch](https://azure.microsoft.com/en-us/pricing/details/batch/) | 1 | Application licenses (licensed node-hour) |
+| [Confidential Ledger](https://azure.microsoft.com/en-us/pricing/details/confidential-ledger/) | 1 | Additional ledger storage (GB-month) |
+| [Container Registry](https://azure.microsoft.com/en-us/pricing/details/container-registry/) | 2 | Excess image storage (GB-day)<br>Build tasks (CPU-second) |
+| [DNS Security Policy](https://azure.microsoft.com/en-us/pricing/details/dns/) | 1 | Domain lists (1K listed domains-month) |
+| [Dedicated Host](https://azure.microsoft.com/en-us/pricing/details/virtual-machines/dedicated-host/) | 1 | Guest software (licensed VM-hour) |
+| [Defender for Cloud](https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/) | 7 | Defender for Storage (storage account-month)<br>High-volume storage transactions (million excess storage transactions)<br>Blob malware scanning (GB scanned)<br>Defender for Containers (worker vCore-hour)<br>Excess image assessments (image digest scan)<br>Defender for Key Vault (protected vault-month)<br>Defender for AI Services (1K protected tokens) |
+| [Disk Snapshots](https://azure.microsoft.com/en-us/pricing/details/managed-disks/) | 1 | Managed cross-region copy reads (source snapshot read transaction) |
+| [Elastic SAN](https://azure.microsoft.com/en-us/pricing/details/elastic-san/) | 1 | Capacity-only expansion (GiB-month of capacity-only storage) |
+| [Entra Domain Services](https://azure.microsoft.com/en-us/pricing/details/microsoft-entra-ds/) | 2 | Standard load balancer bundle (rule bundle-hour)<br>Load balancer traffic (GB load balanced) |
+| [Entra Workload ID](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-faqs) | 1 | Entra ID · Access reviewers (user-month) |
+| [ExpressRoute](https://azure.microsoft.com/en-us/pricing/details/expressroute/) | 1 | Provider connectivity (provider-month) |
+| [Key Vault](https://azure.microsoft.com/en-us/pricing/details/key-vault/) | 3 | Advanced software key operations (10K advanced key operations)<br>Certificate renewals (renewal request)<br>Automated rotations (scheduled key rotation) |
+| [Logic Apps](https://azure.microsoft.com/en-us/pricing/details/logic-apps/) | 2 | **Alternate** · Workflow storage (GB-month of workflow storage)<br>**Alternate** · Storage operations (10K storage operations) |
+| [Machine Learning](https://azure.microsoft.com/en-us/pricing/details/machine-learning/) | 1 | Online endpoint compute (endpoint node-hour) |
+| [Microsoft Fabric](https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/) | 1 | Power BI Pro · Power BI Pro licenses (user-month) |
+| [Microsoft Sentinel](https://azure.microsoft.com/en-us/pricing/details/azure-sentinel/) | 1 | Extended analytics retention (GB-month analytics retention) |
+| [NetApp Files](https://azure.microsoft.com/en-us/pricing/details/netapp/) | 1 | Cross-region replication (GiB replicated) |
+| [PostgreSQL Flexible Server](https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/) | 1 | Excess backup storage (GiB-month of backup) |
+| [Power BI Embedded](https://azure.microsoft.com/en-us/pricing/details/power-bi-embedded/) | 1 | Power BI Pro · Power BI Pro licenses (user-month) |
+| [Route Server](https://azure.microsoft.com/en-us/pricing/details/route-server/) | 4 | Additional routing infrastructure (routing unit-hour)<br>NVA route maps (NVA route map connection-hour)<br>Site-to-site connections (S2S connection unit-hour)<br>ExpressRoute connections (ExpressRoute connection unit-hour) |
+| [Site Recovery](https://azure.microsoft.com/en-us/pricing/details/site-recovery/) | 2 | Replication transactions (10K replication operations)<br>Replication egress (GB inter-region outbound) |
+| [Table Storage](https://azure.microsoft.com/en-us/pricing/details/storage/tables/) | 1 | Table transactions (10K transactions) |
+| [Traffic Manager](https://azure.microsoft.com/en-us/pricing/details/traffic-manager/) | 6 | Basic endpoint monitoring (monitored endpoint-month)<br>Fast health checks (fast check endpoint-month)<br>HTTPS health checks (HTTPS check endpoint-month)<br>Nested profiles (nested endpoint-month)<br>Real User Measurements (million measurements)<br>Traffic View (million data points) |
+| [VMware Solution](https://azure.microsoft.com/en-us/pricing/details/azure-vmware/) | 1 | Portable VCF subscription (VCF subscription-month) |
+| [VPN Gateway](https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/) | 3 | Additional site-to-site tunnels (S2S tunnel-hour)<br>Additional point-to-site connections (P2S connection-hour)<br>Inter-VNet transfer (GB outbound inter-VNet) |
+| [Virtual Desktop](https://azure.microsoft.com/en-us/pricing/details/virtual-desktop/) | 1 | External access (external user-month) |
+| [Virtual Machines](https://azure.microsoft.com/en-us/pricing/details/virtual-machines/linux/) | 1 | Software licensing (licensed VM-hour) |
+| [Virtual Network Manager](https://azure.microsoft.com/en-us/pricing/details/virtual-network-manager/) | 2 | Network verifier (reachability analysis run)<br>IP address management (active IP-hour) |
+| [Virtual Network Peering](https://azure.microsoft.com/en-us/pricing/details/virtual-network/) | 1 | Destination ingress (GB peering inbound) |
+| [Virtual WAN](https://azure.microsoft.com/en-us/pricing/details/virtual-wan/) | 12 | Hub data processing (GB hub processing)<br>Site-to-site gateway scale (S2S scale unit-hour)<br>Site-to-site connections (S2S connection-hour)<br>Point-to-site gateway scale (P2S scale unit-hour)<br>Point-to-site connections (P2S connection-hour)<br>ExpressRoute gateway scale (ExpressRoute scale unit-hour)<br>ExpressRoute connections (ExpressRoute connection-hour)<br>Additional routing infrastructure (routing unit-hour)<br>Network virtual appliance (NVA unit-hour)<br>Firewall appliance traffic (GB firewall NVA processing)<br>Secured hub firewall (secured hub firewall-hour)<br>Secured hub firewall traffic (GB secured hub firewall processing) |
+
 ## What the checks establish
 
 - The [calculation and CSV tests](catalog-costs.test.js) cover all 135 starting meters with fictional rates, incomplete inputs, saved plans and reordered returns.

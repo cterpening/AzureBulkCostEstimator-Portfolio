@@ -320,6 +320,8 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
+Before requesting prices, check the [related charges that need a quote or exact ID](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit). The list groups missing billing units by guide, including alternate configurations.
+
 The [coverage tracker](SERVICE-COVERAGE.md) lists 1,332 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.

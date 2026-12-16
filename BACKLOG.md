@@ -37,6 +37,10 @@ private inventories, credentials and price data outside the repository.
 - [x] Publish [six quote scenarios](QUOTE-SCENARIOS.md) and [check their CSV](quote-scenarios.test.js).
   Cover P2 reviewers, paid seats, replication, one plan allowance, recording
   modes and per-recipient email charges. Keep actual contract terms manual.
+- [ ] Verify the [remaining related units](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit)
+  against Microsoft pricing. Start with Virtual WAN and Defender for Cloud.
+  Keep quote routes for unverifiable charges. Repeat the regional, quantity,
+  expiry and return checks when introducing each supported meter.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
