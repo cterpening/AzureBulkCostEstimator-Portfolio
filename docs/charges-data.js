@@ -159,7 +159,7 @@
           "Use the billable GB transferred for managed snapshot copies to other regions. Skip same-region retention.", "Bandwidth")
       ]),
     "Elastic SAN": guide("elastic-san",
-      "Price only Premium LRS base units at the base GiB-month rate. Each base TiB includes performance. Weight GiB by active hours divided by 730 for a 730-hour monthly quote.", [
+      "Choose Premium LRS or ZRS and match the redundancy for base and capacity-only units. Each base TiB includes performance. Weight GiB by active hours divided by 730 for a 730-hour monthly quote.", [
         meter("Capacity-only expansion", "GiB-month of capacity-only storage",
           "Use only the separate capacity scale units. Multiply TiB by 1,024 and weight by active hours. Exclude base units.")
       ], "Count SAN resources once across all volume groups. Keep base and capacity-only GiB separate."),

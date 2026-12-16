@@ -99,7 +99,7 @@
       url: pricing("storage/queues"), examples: [["50,000 calls", 5], ["2 million calls", 200]]
     },
     {
-      name: "Table Storage", category: "Storage", unit: "GB-month", sku: "General Purpose v2, LRS",
+      name: "Table Storage", category: "Storage", unit: "GB-month", sku: "Standard LRS",
       quantity: "Storage accounts", usage: "Average table GB per account",
       hint: "Average the daily table capacity readings for each account. Convert bytes to GB using the units in your price sheet.",
       check: "Add transactions and transfer separately. Check that the tables use Azure Storage instead of the Cosmos DB Table API.",

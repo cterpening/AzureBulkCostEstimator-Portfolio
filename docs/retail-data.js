@@ -4,8 +4,8 @@
 (() => {
   "use strict";
   const selectors = [];
-  function add(service, sku, unit, apiService, product, apiSku, meter, apiUnit) {
-    selectors.push(Object.freeze({service, sku, unit, apiService, product, apiSku, meter, apiUnit}));
+  function add(service, sku, unit, apiService, product, apiSku, meter, apiUnit, options={}) {
+    selectors.push(Object.freeze({service, sku, unit, apiService, product, apiSku, meter, apiUnit,...options}));
   }
   function storage(service, sku, unit, product, apiSku, meter, apiUnit) {
     add(service, sku, unit, "Storage", product, apiSku, meter, apiUnit);
@@ -43,6 +43,8 @@
   // https://azure.microsoft.com/en-us/pricing/details/elastic-san/
   for (const copy of ["LRS", "ZRS"]) {
     const sku = `Premium ${copy}`;
+    storage("Elastic SAN", `Premium capacity only, ${copy}`, "GiB-month of capacity-only storage",
+      "Azure Elastic SAN", sku, `${sku} Provisioned Capacity Unit`, "1 GiB/Month");
     storage("Elastic SAN", `Premium base unit, ${copy}`, "GiB-month",
       "Azure Elastic SAN", sku, `${sku} Provisioned Base Unit`, "1 GiB/Month");
   }
@@ -64,8 +66,42 @@
   for (const copy of ["ZRS", "GZRS", "RA-GZRS"]) {
     storage("Queue Storage", `GPv2 ${copy}`, "GB-month",
       "Queues v2", `Standard ${copy}`, `${copy} Data Stored`, "1 GB/Month");
-    storage("Table Storage", `Standard ${copy}`, "GB-month",
-      "Tables", `Standard ${copy}`, `${copy} Data Stored`, "1 GB/Month");
+  }
+
+  // Service-scoped keys and account-scoped keys have different tables.
+  // Never apply the flat transaction rate to an account-scoped key.
+  // https://azure.microsoft.com/en-us/pricing/details/storage/tables/
+  for (const encrypted of [false,true]) {
+    for (const copy of ["LRS","GRS","RA-GRS","ZRS","GZRS","RA-GZRS"]) {
+      const prefix=encrypted?"Account Encrypted ":"";
+      const sku=(prefix||"Standard ")+copy;
+      const data=(encrypted && copy.includes("GZRS")?prefix:"")+copy+" Data Stored";
+      const info={productId:"DZH318Z0BNZ5"};
+      const direct=encrypted || copy.includes("Z");
+      // The account-key RA-GRS capacity price disagrees with Microsoft's
+      // published table in both audited regions. Review that charge by quote.
+      if (!(encrypted && copy==="RA-GRS")) add("Table Storage",sku,"GB-month","Storage","Tables",sku,data,"1 GB/Month",
+        {...info,...(direct?{}:{regionalPair:true}),
+          usageNote:"Check the encryption key scope. Use "+copy+" with a "+(encrypted?"storage account":"service")+" key. Exclude Cosmos DB for Table."});
+      for (const op of ["Read","Scan","Write","Batch Write","List","Delete"]) {
+        const write=op.endsWith("Write");
+        // Neither redundancy table returns a named regional write
+        // record for RA-GZRS. Avoid substituting a GZRS rate.
+        if (write && copy==="RA-GZRS") continue;
+        const regionSku=write && copy.includes("G")?copy.replace("RA-","")+" ":"";
+        const meter=prefix+regionSku+op+" Operations";
+        // Shared transactions require a secondary record for the chosen
+        // redundancy, tied to the same dated primary by meter and price.
+        const common=["Read","Scan","Delete"].includes(op) || (write && copy==="ZRS" && !encrypted);
+        const shared=common && copy!=="LRS" || write && copy==="RA-GRS" && !encrypted;
+        const paired=shared || !encrypted && op!=="List" && !regionSku.includes("GZRS");
+        add("Table Storage",sku+" "+op.toLowerCase(),"10K transactions","Storage","Tables",sku,meter,"10K",{
+          ...info,...(paired?{regionalPair:true}:{}),...(shared?{sharedSku:(prefix||"Standard ")+(write && copy==="RA-GRS"?"GRS":"LRS")}:{}),
+          ...(encrypted && op==="Delete"?{freeMeter:true}:{}),
+          usageNote:"Enter "+op.toLowerCase()+" transactions only in groups of 10,000. Match "+copy+" and the "+(encrypted?"storage account":"service")+" key scope. Split different operations and exclude duplicate totals."
+        });
+      }
+    }
   }
 
   // https://learn.microsoft.com/en-us/azure/storage/common/storage-plan-manage-costs

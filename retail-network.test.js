@@ -17,7 +17,7 @@ test("network and security identifiers are immutable offline metadata in both en
   vm.runInNewContext(readFileSync("docs/retail-network.js", "utf8"), context);
   assert.equal(JSON.stringify(context.RetailNetwork), JSON.stringify(rules));
   assert.ok(Object.isFrozen(rules));
-  assert.equal(rules.length, 62);
+  assert.equal(rules.length, 70);
   assert.equal(new Set(rules.map(r => r.service)).size, 17);
   const plannerKeys = new Set();
   const meterKeys = new Set();
@@ -31,6 +31,10 @@ test("network and security identifiers are immutable offline metadata in both en
       assert.equal(r.sharedSku,unit==="gateway-hour"?undefined:"Basic");
       assert.equal(r.pairRegion,unit==="gateway-hour" && /[45]AZ$/.test(sku)?"eastus":undefined);
       assert.ok(Object.isFrozen(r.blockedRegions));
+    } else if (service==="Key Vault" || service==="Managed HSM") {
+      assert.equal(r.productId,service==="Key Vault"?"DZH318Z0BQG0":"DZH318Z0DHT9");
+      assert.ok(Object.isFrozen(r.blockedRegions));
+      assert.equal(r.global,undefined);
     } else assert.deepEqual(r, r.global ? { ...fields, global: r.global } : fields);
     assert.ok([undefined, true, "also"].includes(r.global));
     for (const value of Object.values(fields)) {
@@ -45,7 +49,9 @@ test("network and security identifiers are immutable offline metadata in both en
     meterKeys.add(JSON.stringify([apiService, product, apiSku, meter, apiUnit]));
     if (unit.endsWith("-hour")) assert.match(apiUnit, /^1[ /]Hour$/);
     else if (unit==="reachability analysis run") assert.equal(apiUnit,"1");
-    else if (unit === "10K operations") assert.equal(apiUnit, "10K");
+    else if (service==="Key Vault") {
+      assert.equal(apiUnit, unit.startsWith("10K ") ? "10K" : unit==="scheduled key rotation" ? "1 Rotation" : "1");
+    }
     else {
       assert.match(unit, /^GB( processed| peering inbound)?$/);
       assert.equal(apiUnit, "1 GB");
@@ -102,7 +108,8 @@ test("separate security products, operations, plans and protected gateways", () 
     "Application Gateway WAF v2");
   assert.equal(pick("Firewall", "Standard", "GB processed").meter, "Standard Data Processed");
   assert.equal(pick("Firewall", "Standard", "deployment-hour").meter, "Standard Deployment");
-  assert.equal(pick("Key Vault", "Standard advanced key operations", "10K operations").meter,
+  assert.equal(pick("Key Vault", "Standard advanced key operations", "10K operations"),undefined);
+  assert.equal(pick("Key Vault", "Standard advanced key operations", "10K advanced key operations").meter,
     "Advanced Key Operations");
   assert.equal(pick("Managed HSM", "Standard B1", "pool-hour").product, "Key Vault HSM Pool");
   assert.equal(pick("Entra Domain Services", "Premium resource forest", "domain-hour").meter,

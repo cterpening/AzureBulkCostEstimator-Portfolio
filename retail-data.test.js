@@ -20,14 +20,21 @@ test("storage selectors load offline and identify distinct plan and billing dime
   const keys = new Set(), meters = new Set();
   const units = {
     "disk-month": "1/Month", "server-month": "1/Month", "GB-month": "1 GB/Month",
-    "GiB-month": "1 GiB/Month", "GB retrieved": "1 GB", "10K operations": "10K",
+    "GiB-month": "1 GiB/Month", "GiB-month of capacity-only storage": "1 GiB/Month", "GB retrieved": "1 GB", "10K operations": "10K",
     "10K Class 2 operations": "10K", "10K read operations": "10K",
     "10K write operations": "10K", "10K transactions": "10K"
   };
   for (const s of selectors) {
     assert.ok(Object.isFrozen(s));
-    assert.deepEqual(Object.keys(s).sort(), ["apiService", "apiSku", "apiUnit", "meter", "product", "service", "sku", "unit"]);
-    assert.ok(Object.values(s).every(v => typeof v === "string" && v && v.trim() === v));
+    const {productId,usageNote,regionalPair,sharedSku,freeMeter,...fields}=s;
+    if (s.service==="Table Storage") {
+      assert.equal(productId,"DZH318Z0BNZ5");
+      assert.ok(usageNote);
+      if (sharedSku) assert.ok(regionalPair && / (LRS|GRS)$/.test(sharedSku));
+      if (freeMeter) assert.equal(s.meter,"Account Encrypted Delete Operations");
+    } else assert.deepEqual(fields,s);
+    assert.deepEqual(Object.keys(fields).sort(), ["apiService", "apiSku", "apiUnit", "meter", "product", "service", "sku", "unit"]);
+    assert.ok(Object.values(fields).every(v => typeof v === "string" && v && v.trim() === v));
     const profile = profiles[s.service];
     const others = (components[s.service] || []).filter(m => !m.service).map(m => m.unit);
     assert.ok([profile.unit, ...others].includes(s.unit));

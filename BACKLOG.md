@@ -16,12 +16,12 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 375 extra charges for 126 guides, with 59 quantity checks. The
+- [x] Offer 380 extra charges for 126 guides, with 59 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
-- [x] Exercise all 135 starting meters and 375 optional charges in a
+- [x] Exercise all 135 starting meters and 380 optional charges in a
   [10,000-row browser test](check_catalog.py). Synthetic inputs produced
   the same $15,149.32 monthly total in CSV and Excel with every ID intact.
 - [x] Check mismatched currencies, usage units and billing quantities on
@@ -45,8 +45,20 @@ private inventories, credentials and price data outside the repository.
 - [ ] Recheck VpnGw4AZ and VpnGw5AZ excess connection records. Check
   inter-VNet traffic, firewall capacity and Azure Firewall paid add-ons.
   Require a verified quote when rates or deployment terms cannot be established.
+- [x] Verify [Key Vault and Managed HSM](check_key_vault_prices.py),
+  [AI Language](check_ai_language_prices.py), [DevOps](check_devops_prices.py)
+  and [storage](check_storage_prices.py) against Microsoft. Test a shared
+  language meter, paid user-days, a storage allowance before further tiers,
+  key versions, registry builds and both Table encryption scopes.
+- [x] Offer [three more worked examples](check_starter_lists.py) for a
+  shared text schedule, Premium vault and Standard registry. Show the
+  features that share one query on the price selection screen.
+- [ ] Recheck Table account-key RA-GRS capacity against the API and rate
+  card, RA-GZRS writes against regional primary records and Austria East
+  against every Key Vault HSM advanced band. Keep mismatches on hold.
 - [ ] Verify the [remaining related units](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit)
-  against Microsoft pricing. Prioritize Key Vault, AI Language and Azure DevOps.
+  against Microsoft pricing. Prioritize Entra Domain Services, Logic Apps,
+  Site Recovery and AI Content Understanding.
   Keep quote routes for unverifiable charges. Repeat the regional, quantity,
   expiry and return checks when introducing each supported meter.
 - [ ] Verify additional scenarios for each guide, including regional
@@ -63,12 +75,12 @@ private inventories, credentials and price data outside the repository.
   [pooled zones](check_dns_zones.py), [managed nodes](check_managed_nodes.py)
   and [hourly charges](check_account_hours.py). Record pricing exceptions
   and regional gaps in [service coverage](SERVICE-COVERAGE.md#what-the-checks-establish).
-- [x] Match 1,384 SKU and unit combinations for 124 guides plus VM
+- [x] Match 1,488 SKU and unit combinations for 124 guides plus VM
   compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,384 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,488 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -91,7 +103,7 @@ private inventories, credentials and price data outside the repository.
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
   requests. [Check quoting instructions](check_quote_help.py) for the four
-  starting units without a built-in match. Verify 1,384 offers and one
+  starting units without a built-in match. Verify 1,488 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Review several pasted prices together](check_retail.py). Keep each
   response with its query and entry time across pages, searches and retries.
@@ -305,7 +317,7 @@ Blob Storage
 
   Passed in [Chromium](check_usage.py) and [10,000 reordered rows](usage-answers.test.js).
   A missing or unconfirmed count also requires a choice for ambiguous readings.
-  The [mixed inventory](check_catalog.py) exercises both bases for all 510 meters.
+  The [mixed inventory](check_catalog.py) exercises both bases for all 515 meters.
 
 - [x] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each
@@ -314,7 +326,7 @@ Blob Storage
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
 
-  Verified all 375 decisions in [model tests](plan-review.test.js), including
+  Verified all 380 decisions in [model tests](plan-review.test.js), including
   changed or missing targets. [Browser tests](check_reviews.py) cover shared
   links, bulk exclusions, per-row drafts, reports and repeated imports.
   The [10,000-row review workbook](review-workbook.test.js) includes 50,000

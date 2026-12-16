@@ -25,8 +25,8 @@ const globalOnly = retail.rules.find(r => r.global === true && !r.thresholds);
 const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
   region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
-  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 3 : 3.25,
-  included: r.fullMonth || r.thresholds || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 0 : 0.5,
+  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || model.netOnly(r) || (r.priceUnits===31 && r.unit!=="server-day") || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 3 : 3.25,
+  included: r.fullMonth || r.thresholds || model.netOnly(r) || (r.priceUnits===31 && r.unit!=="server-day") || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 0 : 0.5,
   ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
 
@@ -67,9 +67,11 @@ test("every curated selector crosses the Node helper and standalone browser in b
   const rows = rules.map(projectRow);
   const requests = wire(web.makeRequests(rows));
   const work = retail.checkRequests(requests);
-  assert.equal(work.length, rules.length);
-  const results = work.map((request, i) => {
-    const r = rules[i];
+  const representative=rules.map((r,i)=>r.sharedVolume ? rules.findIndex(x=>x.sharedVolume===r.sharedVolume && x.service===r.service) : i);
+  const exact=[...new Set(representative)];
+  assert.equal(work.length,exact.length);
+  const results = work.map((request, index) => {
+    const i=exact[index],r=rules[i];
     assert.ok(retail.options(r.service).includes(r));
     const uri = new URL(retail.url(request));
     assert.equal(web.url(request), uri.href);
@@ -82,7 +84,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
       productName: r.product, skuName: r.apiSku, meterName: r.meter
     })) assert.ok(filter.includes(`${field} eq '${value.replaceAll("'", "''")}'`), filter);
     const initial = r.freeMeter || r.freeFirst && !r.publishedGrant ? 0 : 0.25;
-    const tiers = r.publishedGrant ? [] : r.thresholds || [];
+    const tiers = r.publishedGrant ? r.thresholds.slice(1).map(n=>n-r.thresholds[0]) : r.thresholds || [];
     const response = page({ ...item(r,i), unrelated:"do not retain", unitPrice:initial, retailPrice:initial },
       ...tiers.map(start=>({...item(r,i),tierMinimumUnits:start*(r.multiplier||1)})));
     const result = retail.select(request, response, checkedAt, now);
@@ -95,7 +97,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     return result;
   });
   const preview = web.preview(rows, wire(resultFile(results.reverse())), now);
-  assert.equal(preview.matched.length, rules.length);
+  assert.equal(preview.matched.length, exact.length);
   assert.equal(preview.failures.length + preview.unsupported.length, 0);
   const priced = wire(web.apply(rows, preview.matched, now));
   const actual = model.calculate(plan(priced));
@@ -107,7 +109,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     const multiplier = rules[i].multiplier ?? 1;
     assert.equal(row.id, rows[i].id);
     assert.equal(priced[i].origin, rows[i].origin);
-    assert.equal(row.matchedMeter, guid(i));
+    assert.equal(row.matchedMeter, guid(representative[i]));
     assert.equal(row.source, "lookup");
     assert.equal(row.checkedAt, checkedAt);
     const free = rules[i].freeFirst ? rules[i].thresholds[0] : 0;

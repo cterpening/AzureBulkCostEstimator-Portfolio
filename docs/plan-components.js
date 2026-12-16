@@ -86,9 +86,11 @@
     ],
     "Container Registry": [
       meter("Excess image storage", "GB-day",
-        "Sum daily GB above the registry tier’s storage allowance. Exclude layers already counted in the registry total."),
+        "For each day subtract the included 10 GB Basic, 100 GB Standard or 500 GB Premium per registry. Sum positive excess only. Check replicas separately."),
       meter("Build tasks", "CPU-second",
-        "Multiply task duration by billed CPUs for shared builds. Use a separate allocation meter for dedicated pools."),
+        "Multiply shared task seconds by billed CPUs. Verify the 6,000-second API band and group all eligible usage once. Use a separate allocation quote for dedicated pools."),
+      meter("Geo-replication", "replica-day",
+        "For Premium count each additional registry region by day. Exclude the original region. Review replica storage, egress and connected registry fees separately."),
       egress
     ],
     "App Service": [egress, logs],
@@ -113,8 +115,8 @@
     "PostgreSQL Flexible Server": [
       meter("Provisioned storage", "GiB-month of data",
         "Use allocated GiB over the month. Include any separately billed replicas once, even if the primary rate covers compute."),
-      meter("Excess backup storage", "GiB-month of backup",
-        "Use billed backup GiB beyond included storage. Check whether the quote already covers geo-redundancy.")
+      meter("Excess backup storage", "GB-month of backup",
+        "For LRS use the billed GB-months beyond provisioned storage. Quote other units or redundancy. Geo-redundant copies increase usage before the allowance. Avoid repeating a second copy already in a reported total.")
     ],
     "MySQL Flexible Server": [
       meter("Provisioned storage", "GB-month of data",
@@ -138,7 +140,7 @@
     ],
     "Table Storage": [
       meter("Table transactions", "10K transactions",
-        "Sum billed operations on Azure Storage tables, including reads and writes. Exclude Cosmos DB Table API activity."),
+        "Split reads, scans, lists, writes, batch writes and deletes by encryption key scope and redundancy. Use separate rows per operation. Exclude Cosmos DB for Table."),
       egress
     ],
     "Data Factory": [

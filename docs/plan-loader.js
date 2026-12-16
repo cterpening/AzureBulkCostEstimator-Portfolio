@@ -29,6 +29,9 @@
             <option value="logs">Shared log ingestion</option>
             <option value="pushes">Notification Hubs</option>
             <option value="dns">DNS zones and queries</option>
+            <option value="language">Language features sharing one price</option>
+            <option value="vault">Key Vault operations and active keys</option>
+            <option value="registry">Registry storage and builds</option>
             <option value="vpn">VPN gateways and extra connections</option>
             <option value="wan">Virtual WAN and ExpressRoute scale</option>
             <option value="hours">Policies and integration accounts</option>
@@ -619,6 +622,21 @@
         lines:'2 Notification Hubs | eastus | Basic base charge | namespace-month',
         extras:['Notification Hubs','Additional pushes'],
         hint:'Confirm two namespaces and one month each. Use one pricing group for the pushes. If the namespaces send 5 and 9 million, enter 14 as combined usage before the allowance.'
+      },
+      language:{
+        lines:'1 AI Language | Global | Standard sentiment analysis | 1K text records | | Example text\n1 AI Language | Global | Standard key phrase extraction | 1K key phrase records | | Example text\n1 AI Language | Global | Standard language detection | 1K language detection records | | Example text\n1 AI Language | Global | Standard named entity recognition | 1K entity recognition records | | Example text\n1 AI Language | Global | Standard PII detection | 1K PII records | | Example text\n1 AI Language | Global | Standard summaries (input plus output) | 1K summarization records',
+        readings:[200,150,100,100,50,20],
+        hint:'The five Standard features share a billing group. Together they use 600,000 text records. The first 500,000 and the next 100,000 have different rates. The 20,000 summary records use a separate meter. Avoid adding an aggregate for the same work.'
+      },
+      vault:{
+        lines:'1 Key Vault | eastus | Premium operations | 10K operations\n1 Key Vault | eastus | Premium advanced key operations | 10K advanced key operations\n1 Key Vault | eastus | Premium certificate renewals | renewal request\n1 Key Vault | eastus | Premium automated rotations | scheduled key rotation\n260 Key Vault | eastus | Premium HSM advanced | advanced key version-month | | Example keys',
+        readings:[15,2.5,2,3,1],
+        hint:'One Premium vault has 150,000 ordinary and 25,000 advanced key operations. Count two renewal requests and three scheduled rotations separately. Check each of 260 active HSM versions for one billing period. The first 250 and next 10 fall into different bands.'
+      },
+      registry:{
+        lines:'1 Container Registry | Global | Standard | day\n1 Container Registry | Global | Excess registry storage | GB-day\n1 Container Registry | Global | Shared build tasks | CPU-second | | Example builds',
+        readings:[30,45,12000],
+        hint:'The Standard registry stores 115 GB for three days and stays under 100 GB on other days. Enter 15 × 3 = 45 excess GB-days. Four CPUs run for 3,000 seconds. Enter all 12,000 CPU-seconds and confirm eligibility for the 6,000-second band before using that rate.'
       },
       vpn:{
         lines:'3 VPN Gateway | eastus | VpnGw1AZ | gateway-hour\n3 VPN Gateway | eastus | VpnGw1AZ | S2S tunnel-hour\n3 VPN Gateway | eastus | VpnGw1AZ | P2S connection-hour',

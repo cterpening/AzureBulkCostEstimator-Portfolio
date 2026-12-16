@@ -24,9 +24,23 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 375 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 380 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 131 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+
+## Build an inventory with related charges
+
+In [Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet), select an example and choose **Try an example list**. **Apply fictional usage** fills readings for the worked examples below. Prices stay blank until you verify them. You can edit the Excel sheet, sort it and bring it back using the planner row IDs.
+
+| Example | How the example works |
+| --- | --- |
+| Language features sharing one price | The five Standard feature rows total 600,000 text records. One monthly group places the first 500,000 in the first band and 100,000 in the second. The 20,000 summary records have their own meter. Check the list of features before applying the shared [Language price](https://azure.microsoft.com/en-us/pricing/details/language/). |
+| Key Vault operations and active keys | Enter 150,000 ordinary calls as 15 groups and 25,000 advanced calls as 2.5. Count two certificate renewals and three scheduled rotations individually. The 260 active advanced HSM key versions use the first two [Key Vault bands](https://azure.microsoft.com/en-us/pricing/details/key-vault/). Verify the use of each version in its billing period. |
+| Registry storage and builds | A Standard registry exceeds its daily allowance by 15 GB for three days. Enter 45 GB-days and leave Included at zero. Enter 12,000 gross CPU-seconds for the shared builds. Verify eligibility and the billing scope for the 6,000-second API band. Quote dedicated pools separately. [Registry pricing](https://azure.microsoft.com/en-us/pricing/details/container-registry/) gives the daily limits and task units. |
+
+For **Azure DevOps**, count paid user-days and parallel job-days after entitlements. [Microsoft uses 1/31 of the monthly price per day](https://learn.microsoft.com/en-us/azure/devops/organizations/billing/billing-faq). Use one billing group per organization for a constant 31-day Artifacts balance. Enter the full size, including the first 2 GiB. For changing balances use a quote based on daily usage. [Code Security and Secret Protection](https://learn.microsoft.com/en-us/azure/devops/repos/security/github-advanced-security-billing) need separate counts of active committers and confirmed billed periods. Keep Copilot code review credits separate from Autofix credits.
+
+For **Table Storage**, choose the [key scope and redundancy](https://azure.microsoft.com/en-us/pricing/details/storage/tables/) before splitting transactions by operation. Account-key RA-GRS capacity needs a quote while the published and API prices disagree. RA-GZRS writes and batch writes also need confirmation. For **Elastic SAN**, match each capacity-only expansion to the redundancy of the base units. For **PostgreSQL Flexible Server**, verify the billed excess LRS backup quantity in GB-months. Existing GiB quotes keep their original readings. The estimator does not convert them to GB automatically.
 
 ## Try a network inventory
 
@@ -276,7 +290,7 @@ Use the time period printed on the offer. For a fixed population, enter **1** pe
 - **Container Instances** bills each group from image pull through termination. For a group running 150 seconds with 1.3 requested vCPUs and 2.15 GB, round up to 2 vCPUs and 2.2 GB. Use 300 vCPU-seconds per group. Enter 1,500 on the memory row and 330 GB-seconds each. The totals are 450,000 vCPU-seconds and 495,000 GB-seconds. Choose the same CPU and memory tier and region. Check [Windows software and Spot eligibility](https://azure.microsoft.com/en-us/pricing/details/container-instances/) separately.
 - **Update Manager** uses 31 server-days per monthly price. For ten eligible Arc servers connected and managed for 14 days apiece, enter 14 each or 140 combined. Count each eligible day once even with multiple updates. Check [Arc eligibility, schedules, assessments, licensing and Defender coverage](https://learn.microsoft.com/en-us/azure/update-manager/update-manager-faq) first.
 
-For a converted lookup, **Lookup price USD** holds the original rate and **Units per price** holds 3,600 or 31. Leave **USD per unit** blank. The planner multiplies billed usage by the original rate, divides once and rounds to cents. Give small jobs on one meter a common pricing group to round their combined cost once. To replace the lookup, use the editor or clear its evidence columns and enter a manual price for **one** second or day in the specified unit.
+For a converted lookup, **Lookup price USD** holds the original rate and **Units per price** holds the exact divisor, such as 3,600 seconds, 31 paid days or 30 GB-days. Leave **USD per unit** blank. The planner multiplies billed usage by the original rate, divides once and rounds to cents. Give small jobs on one meter a common pricing group to round their combined cost once. To replace the lookup, use the editor or clear its evidence columns and enter a manual price for **one** second or day in the specified unit.
 
 ### Share one monitoring allowance
 
@@ -331,7 +345,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 Before requesting prices, check the [related charges that need a quote or exact ID](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit). The list groups missing billing units by guide, including alternate configurations.
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,384 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,488 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. The [six worked examples](QUOTE-SCENARIOS.md) cover the four quote guides, DDoS Protection and Communication Services.

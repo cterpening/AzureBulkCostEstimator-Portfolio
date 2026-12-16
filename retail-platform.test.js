@@ -16,12 +16,13 @@ function offer(service, sku) {
   return found[0];
 }
 
-test("platform offers use distinct requests and only fixed windows share a meter with an hourly offer", () => {
+test("platform requests are distinct even when daily and fixed windows share meters", () => {
   const browser = {};
   runInNewContext(readFileSync(require.resolve("./docs/retail-platform.js"), "utf8"), browser);
   assert.deepEqual(JSON.parse(JSON.stringify(browser.RetailPlatform)), rules);
   assert.ok(Object.isFrozen(rules));
-  const alternate = new Set(["Azure Pipelines|agent-minute", "Update Manager|server-month", "IoT Central|device-hour"]);
+  const alternate = new Set(["Azure DevOps|user-day", "Test Plans|user-day", "Azure Pipelines|job-day",
+    "Azure Pipelines|agent-minute", "Update Manager|server-month", "IoT Central|device-hour"]);
   const requests = new Set(), queries = new Set();
   for (const r of rules) {
     assert.ok(Object.isFrozen(r));
@@ -29,7 +30,10 @@ test("platform offers use distinct requests and only fixed windows share a meter
     const fields = ["service", "sku", "unit", "apiService", "product", "apiSku", "meter", "apiUnit"];
     if (r.global) fields.push("global");
     if (r.zone) fields.push("zone");
-    if (r.service==="IoT Central" && r.apiUnit==="1/Hour") fields.push("usageNote");
+    if ((r.service==="IoT Central" && r.apiUnit==="1/Hour") || r.priceUnits || r.apiService==="GitHub" ||
+        r.unit==="agent-minute" || r.product==="Azure Artifacts") fields.push("usageNote");
+    if (r.priceUnits) fields.push("priceUnits");
+    if (r.product==="Azure Artifacts") fields.push("thresholds","freeFirst","publishedGrant","allowanceScope");
     if (r.unit==="device-month") fields.push("multiplier","fullMonth");
     assert.deepEqual(Object.keys(r).sort(), fields.sort());
     assert.ok(r.sku.length <= 80 && r.unit.length <= 48);
@@ -39,7 +43,13 @@ test("platform offers use distinct requests and only fixed windows share a meter
     const request = retail.request({...r,region});
     requests.add(JSON.stringify(request));
     const url=retail.url(request);
-    if (r.fullMonth) {
+    if (r.priceUnits) {
+      assert.equal(r.priceUnits,31);
+      assert.ok(["user-day","job-day"].includes(r.unit));
+      const month=offer(r.service,r.sku.replace(/ \(daily\)$/,""));
+      assert.equal(month.unit,r.unit.replace("-day","-month"));
+      assert.equal(url,retail.url(retail.request({...month,region})));
+    } else if (r.fullMonth) {
       assert.equal(r.service,"IoT Central");
       assert.equal(r.unit,"device-month");
       assert.equal(r.multiplier,r.meter==="Standard Tier 2" ? 744 : 730);
@@ -52,7 +62,7 @@ test("platform offers use distinct requests and only fixed windows share a meter
     assert.throws(() => retail.request({...r,region:region === "Global" ? "eastus" : "Global"}));
   }
   assert.equal(requests.size, rules.length);
-  assert.equal(queries.size, rules.length-3);
+  assert.equal(queries.size, rules.length-3-4);
 });
 
 // Quotes are synthetic. Keep exact external names independent from the

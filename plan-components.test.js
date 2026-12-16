@@ -104,7 +104,7 @@ test("common workloads separate compute, storage, transfer and other billable me
     ["SQL Database", "GB"], ["PostgreSQL Flexible Server", "GiB"], ["MySQL Flexible Server", "GB"]
   ]) {
     assert.ok(units(guide).includes(measure + "-month of data"));
-    assert.ok(units(guide).includes(measure + "-month of backup"));
+    assert.ok(units(guide).includes("GB-month of backup"));
   }
   for (const service of ["Managed Disks", "Backup", "Bandwidth", "Log Analytics"]) {
     assert.ok(related("Virtual Machines").includes(service));

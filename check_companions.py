@@ -159,7 +159,7 @@ def run_companions(new, upload, download, submit):
       }))""")
     assert len(catalog) == 135
     checks = _select_all(pg, catalog, submit)
-    assert len(checks) >= 135 + 375
+    assert len(checks) >= 135 + 380
     _pending(pg, len(checks), len(catalog))
     assert pg.inner_text("#monthly") == "$135.00"
     rows = _saved(pg, download)

@@ -10,6 +10,9 @@
       const rule = {service, sku, unit, apiService:"Foundry Tools", product, apiSku, meter, apiUnit};
       if (global) rule.global = true;
       if (options.multiplier) rule.multiplier = options.multiplier;
+      for (const key of ["productId","sharedVolume","pooled","usageNote"]) {
+        if (options[key]) rule[key] = options[key];
+      }
       if (options.thresholds) rule.thresholds = Object.freeze(options.thresholds);
       rules.push(Object.freeze(rule));
     };
@@ -139,13 +142,33 @@
   vision("S1 text embeddings", "1K text embedding transactions", "Vectorize Text", "Vectorize Text Transactions", "1K");
 
   // https://azure.microsoft.com/en-us/pricing/details/language/
-  // Use the same monthly pricing group for all Standard Text Records.
-  // Separate per-feature selectors would restart the shared volume bands.
+  // https://learn.microsoft.com/en-us/azure/ai-services/language-service/concepts/use-asynchronously
+  // Five features share a single Standard web meter. The original pooled
+  // selector remains available for inventories already combined upstream.
+  // The Free web tier is a separate offer, not a Standard discount.
   const language = tools("AI Language", "Azure Language", true);
-  language("Standard pooled sentiment, key phrases, language detection, entities and PII",
-    "1K text records", "Standard", "Standard Text Records", "1K", {thresholds:[500, 2500, 10000]});
+  const languageProduct = "DZH318Z0BQL9";
+  for (const [sku,unit,note,pooled] of [
+    ["Standard sentiment analysis", "1K text records", "Count records analyzed for sentiment."],
+    ["Standard key phrase extraction", "1K key phrase records", "Count records analyzed for key phrases."],
+    ["Standard language detection", "1K language detection records", "Count records submitted to detect language."],
+    ["Standard named entity recognition", "1K entity recognition records", "Exclude custom recognition."],
+    ["Standard PII detection", "1K PII records", "Exclude document redaction billed by page."],
+    ["Standard pooled sentiment, key phrases, language detection, entities and PII", "1K text records",
+      "Enter one combined volume. Exclude separately itemized features.", true]
+  ]) {
+    language(sku, unit, "Standard", "Standard Text Records", "1K", {
+      productId:languageProduct, thresholds:[500,2500,10000], sharedVolume:"Standard Text Records",
+      ...(pooled?{pooled}:{}),
+      usageNote:note+" Count each started 1,000 characters per document per feature. Divide records by 1,000. "+
+        "Keep one monthly pricing group per billing scope. Summaries are separate."
+    });
+  }
   language("Standard summaries (input plus output)", "1K summarization records", "Standard",
-    "Standard Summarization Text Records", "1K");
+    "Standard Summarization Text Records", "1K", {
+      productId:languageProduct,
+      usageNote:"Combine the input and output of each summary before rounding up to 1,000-character records. Divide total records by 1,000. Keep outside the shared text group."
+    });
 
   // https://azure.microsoft.com/en-us/pricing/details/document-intelligence/
   // Keep the Azure Document Intelligence product distinct from the

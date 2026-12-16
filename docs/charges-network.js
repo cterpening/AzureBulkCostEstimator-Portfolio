@@ -201,11 +201,13 @@
         meter("Additional parallel jobs", "job-month",
           "Divide paid parallel job-days per organization by 31. Split Microsoft-hosted and self-hosted offers. Keep GitHub-hosted minutes separate.", "Azure Pipelines"),
         meter("Artifacts storage", "GiB-month",
-          "Average billable package storage per organization. Apply the 2 GiB allowance once and check each higher band."),
+          "Use gross GiB for a constant 31-day organization balance. Include the first 2 GiB in the reading. For changing balances verify the daily tiers and use a quote."),
         meter("Code Security", "Code Security committer-month",
-          "Count distinct billable committers in repositories where Code Security is enabled."),
+          "Count active committers across Code Security repositories on the same Azure subscription once per day. Check the preceding 90 days of pushes."),
         meter("Secret Protection", "Secret Protection committer-month",
-          "Use the separately billed committer count for repositories with Secret Protection enabled.")
+          "Deduplicate active committers for Secret Protection by Azure subscription and day. Use confirmed committer-months. Verify partial periods separately."),
+        meter("Copilot code review and Autofix", "GitHub AI credit",
+          "Use separate credit rows for Copilot code review and Autofix. Confirm the billed product and leave Included at zero.")
       ], "Count organizations and enter Basic user-months per organization. Separate different entitlements."),
     "Azure Pipelines": guide("devops",
       "Divide paid parallel job-days by 31 per organization and host type. Check grants and minute limits. For GitHub-hosted agents use billed minutes by OS and size instead. These minutes have no free allowance.", [
@@ -235,13 +237,17 @@
       ]),
 
     "Key Vault": guide("key-vault",
-      "Quote ordinary Standard operations in tens of thousands. Separate advanced keys and renewals. For Premium HSM keys, verify a separate schedule for active key versions and operations.", [
+      "Count ordinary operations in tens of thousands. Exclude advanced calls and certificate renewals. For Premium HSM keys count eligible key versions separately from their operations.", [
         meter("Advanced software key operations", "10K advanced key operations",
-          "Group RSA 3072, RSA 4096 and ECC operations in tens of thousands. Remove them from ordinary operations."),
+          "Group RSA 3072, RSA 4096 and ECC operations in tens of thousands. Match the vault tier. For Premium, check HSM key versions separately."),
         meter("Certificate renewals", "renewal request",
           "Count certificate renewal requests separately. Check the issuer agreement for certificate purchases."),
         meter("Automated rotations", "scheduled key rotation",
-          "Count scheduled key rotations at the rotation rate. Verify any separately metered key operations.")
+          "Count scheduled key rotations separately. Exclude managed storage account secret renewal and verify associated key operations."),
+        meter("Premium HSM RSA 2048 versions", "RSA 2048 key version-month",
+          "Count active HSM-protected RSA 2048 key versions per billing period. Check each creation anniversary and use during the preceding 30 days. Exclude software keys."),
+        meter("Premium HSM advanced versions", "advanced key version-month",
+          "Count each active HSM-protected RSA 3072, RSA 4096 or ECC key version once per period. Group eligible versions for volume pricing. Exclude software keys and Managed HSM pools.")
       ]),
     "Confidential Ledger": guide("confidential-ledger",
       "Use one ledger instance-hour for the three-node deployment. The first 100 GB of storage is included per ledger. Check availability and obtain the rate in the selected region.", [

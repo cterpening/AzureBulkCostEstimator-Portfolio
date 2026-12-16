@@ -28,6 +28,19 @@
   for(const sku of ['Basic','Standard','Premium']) {
     add(registry,sku,'day',registry,registry,sku,sku+' Registry Unit','1/Day',true);
   }
+  // Microsoft publishes one daily excess-storage rate for all three
+  // tiers. The API primary is Standard and its monthly amount buys 30
+  // GB-days. Keep the divisor until the row's single rounding step.
+  add(registry,'Excess registry storage','GB-day',registry,registry,'Standard','Data Stored','1 GB/Month',true,{
+    priceUnits:30,usageNote:'For each registry and day subtract the included 10 GB Basic, 100 GB Standard or 500 GB Premium. Sum positive daily excess only. Leave Included at zero.'
+  });
+  add(registry,'Shared build tasks','CPU-second',registry,registry,'Standard','Task vCPU Duration','1 Second',true,{
+    freeFirst:true,thresholds:Object.freeze([6000]),allowanceScope:'the confirmed shared task billing scope',
+    usageNote:'Enter gross shared task duration times CPUs. Use the API 6,000-second band only after verifying eligibility and pooling scope. Exclude dedicated pool allocation.'
+  });
+  add(registry,'Premium geo-replication','replica-day',registry,registry,'Premium','Premium Registry Replication Unit','1/Day',true,{
+    usageNote:'Count additional replica regions by day. Exclude the home region. Review extra storage and transfer charges in each region.'
+  });
   // https://azure.microsoft.com/en-us/pricing/details/kubernetes-service/
   const aks='Azure Kubernetes Service';
   add('Kubernetes Service','Standard','cluster-hour',aks,aks,'Standard','Standard Uptime SLA','1 Hour',true);

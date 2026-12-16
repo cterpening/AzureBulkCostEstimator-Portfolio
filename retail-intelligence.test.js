@@ -26,6 +26,7 @@ function draft(r, usage = 1) {
 function offers(r, price = 0.032) {
   return [0, ...r.thresholds || []].map((tierMinimumUnits, i) => ({
     serviceName:r.apiService, productName:r.product, skuName:r.apiSku, meterName:r.meter,
+    ...(r.productId ? {productId:r.productId} : {}),
     unitOfMeasure:r.apiUnit, meterId:"12345678-aaaa-4567-9abc-" + String(rules.indexOf(r)).padStart(12,"0"),
     effectiveStartDate:"2026-01-01T00:00:00Z", armRegionName:region(r), type:"Consumption",
     currencyCode:"USD", isPrimaryMeterRegion:true, retailPrice:price/2**i, unitPrice:price/2**i, tierMinimumUnits
@@ -53,6 +54,12 @@ test("AI selectors are price-free, immutable, registered and confined to support
     for (const key of fields) assert.ok(rule[key] && rule[key] === rule[key].trim());
     if (rule.global) fields.push("global");
     if (rule.multiplier) fields.push("multiplier");
+    if (rule.service==="AI Language") {
+      fields.push("productId","usageNote");
+      assert.equal(rule.productId,"DZH318Z0BQL9");
+      if (rule.thresholds) fields.push("sharedVolume");
+      if (rule.sku.startsWith("Standard pooled")) fields.push("pooled");
+    }
     if (rule.thresholds) {
       assert.ok(Object.isFrozen(rule.thresholds));
       fields.push("thresholds");
@@ -166,7 +173,7 @@ test("standard text checks count records per call and translator image units per
 test("volume bands pool Language records but keep Vision groups and Read jobs independent", () => {
   const lang = byUnit("AI Language","1K text records");
   assert.deepEqual(lang.thresholds,[500,2500,10000]);
-  assert.equal(byService("AI Language").filter(r=>r.meter==="Standard Text Records").length,1);
+  assert.equal(byService("AI Language").filter(r=>r.meter==="Standard Text Records").length,6);
   const sentiment = priced(lang,400,2);
   const entities = {...priced(lang,250,2),id:"entity-records"};
   assert.equal(total([sentiment,entities]),115000);

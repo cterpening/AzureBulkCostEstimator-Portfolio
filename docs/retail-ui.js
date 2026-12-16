@@ -4,6 +4,22 @@
   const api=PlanRetail;
   const name=({service,unit,sku,region})=>[service,sku||'No SKU',region||'No region',unit||'No unit'].join(' · ');
   const label=g=>`${qty(g.rows.length)} ${g.rows.length===1?'row':'rows'} · ${g.rows[0].name}`;
+  // One Standard text price can serve multiple feature rows. Expose the
+  // complete selection both before opening Microsoft and before applying it.
+  function sharedFeatures(group) {
+    if (group.rows[0].service!=="AI Language" || group.reason) return;
+    const counts=new Map(), scopes=new Set();
+    for (const row of group.rows) {
+      counts.set(row.sku,(counts.get(row.sku)||0)+1);
+      if (row.scope) scopes.add(row.scope.toLowerCase());
+    }
+    if (counts.size<2) return;
+    const features=[...counts].map(([sku,n])=>esc(sku)+" ("+qty(n)+")").join(" · ");
+    return {
+      title:"AI Language · Standard text records · "+group.rows[0].region,
+      notes:`<small data-shared-features>${features}</small><small>One query covers these rows. The bands apply separately to ${qty(scopes.size)} monthly pricing ${scopes.size===1?"group":"groups"}. Check for duplicate pooled totals.</small>`
+    };
+  }
   function chooseOffer(group) {
     const rows=group.rows.filter(api.canAssign);
     const choices=api.alternatives(rows[0]);
@@ -270,7 +286,8 @@
       $('retail-next').disabled=offset+limit>=items.length;
       $('retail-list').innerHTML=items.slice(offset,offset+limit).map((group,i)=>{
         const pos=offset+i;
-        const title=`<strong>${esc(name(group.rows[0]))}</strong><small>${esc(label(group))}</small>`;
+        const shared=sharedFeatures(group);
+        const title=`<strong>${esc(shared?.title||name(group.rows[0]))}</strong><small>${esc(label(group))}</small>`;
         if (group.reason) {
           const first=group.rows.find(api.canAssign);
           const choose=!results && first && api.alternatives(first).length;
@@ -285,7 +302,7 @@
         const rule=group.req.meterId?null:api.options(group.req.service,group.req.region).find(r=>
           r.sku===group.req.sku && r.unit===group.req.unit);
         const note=vm && group.req.service==='Virtual Desktop'?api.desktopNote:rule?.usageNote || api.allowance(rule);
-        const notice=note?'<small>'+esc(note)+'</small>':'';
+        const notice=shared?.notes || (note?'<small>'+esc(note)+'</small>':'');
         if(!results) return `<details class="retail-group"><summary>${title}<small data-paste-note${pasted.has(group)?'':' hidden'}>Response entered</small></summary>${notice}
           <p>${vm?'On-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
           ${rule?.regionalPair?'<small>'+esc(PlannerUI.pairGuidance)+'</small>':''}
@@ -294,7 +311,7 @@
           <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
         const {quote,item}=group;
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
-          <span>${title}${notice}<b>${esc(PlannerUI.priceLabel(quote,group.rows[0].unit))}${quote.bands?' · first tier':''}</b>
+          <span>${title}${notice}<b>${esc(PlannerUI.priceLabel(quote,shared?'1K text records':group.rows[0].unit))}${quote.bands?' · first tier':''}</b>
           ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
           <small>${vm?'Linux compute rate · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           ${quote.primaryRegion?'<small>'+esc(PlannerUI.pairedLookup(quote,group.req.region))+'</small>':''}

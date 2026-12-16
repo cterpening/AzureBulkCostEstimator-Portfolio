@@ -111,11 +111,11 @@
       ["Monitor","Application Insights","Log Analytics"].includes(row.service) ? "Analytics Logs" : row.service;
   }
 
-  // A lookup can cover 31 server-days, 730 hours or 3,600 seconds. Carry
+  // A lookup can cover 30 GB-days, 31 user, job or server-days, 730 hours or 3,600 seconds. Carry
   // the exact integer divisor through to the one half-up cents rounding.
   function priceUnits(input,target,prior=false) {
     if (input.priceUnits===undefined) return;
-    if (target.source!=="lookup" || ![31,730,3600].includes(input.priceUnits) || target.bands ||
+    if (target.source!=="lookup" || ![30,31,730,3600].includes(input.priceUnits) || target.bands ||
         !(target.rate>0) || (!prior && (!target.matchedMeter || !target.checkedAt || target.meterId))) {
       throw Error("Units per price require a supported flat retail lookup.");
     }
@@ -134,22 +134,45 @@
     return row.usage===(row.usageBasis==="combined"?row.quantity:1);
   }
 
+  function netOnly(row) {
+    return row.service==="Azure Pipelines" && row.unit==="agent-minute" ||
+      row.service==="Azure DevOps" && row.unit==="GitHub AI credit" ||
+      row.service==="Container Registry" && row.unit==="GB-day" ||
+      row.service==="PostgreSQL Flexible Server" && row.unit==="GB-month of backup";
+  }
   function fixedPriceMismatch(row) {
     if (row.source!=="lookup" || row.meterId) return false;
-    if ((row.service==="Defender for Cloud" || row.service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(row.unit)) && row.included) return true;
+    if ((netOnly(row) || row.service==="Defender for Cloud" || row.service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(row.unit)) && row.included) return true;
+    if (row.priceUnits===31 && ["user-day","job-day"].includes(row.unit) && (row.included || row.usage!=null && (!Number.isInteger(row.usage) || row.usage<1))) return true;
     if (row.bands || fullMonth(row)) return false;
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
     return retail.options(row.service).some(r=>r.fullMonth && r.sku===row.sku && r.unit===row.unit);
   }
 
+  function volumeOffer(row) {
+    if (row.meterId || row.service!=="AI Language") return;
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    return retail.options(row.service).find(r=>r.sharedVolume && r.sku===row.sku && r.unit===row.unit);
+  }
   function applyScope(entries) {
     const first = entries[0].row;
     const summary = {scope:first.scope, count:entries.length, cost:null, tiers:[]};
-    const basis = r => JSON.stringify([meterService(r), r.region, r.sku, r.unit, r.meterId]);
+    // Different features can use the exact same graduated API schedule.
+    // Preserve the individual SKU and unit. Only verified retail lookups
+    // with a matched ID may combine different feature readings.
+    const shared=volumeOffer(first);
+    const basis = r => {
+      const rule=shared && r.source==="lookup" && r.matchedMeter && volumeOffer(r);
+      return rule ? JSON.stringify([r.service,r.region,rule.productId,rule.apiSku,rule.meter,rule.apiUnit,rule.sharedVolume]) :
+        JSON.stringify([meterService(r), r.region, r.sku, r.unit, r.meterId]);
+    };
     const quote = r => JSON.stringify([r.rate, r.priceUnits, r.bands, r.source, r.matchedMeter, r.primaryRegion, r.quoteRef, r.quoteUntil]);
     const meter = basis(first), schedule = quote(first);
     let problem;
-    if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
+    if (shared && entries.some(e=>!!volumeOffer(e.row)?.pooled!==!!shared.pooled)) {
+      problem = "Use either an aggregate text reading or individual AI Language features in one billing group. Check overlapping records.";
+    }
+    else if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
     else if (entries.some(e => e.gross === null || e.row.rate === null)) problem = "Complete every row in this pricing group.";
     else if (entries.some(e => quote(e.row) !== schedule)) problem = "Use one rate schedule and source for this pricing group.";
     // Recheck the complete group's volume after every edit, including
@@ -159,7 +182,8 @@
       const retail = globalThis.PlanRetail || require("./plan-retail.js");
       const rule = retail.options(first.service).find(r=>r.unit===first.unit && r.sku===first.sku);
       if (rule?.fullMonth && entries.some(e=>!fullMonth(e.row))) {
-        problem = first.service==="DNS" ? "Use one full month per DNS zone. For changing populations verify daily counts and use a quote." :
+        problem = first.service==="Key Vault" ? "Use one complete period per active HSM key version. Check the key creation anniversary and exclude inactive versions." :
+          first.service==="DNS" ? "Use one full month per DNS zone. For changing populations verify daily counts and use a quote." :
           "Use one complete period per protected IP. For variable populations use a verified quote.";
       }
       if (rule?.maxUsage && gross>BigInt(rule.maxUsage)*1_000_000n) {
@@ -205,7 +229,7 @@
       entry.row.scopeCount = entries.length;
     }
     const service=entries.every(e=>e.row.service===first.service)?first.service:meterService(first);
-    return {...summary, cost, unit:first.unit, service, source:first.source,
+    return {...summary, cost, unit:shared?"1K text records":first.unit, service, source:first.source,
       units:unscaled(gross,6), free:unscaled(free,6), billed:unscaled(gross-free,6)};
   }
 
@@ -510,7 +534,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, meterService, fullMonth, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
+  const api = Object.freeze({ calculate, compare, meterService, fullMonth, netOnly, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

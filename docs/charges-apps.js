@@ -64,13 +64,15 @@
 
     // https://learn.microsoft.com/en-us/azure/ai-services/language-service/concepts/use-asynchronously
     "AI Language": guide("language",
-      "Quote Standard sentiment analysis per 1,000 text records. Round each document up to 1,000-character records for each feature. Apply shared volume bands once. Keep custom training and endpoints separate.", [
+      "Round each document up to 1,000-character records for each feature. Enter thousands of records. Use one monthly pricing group for Standard features billed together. A pooled total replaces those individual readings. Keep summaries, training and endpoints separate.", [
         meter("Key phrase extraction", "1K key phrase records",
           "Count records submitted for key phrases, including those in multi-feature calls. Divide by 1,000 and exclude already pooled records."),
         meter("Language detection", "1K language detection records",
           "Use records for the language detection feature in thousands. Check the shared monthly pricing band before entering the rate."),
         meter("Named entity recognition", "1K entity recognition records",
           "Use thousands of standard recognition records. Separate custom recognition and avoid reusing a bundled feature total."),
+        meter("PII detection", "1K PII records",
+          "Count standard text records processed for PII detection in thousands. Exclude page-based document redaction and any records already included in an aggregate."),
         meter("Summaries", "1K summarization records",
           "Combine each input and its output summary before rounding to text records. Sum the records and divide by 1,000.")
       ]),

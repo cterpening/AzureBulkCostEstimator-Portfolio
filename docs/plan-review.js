@@ -36,6 +36,15 @@
   }
   const otherUnits = Object.freeze({
     __proto__:null,
+    "Azure DevOps":alternate("user-day","Organizations","Paid Basic user-days per organization",
+      "Sum active paid user-days after applying entitlements and the five free Basic users at the applicable billing scope.",
+      "Do not enter the same user-days as monthly equivalents. Check Test Plans, paid jobs, credits, storage and security separately."),
+    "Test Plans":alternate("user-day","Organizations","Paid Test Plans user-days per organization",
+      "Sum user-days after trials and entitlements. Each day uses one thirty-first of the monthly price.",
+      "Basic is included in the same organization. Check costs in other organizations separately."),
+    "Azure Pipelines":alternate("job-day","Organizations","Paid parallel job-days per organization",
+      "For the selected host type sum billable job-days after grants. Exclude separate GitHub-hosted agent minutes.",
+      "Check self-hosted compute separately and avoid duplicate monthly commitments."),
     "Virtual Network Manager":alternate("subscription-hour","Managed subscriptions","Hours per subscription",
       "Use the subscription model only where it still applies. Count a subscription with deployed configurations once per hour.",
       "Choose one billing model for each manager. Review IP, verifier and peering charges separately."),
@@ -218,9 +227,9 @@
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
   const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay","Notification Hubs","Monitor","Application Insights","Log Analytics"]);
-  const networkGuides=new Set(["Virtual WAN","VPN Gateway","Virtual Network Manager","Virtual Network Peering","Route Server","Traffic Manager","Defender for Cloud"]);
-  function networkParent(row) {
-    if (!networkGuides.has(row.service) || row.meterId || !row.sku) return;
+  const linkedGuides=new Set(["Container Registry","Elastic SAN","Table Storage","AI Language","Key Vault","Azure DevOps","PostgreSQL Flexible Server","Virtual WAN","VPN Gateway","Virtual Network Manager","Virtual Network Peering","Route Server","Traffic Manager","Defender for Cloud"]);
+  function linkedOffer(row) {
+    if (!linkedGuides.has(row.service) || row.meterId || !row.sku) return;
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
     return retail.options(row.service).find(r=>r.sku===row.sku && r.unit===row.unit);
   }
@@ -230,13 +239,22 @@
   }
   function companionSku(row,unit) {
     if (row.meterId || !row.sku) return "";
-    const parent=networkParent(row);
+    const parent=linkedOffer(row);
     if (parent) {
+      if (row.service==="Key Vault" && unit.includes("key version-month") && parent.apiSku!=="Premium") return "";
+      if (row.service==="Container Registry" && unit==="replica-day" && row.sku!=="Premium") return "";
+      if (row.service==="AI Language" && parent.pooled && unit!=="1K summarization records") return "";
+      // The compute size does not establish disk type or backup redundancy.
+      if (row.service==="PostgreSQL Flexible Server") return "";
       if (row.service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(unit)) return row.sku;
       if (row.service==="Route Server" && unit==="NVA route map connection-hour" && row.sku!=="Deployment with route maps") return "";
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       const offers=retail.options(row.service).filter(r=>r.unit===unit);
       // Never infer a firewall tier or whether an endpoint is external.
+      if (row.service==="Elastic SAN" || row.service==="Key Vault") {
+        const same=offers.filter(r=>r.apiSku===parent.apiSku);
+        return same.length===1?same[0].sku:"";
+      }
       if (offers.length===1) return offers[0].sku;
       return offers.find(r=>r.sku===row.sku)?.sku || "";
     }
@@ -301,13 +319,14 @@
         "chat message sent":"Basic chat messages","email sent":"Email sends","MB of email data":"Email transfer"}[meter.unit]||"";
       return {region:globalUnit?"Global":row.region,sku};
     }
-    if (!meter.service && networkParent(row)) {
+    if (!meter.service && linkedOffer(row)) {
       const sku=companionSku(row,meter.unit);
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       const offers=retail.options(row.service).filter(r=>r.unit===meter.unit);
       const global=offers.length && offers.every(r=>r.global===true);
       const regional=offers.length && offers.every(r=>!r.global);
-      return {sku,region:global?"Global":regional && row.region==="Global"?"":row.region};
+      const share=row.service==="AI Language" && row.scope && sku && offers.some(r=>r.sku===sku && r.sharedVolume);
+      return {sku,region:global?"Global":regional && row.region==="Global"?"":row.region,...(share?{scope:row.scope}:{})};
     }
     if (meter.service) {
       return {region:"",sku:""};
@@ -353,11 +372,22 @@
     // but either can document coverage for the corresponding workload.
     const hourlyDefender=item.row.service==="Defender for Cloud" && row.service===item.row.service &&
       ["storage account-month","protected vault-month"].includes(item.unit) && row.unit===item.unit.replace("-month","-hour");
-    if (item.unit!==row.unit && !hourlyDefender) return false;
-    if (item.row.service===row.service && networkParent(item.row)) {
-      if (["Virtual WAN","VPN Gateway"].includes(row.service) && row.region!==item.row.region) return false;
+    // Preserve previously quoted PostgreSQL GiB readings verbatim. The
+    // named LRS lookup can only attach to a new native GB reading.
+    const legacyBackup=item.row.service==="PostgreSQL Flexible Server" && item.unit==="GB-month of backup" &&
+      row.unit==="GiB-month of backup" && row.source!=="lookup";
+    const daily=item.row.service==="Azure DevOps" && ((item.unit==="user-month" && row.unit==="user-day") ||
+      (item.unit==="job-month" && row.unit==="job-day"));
+    if (item.unit!==row.unit && !hourlyDefender && !legacyBackup && !daily) return false;
+    if (item.row.service===row.service && linkedOffer(item.row)) {
+      if (["Virtual WAN","VPN Gateway","Elastic SAN","Table Storage","Key Vault","PostgreSQL Flexible Server"].includes(row.service) && row.region!==item.row.region) return false;
+      const current=linkedOffer(row), parent=linkedOffer(item.row);
+      if (row.service==="AI Language" && current?.sharedVolume && parent.pooled) return false;
+      if (row.service==="Table Storage" && current && current.apiSku!==parent.apiSku) return false;
+      if (row.service==="Key Vault" && current && current.apiSku!==parent.apiSku) return false;
+      if (row.service==="Container Registry" && current && row.unit==="replica-day" && parent.sku!=="Premium") return false;
       const expected=companionSku(item.row,row.unit);
-      if (expected && row.sku!==expected && (networkParent(row) || row.service==="VPN Gateway" && /^VpnGw/.test(row.sku))) return false;
+      if (expected && row.sku!==expected && (linkedOffer(row) || row.service==="VPN Gateway" && /^VpnGw/.test(row.sku))) return false;
     }
     if (item.service==="DNS" && item.row.service==="DNS" && item.row.unit==="zone-month" &&
         (item.row.sku==="Private zones (full month)" && row.sku==="Public queries" ||
@@ -414,7 +444,7 @@
       return groups.get(id);
     }
     for (const item of result.items) {
-      if (item.state!=="linked" || item.row.service!=="Virtual Network Peering" || !networkParent(item.row)) continue;
+      if (item.state!=="linked" || item.row.service!=="Virtual Network Peering" || !linkedOffer(item.row)) continue;
       let group=component(item.row.id);
       for (const target of linkIds(item)) {
         let other=component(target);
@@ -455,7 +485,7 @@
   const isBase=label=>label===peerBase || label===firewallBase || label===protectionBase || label===busBase || label===relayBase || label===notificationBase;
   function baseFor(row) {
     if (row.service==="Virtual Network Peering" && row.unit==="GB peering inbound" && row.sku==="Regional peering inbound") return peerBase;
-    if (row.service==="Virtual WAN" && row.unit==="GB secured hub firewall processing" && networkParent(row)) return firewallBase;
+    if (row.service==="Virtual WAN" && row.unit==="GB secured hub firewall processing" && linkedOffer(row)) return firewallBase;
     if (row.service==="DDoS Protection" && row.unit==="protected IP-month" && row.sku==="All protected IPs (730 h)") return protectionBase;
     if (row.service==="Notification Hubs" && row.unit==="million pushes" &&
         (row.sku==="Basic pushes" || row.sku==="Standard pushes")) return notificationBase;
@@ -520,10 +550,15 @@
   const dnsScope="DNS volume bands";
   const periodOverlap="Potential duplicate time";
   const firewallOverlap="Potential duplicate firewall";
-  const overlapLabels=new Set([firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap]);
+  const languageOverlap="Shared language pricing";
+  const overlapLabels=new Set([languageOverlap,firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap]);
   // Both units can describe the same consumption. Keep distinct charges
   // (e.g. hot and cool capacity) in separate comparisons.
   const timeUnits=new Map([
+    ["Azure DevOps",[["user-day","user-month"]]],
+    ["Azure Pipelines",[["job-day","job-month"]]],
+    ["Test Plans",[["user-day","user-month"]]],
+    ["PostgreSQL Flexible Server",[["GB-month of backup","GiB-month of backup"]]],
     ["Defender for Cloud",[["storage account-hour","storage account-month"],["protected vault-hour","protected vault-month"]]],
     ["Virtual Network Manager",[["subscription-hour","network-hour"]]],
     ["Integration Accounts",[["account-hour","account-month"]]],
@@ -541,7 +576,10 @@
     for (const row of rows) {
       if (!(row.usage>0)) continue;
       let label, kind;
-      if (row.service==="Firewall" && ["deployment-hour","GB processed"].includes(row.unit) ||
+      if (row.service==="AI Language" && linkedOffer(row)?.sharedVolume) {
+        label=languageOverlap;
+        kind=JSON.stringify([!!linkedOffer(row).pooled,row.scope?.toLowerCase()||row.id]);
+      } else if (row.service==="Firewall" && ["deployment-hour","GB processed"].includes(row.unit) ||
           row.service==="Virtual WAN" && ["secured hub firewall-hour","GB secured hub firewall processing"].includes(row.unit)) {
         label=firewallOverlap;
         kind=row.service;
@@ -575,7 +613,9 @@
       const first=members[0];
       const token=fingerprint(JSON.stringify(members.map(row=>[stamp(row,label),row.usage,row.usageBasis])));
       const count=members.length.toLocaleString("en-US");
-      const hint=label===firewallOverlap ?
+      const hint=label===languageOverlap ?
+        "These "+count+" rows use one Standard text meter. Combine features billed together in a single monthly group. Check that a pooled count does not already include an individual feature." :
+        label===firewallOverlap ?
         "These "+count+" rows include standalone Firewall and Virtual WAN secured hub charges in the same region. Check that the same firewall hours or processed GB are not billed twice." :
         label===periodOverlap ?
         "These "+count+" "+first.service+" rows use both "+[...kinds].sort().join(" and ")+

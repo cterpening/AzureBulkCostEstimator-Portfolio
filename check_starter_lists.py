@@ -51,6 +51,19 @@ def run_starter_lists(new, upload, download, submit):
         if key == "cassandra":
             assert not rows[1]["SKU"] and rows[2]["SKU"] == "Backup beyond two included copies"
         pg.click("#example-clear")
+    for key, readings in [
+        ("language", [200, 150, 100, 100, 50, 20]),
+        ("vault", [15, 2.5, 2, 3, 1]),
+        ("registry", [30, 45, 12000]),
+    ]:
+        _use(pg, key, len(readings))
+        example = _rows(pg, download)
+        assert [r["Monthly usage"] for r in example] == readings
+        if key == "language":
+            assert [r["Pricing group"] for r in example] == ["Example text"] * 5 + [None]
+        if key == "vault":
+            assert example[-1]["Quantity"] == 260 and example[-1]["Pricing group"] == "Example keys"
+        pg.click("#example-clear")
     _use(pg, "vpn", 3)
     gateways = _rows(pg, download)
     assert [r["Monthly usage"] for r in gateways] == [730, 20, 30]

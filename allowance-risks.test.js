@@ -29,7 +29,7 @@ function lookup(rule,id,scope,region=rule.global?"Global":"eastus",paired=false,
   const {service,sku,unit} = rule;
   const row = {id,name:"Fictional charge",service,sku,unit,region,scope,
     usage:rule.fullMonth?1:4,quantity:rule.fullMonth?4:1,included:0,rate:null,source:"missing"};
-  const starts = rule.publishedGrant ? [0] : [0,...rule.thresholds.map(t=>t*(rule.multiplier||1))];
+  const starts = rule.publishedGrant ? [0,...rule.thresholds.slice(1).map(t=>t-rule.thresholds[0])] : [0,...rule.thresholds.map(t=>t*(rule.multiplier||1))];
   const items = starts.map(tierMinimumUnits=>{
     const price = tierMinimumUnits || rule.publishedGrant ? paidPrice : 0;
     return {

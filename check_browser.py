@@ -10,6 +10,7 @@ import openpyxl
 from playwright.sync_api import sync_playwright
 
 from check_account_hours import run_account_hours
+from check_ai_language import run_ai_language
 from check_allowances import run_allowances
 from check_alternate_units import run_alternate_units
 from check_analytics_usage import run_analytics_usage
@@ -24,6 +25,7 @@ from check_companions import run_companions
 from check_cosmos import run_cosmos
 from check_ddos_plans import run_ddos_plans
 from check_defender_cloud import run_defender_cloud
+from check_devops import run_devops
 from check_dns_zones import run_dns_zones
 from check_edge_windows import run_edge_windows
 from check_evidence import run_evidence, run_repricing
@@ -33,6 +35,7 @@ from check_focus_inventory import run_focus_inventory
 from check_foundry import run_foundry
 from check_grant_review import run_grant_review
 from check_groups import run_groups
+from check_key_vault import run_key_vault
 from check_list_counts import run_list_counts
 from check_list_offers import run_list_offers
 from check_list_usage import run_list_usage
@@ -55,6 +58,7 @@ from check_sheet import run_sheet
 from check_split_links import run_split_links
 from check_starter_lists import run_starter_lists
 from check_static_web import run_static_web
+from check_storage_meters import run_storage_meters
 from check_time_prices import run_time_prices
 from check_traffic_manager import run_traffic_manager
 from check_usage import run_usage
@@ -108,6 +112,10 @@ with sync_playwright() as p:
     run_edge_windows(new, upload, download, submit)
     run_ddos_plans(new, upload, download, submit)
     run_communication_calls(new, upload, download, submit)
+    run_devops(new, upload, download, submit)
+    run_ai_language(new, upload, download, submit)
+    run_key_vault(new, upload, download, submit)
+    run_storage_meters(new, upload, download, submit)
     run_network_charges(new, upload, download, submit)
     run_traffic_manager(new, upload, download, submit)
     run_defender_cloud(new, upload, download, submit)

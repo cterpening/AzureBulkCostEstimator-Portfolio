@@ -124,11 +124,58 @@
     "Ledger instance", "instance-hour", "Standard", "Standard Instance", "1 Hour");
 
   // https://azure.microsoft.com/en-us/pricing/details/key-vault/
-  const vault = group("Key Vault", "Key Vault", "Key Vault", "also");
-  vault("Premium operations", "10K operations", "Premium", "Operations", "10K");
-  vault("Standard advanced key operations", "10K operations", "Standard", "Advanced Key Operations", "10K");
+  // check_key_vault_prices.py compares separately identified Standard,
+  // Premium and Managed HSM charges with the published regional schedules.
+  const vault = group("Key Vault", "Key Vault", "Key Vault");
+  const unlisted = Object.freeze(["saudiarabiaeast","southeastasia3"]);
+  const noBrazilSE = Object.freeze([...unlisted,"brazilsoutheast"]);
+  const vaultRate = {productId:"DZH318Z0BQG0",blockedRegions:unlisted};
+  // A shared meter sometimes names the other tier as primary. Keep
+  // the original regional SKU and verify the ID, price and period. The
+  // specified regions have direct primaries under the requested tier.
+  function sharedVault(sharedSku, direct) {
+    const own = Object.freeze({sharedSku:null,regionalPair:false});
+    return {sharedSku,regions:Object.freeze(Object.fromEntries(direct.map(region=>[region,own])))};
+  }
+  const directVault = ["israelcentral","italynorth","qatarcentral"];
+  const directRenewal = [...directVault,"uaecentral","uaenorth"];
+  for (const tier of ["Standard","Premium"]) {
+    const premium = tier === "Premium";
+    const normal = premium ? unlisted : noBrazilSE;
+    const advanced = premium ? noBrazilSE : unlisted;
+    vault(premium ? "Premium operations" : tier, "10K operations", tier, "Operations", "10K", {
+      ...vaultRate,blockedRegions:normal,regionalPair:true,
+      ...(premium ? {} : sharedVault("Premium",directRenewal)),
+      usageNote:"Divide ordinary authenticated calls by 10,000. Include secrets, non-renewal certificate calls and RSA 2048 operations. Separate advanced keys and renewals."
+    });
+    vault(tier + " advanced key operations", "10K advanced key operations", tier, "Advanced Key Operations", "10K", {
+      ...vaultRate,blockedRegions:advanced,regionalPair:true,
+      ...(premium ? sharedVault("Standard",directVault) : {}),
+      usageNote:"Divide RSA 3072, RSA 4096 and ECC operations by 10,000. Exclude them from ordinary operations." +
+        (premium ? " Count active HSM key versions separately." : "")
+    });
+    vault(tier + " certificate renewals", "renewal request", tier, "Certificate Renewal Request", "1", {
+      ...vaultRate,blockedRegions:advanced,regionalPair:true,
+      ...(premium ? sharedVault("Standard",directRenewal) : {}),
+      usageNote:"Count individual certificate renewal requests. Exclude these from ordinary calls. Check separate issuer charges."
+    });
+    vault(tier + " automated rotations", "scheduled key rotation", tier, "Automated Key Rotation", "1 Rotation", {
+      ...vaultRate,
+      usageNote:"Count scheduled key rotations individually. Exclude managed storage account key renewals. Review separate operation and version charges."
+    });
+  }
+  const versionNote = "Count active Premium HSM key versions used in the prior 30 days at each creation anniversary. Use one full month per version. Add operations separately.";
+  vault("Premium HSM RSA 2048", "RSA 2048 key version-month", "Premium", "Premium HSM-protected RSA 2048-bit key", "1", {
+    ...vaultRate,regionalPair:true,fullMonth:true,usageNote:versionNote
+  });
+  vault("Premium HSM advanced", "advanced key version-month", "Premium", "Premium HSM-protected Advanced Key", "1", {
+    ...vaultRate,blockedRegions:Object.freeze([...unlisted,"spaincentral"]),regionalPair:true,fullMonth:true,
+    thresholds:Object.freeze([250,1500,4000]),
+    usageNote:versionNote + " Group RSA 3072, RSA 4096 and ECC versions sharing one confirmed monthly tier schedule."
+  });
   group("Managed HSM", "Key Vault", "Key Vault HSM Pool")(
-    "Standard B1", "pool-hour", "Standard B1", "Standard B1 Instance", "1 Hour");
+    "Standard B1", "pool-hour", "Standard B1", "Standard B1 Instance", "1 Hour",
+    {productId:"DZH318Z0DHT9",blockedRegions:unlisted});
 
   // https://azure.microsoft.com/en-us/pricing/details/microsoft-entra-ds/
   const domain = group("Entra Domain Services", "Microsoft Entra Domain Services", "Microsoft Entra Domain Services", "also");

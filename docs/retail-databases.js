@@ -43,8 +43,11 @@
   }
 
   // https://learn.microsoft.com/en-us/azure/postgresql/compute-storage/concepts-storage-premium-ssd-v2
-  // The other observed PostgreSQL storage and backup meters use GB. A
-  // GiB-month in the guide must never pick up one of those prices.
+  // Only the native GB-month backup reading can use this retail offer.
+  add(postgres, "Excess backup storage (LRS)", "GB-month of backup", pgApi,
+    pgApi+" Flexible Server Backup Storage", "Backup Storage LRS", "Backup Storage LRS Data Stored", "1 GB/Month");
+  // The other storage meters use GB. Never apply their prices to data
+  // capacity or historical backup quantities recorded in GiB.
   series(postgres, "Burstable", "B*ats v2", [2], "Flexible Server Burstable Batsv2");
   series(postgres, "Burstable", "B*afs v2", [2], "Flexible Server Burstable Bafsv2");
   series(postgres, "Burstable", "B*als v2", [2], "Flexible Server Burstable Balsv2");
