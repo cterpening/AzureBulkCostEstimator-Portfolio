@@ -56,6 +56,8 @@ private inventories, credentials and price data outside the repository.
   a separate request per region and rejection of wrong-region responses.
   [Mobile browser tests](check_bulk_regions.py) check Excel selection, costs,
   assignment, filters, overwrite confirmation and prices on hold.
+  A 10,000-row inventory with fictional prices reconciles all 71 Excel
+  subtotals to $703,725.44, with 50,000 open checks still shown separately.
 - [ ] Verify service and SKU availability, billing locations and pricing evidence
   by region and cloud. A region in the picker makes no claim of availability.
 - [ ] Support reviewing a charge spread across multiple existing meter rows.

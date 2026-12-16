@@ -64,7 +64,7 @@ test("the regional tab separates incomplete, fictional and pending charges while
     ["Region", "Entered rows", "Incomplete rows", "Open checks", "Sample rates", "Monthly subtotal USD"],
     ["eastus", 2, 0, 3, 1, 178.05],
     ["westus", 1, 0, 2, 0, 32],
-    ["Unassigned", 1, 1, 0, 0, 0]
+    ["Unassigned", 1, 1, 0, 0, "Incomplete"]
   ]);
 });
 

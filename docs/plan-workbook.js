@@ -136,7 +136,7 @@
         plan.budget == null ? noBudget : money(plan.budgetDelta, plan.budgetDelta < 0 ? "warning" : "total")],
       [],
       headings(["Entered charges", "Sample rates", "Incomplete charges", "Priced subtotal USD"], "subhead"),
-      [plan.rows.length, plan.samples, plan.missing, money(plan.known)]
+      [plan.rows.length, plan.samples, plan.missing, money(plan.missing===plan.rows.length ? null : plan.known)]
     ];
     if (plan.missing) rows.push([["Check unfinished pricing groups and missing quantities, usage or rates.", "note"]]);
     if (plan.samples || comparison?.before.samples) {
@@ -155,7 +155,8 @@
     if (previous) rows.push(coverage(previous, "Baseline · "));
     if (review.total || previous?.total) rows.push([["See Related charges for decisions. Linked charges count only on their own rows.", "note"]]);
     rows.push([], headings(["Service", "Priced subtotal USD", "Incomplete charges", "Entered annual USD"], "subhead"));
-    for (const s of plan.services) rows.push([s.service, money(s.known), s.missing, money(s.missing ? null : s.known * 12)]);
+    const priced=new Set(plan.rows.filter(r=>r.cost!==null).map(r=>r.service));
+    for (const s of plan.services) rows.push([s.service, money(priced.has(s.service)?s.known:null), s.missing, money(s.missing ? null : s.known * 12)]);
     const note = review.open ? "Entered charges only. Open checks on Related charges may change costs." :
       "Entered charges only. Update the plan and export again to recalculate.";
     return sheet("Summary", plan.name, note, [36, 24, 24, 28], rows);
@@ -259,7 +260,7 @@
     const rows = [headings(["Region", "Entered rows", "Incomplete rows", "Open checks", "Sample rates", "Monthly subtotal USD"])];
     for (const {region, count, missing, open, samples, known} of groups) {
       rows.push([region || ["Unassigned", "attention"], [count, "count"], [missing, "count"],
-        [open, "count"], [samples, "count"], money(known, missing || open || samples ? "warning" : "amount")]);
+        [open, "count"], [samples, "count"], money(count===missing ? null : known, missing || open || samples ? "warning" : "amount")]);
     }
     return sheet("Regional costs", "Current plan by region",
       "Subtotals omit incomplete rows. Open checks may add costs. Sample rates are fictional.",

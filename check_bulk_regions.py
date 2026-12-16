@@ -1,9 +1,52 @@
 """Verify location selection, spreadsheet guidance and bulk editing offline."""
 
 import json
+from collections import Counter
+from contextlib import closing
 from io import BytesIO
 
 import openpyxl
+
+
+def _full_inventory(new, upload, download, submit):
+    """Independently price 10,000 rows and reconcile every regional subtotal."""
+    pg = new()
+    places = pg.evaluate("PlanRegions.entries")
+    assert len(places) == 71
+    expected, counts = Counter(), Counter()
+    lines = ["Name,Service,Region,Quantity,Monthly usage,Usage basis,Price,Unit"]
+    for i in range(10000):
+        place = places[i % len(places)]
+        reading = "704,combined" if i % 2 else "176,each"
+        cents = i % 19 + 1
+        lines.append(f"Fictional {i},VM,{place['name']},4,{reading},{cents / 100:.2f},hour")
+        expected[place["code"]] += 704 * cents
+        counts[place["code"]] += 1
+    upload(pg, "fictional.csv", "\n".join(lines).encode())
+    pg.wait_for_selector("#submit:enabled", timeout=45000)
+    submit(pg)
+    total = sum(expected.values())
+    assert pg.inner_text("#monthly") == f"${total / 100:,.2f}"
+    assert pg.inner_text("#region-summary") == "71 locations · 0 blank"
+    assert pg.inner_text("#coverage-summary") == "50,000 open · 0 linked · 0 excluded"
+    assert pg.inner_text("#sum-label") == "Priced subtotal"
+    pg.click("#view-regions")
+    assert "10,000 rows" in pg.inner_text("#regional-subtotal")
+    assert pg.is_visible("#regional-pages")
+    pg.click("#regional-next")
+    assert pg.inner_text("#regional-range") == "13–24 of 71"
+    pg.click("#cancel")
+    pg.click("#export")
+    with closing(openpyxl.load_workbook(BytesIO(download(pg, "#submit")), read_only=True)) as report:
+        results = {}
+        for row in report["Regional costs"].iter_rows(min_row=6, min_col=2, values_only=True):
+            region, count, missing, reviews, samples, dollars = row
+            assert region not in results and count == counts[region]
+            assert missing == samples == 0 and reviews == count * 5
+            results[region] = round(dollars * 100)
+        assert results == expected
+    pg.close()
+    print(f"10,000 rows, 50,000 open checks and 71 Excel subtotals reconciled to ${total / 100:,.2f}.")
 
 
 def run_regions(new, upload, download, submit):
@@ -102,3 +145,4 @@ def run_regions(new, upload, download, submit):
     assert rows[31]["rate"] == rows[-1]["rate"] == 0.25
     pg.close()
     print("Region workbook choices, exact filters, mobile subtotals and bulk repricing across pages passed.")
+    _full_inventory(new, upload, download, submit)

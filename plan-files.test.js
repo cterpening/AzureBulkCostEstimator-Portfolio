@@ -238,6 +238,18 @@ test("a 10,000-row project and baseline fit in one file with maximum-length mult
   }
 });
 
+test("an unpriced inventory cannot look like a confirmed zero-cost plan", () => {
+  const unknown = report({...plan, rows:[missing]}).at(-1);
+  assert.equal(unknown.KnownMonthlyUSD, "");
+  assert.equal(unknown.MonthlyUSD, "");
+  const free = report({...plan, rows:[{...row,rate:0}]}).at(-1);
+  assert.equal(free.KnownMonthlyUSD, "0.00");
+  assert.equal(free.MonthlyUSD, "0.00");
+  const mixed = report({...plan, rows:[missing,{...row,rate:0}]}).at(-1);
+  assert.equal(mixed.KnownMonthlyUSD, "0.00");
+  assert.equal(mixed.MonthlyUSD, "");
+});
+
 test("draft usage, quantity and rates stay unknown through CSV, JSON and reports", () => {
   const drafts = files.parseCSV([
     header, "VM,Compute,,,hours,,10,1,2", "Logs,Storage,,,GB,3,,0,2", "Unknown,Other,,,GB,,,0,"

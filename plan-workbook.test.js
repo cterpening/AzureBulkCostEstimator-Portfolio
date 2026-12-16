@@ -151,6 +151,7 @@ test("formula markers are rejected and embedded markup is literal text", () => {
 test("draft rows keep missing usage, quantities and costs blank", () => {
   const [summary, charges] = report({ ...plan, rows: [{ ...row, usage: null, quantity: null }] });
   assert.equal(value(summary, "B6"), "Incomplete");
+  assert.equal(value(summary, "E9"), "Incomplete");
   assert.equal(value(charges, "P6"), "Incomplete");
   for (const column of ["G", "H", "J", "K", "L", "N"]) {
     assert.match(charges, new RegExp(`<c r="${column}6" s="\\d+"/>`));

@@ -307,7 +307,7 @@
           : checks.open ? "Priced subtotal" : "Complete",
         IncompleteRows: plan.missing, MissingRates: plan.rows.filter(row => row.rate === null).length,
         SampleRates: plan.samples,
-        MonthlyUSD: plan.total, AnnualUSD: plan.annual, KnownMonthlyUSD: plan.known,
+        MonthlyUSD: plan.total, AnnualUSD: plan.annual, KnownMonthlyUSD: plan.missing===plan.rows.length ? null : plan.known,
         BudgetUSD: budgetCents(plan.budget),
         BudgetRemainingUSD: plan.budgetDelta, BaselineMonthlyUSD: deltas?.before.total,
         MonthlyDeltaUSD: deltas?.delta, AnnualDeltaUSD: deltas?.annualDelta
