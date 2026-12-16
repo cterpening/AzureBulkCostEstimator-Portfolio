@@ -43,12 +43,12 @@ private inventories, credentials and price data outside the repository.
 - [x] Run [separate inventories](check_inventories.js) for each guide,
   covering 1,350,000 synthetic rows with quote expiry, reordered CSV
   returns, saved plans and independent cost checks.
-- [x] Match 1,253 SKU and unit combinations for 122 guides plus VM
+- [x] Match 1,254 SKU and unit combinations for 122 guides plus VM
   compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,253 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,254 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -70,8 +70,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 15
-  starting units without a built-in match. Verify 1,253 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the 14
+  starting units without a built-in match. Verify 1,254 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Review several pasted prices together](check_retail.py). Keep each
   response with its query and entry time across pages, searches and retries.
@@ -150,8 +150,13 @@ private inventories, credentials and price data outside the repository.
   [coverage report](SERVICE-COVERAGE.md#what-the-checks-establish) as
   Microsoft updates its pricing records. Verify partial-month billing
   and shared allowances spanning differently priced regions separately.
+- [x] Price [hosted Foundry sessions](README.md#price-managed-foundry-agent-sessions)
+  by allocated CPU and memory. Reject switched hourly meters and preserve
+  10,000 priced rows through a [reversed workbook](check_foundry.py).
+  [Check regional rates](check_foundry_prices.py) against Microsoft's table.
+  Model tokens, tools and monitoring are separate.
 - [ ] Expand coverage for the six guides without built-in offers and the
-  nine that only cover another unit. Prioritize grant and tier calculations,
+  eight that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.

@@ -23,6 +23,7 @@ from check_cosmos import run_cosmos
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
 from check_fabric import run_fabric
+from check_foundry import run_foundry
 from check_grant_review import run_grant_review
 from check_groups import run_groups
 from check_list_offers import run_list_offers
@@ -108,6 +109,7 @@ with sync_playwright() as p:
     run_list_usage(new, upload, download, submit)
     run_regions(new, upload, download, submit)
     run_fabric(new, upload, download, submit)
+    run_foundry(new, upload, download, submit)
     run_groups(new, upload, download, submit)
     run_allowances(new, upload, download, submit)
     run_capacity_offers(new, upload, download, submit)

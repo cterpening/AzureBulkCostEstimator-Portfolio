@@ -73,8 +73,43 @@ test("related charges have matching selectors and cannot share the parent's bulk
       seen.add(unit);
     }
   }
-  assert.equal(forService("Foundry Agent Service")[0].meter,"Hosted Memory Usage");
+  assert.equal(forService("Foundry Agent Service").find(r=>r.unit==="GiB-hour").meter,"Hosted Memory Usage");
   assert.equal(forService("Device Update for IoT Hub").find(r => r.unit === "instance-month").meter,"Standard 1 DU instance");
+});
+
+test("managed sessions require distinct CPU and memory prices even when both quote 1 Hour", () => {
+  const service="Foundry Agent Service";
+  const profile=profiles[service];
+  assert.equal(profile.sku,"Hosted agent CPU");
+  assert.equal(profile.unit,"vCPU-hour");
+  assert.equal(retail.quoteAdvice({service,unit:profile.unit}),"");
+  const samples=[
+    ["Hosted agent CPU","vCPU-hour","Hosted vCPU Usage",0.25,3],
+    ["Hosted agent memory","GiB-hour","Hosted Memory Usage",0.05,6]
+  ];
+  // Two deployments each run 12 sessions for 30 minutes including idle time.
+  // Each session is allocated 0.5 vCPU and 1 GiB. Exclude suspended time.
+  const rows=samples.map(([sku,unit,meterName,price,usage],i)=>{
+    const row={id:"session-"+i,name:sku,service,region:"eastus",sku,unit,quantity:2,
+      usage,included:0,rate:null,source:"missing"};
+    const query=new URL(retail.url(retail.request(row))).searchParams.get("$filter");
+    assert.ok(query.includes("meterName eq '"+meterName+"'"));
+    const item={serviceName:"Foundry Tools",productName:"Foundry Agents",skuName:"Hosted",
+      meterName,unitOfMeasure:"1 Hour",armRegionName:"eastus",type:"Consumption",
+      currencyCode:"USD",isPrimaryMeterRegion:true,retailPrice:price,unitPrice:price,
+      tierMinimumUnits:0,effectiveStartDate:"2026-02-01T00:00:00Z",
+      meterId:"00000000-0000-4000-8000-00000000001"+i};
+    const read=other=>retail.read(row,JSON.stringify({
+      BillingCurrency:"USD",CustomerEntityType:"Retail",CustomerEntityId:"Default",
+      Count:1,NextPageLink:null,Items:[{...item,...other}]
+    }),Date.UTC(2026,2,1));
+    for(const invalid of [{meterName:samples[1-i][2]},{skuName:"Hosted on AKS GP"},
+      {unitOfMeasure:"1 Second"},{armRegionName:"westus"}]) assert.throws(()=>read(invalid));
+    return {...row,...read({})};
+  });
+  const costs=model.calculate({name:"Fictional runtime only",budget:null,rows});
+  assert.deepEqual(costs.rows.map(r=>r.cost),[150,60]);
+  assert.equal(costs.total,210);
 });
 
 test("fictional scale checks separate function counts, duration and baseline from Twin operations", () => {

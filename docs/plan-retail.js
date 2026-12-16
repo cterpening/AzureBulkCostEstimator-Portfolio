@@ -74,7 +74,6 @@
     "NetApp Files":"The retail pool offer uses GiB-hours. Use actual provisioned capacity by hour and check cool storage separately.",
     "DNS":"Confirm zone count, bands and daily proration. Query rates cover a separate meter.",
     "Firewall Manager":"The retail analytics offer uses enabled policy-hours. Check shared policy fees separately.",
-    "Foundry Agent Service":"Confirm the CPU allocation and runtime. Memory and model tokens need separate prices.",
     "Integration Accounts":"The retail offer uses account-months. Verify partial-month billing before switching units.",
     "IoT Central":"The retail offer uses device-hours after per-app hourly allowances. Check message allocations separately."
   });

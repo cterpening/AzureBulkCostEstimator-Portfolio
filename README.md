@@ -264,7 +264,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,253 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 120 have a lookup for the starting unit. Another 9 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,254 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 121 have a lookup for the starting unit. Another 8 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
@@ -380,6 +380,19 @@ Choose the model version, deployment and billed context band. Even Global Standa
 
 The 31 built-in combinations cover three roles each. For unlisted models, batch, provisioned capacity or separately billed [cache writes](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching), use a verified quote and add any separate meters. Keep different deployments and context bands on distinct rows.
 
+### Price managed Foundry agent sessions
+
+[Paste both charges](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for one deployment.
+
+```text
+1 Foundry Agent Service | eastus | Hosted agent CPU | vCPU-hour
+1 Foundry Agent Service | eastus | Hosted agent memory | GiB-hour
+```
+
+For 12 sessions running 30 minutes each at 0.5 vCPU and 1 GiB, enter **3 vCPU-hours** and **6 GiB-hours**. Include idle time until suspension and exclude time spent suspended. Use the allocated resources for each session. If you already included memory in the list, link the existing memory row in **Review charges**.
+
+Both [managed hosting rates](https://azure.microsoft.com/en-us/pricing/details/foundry-agent-service/) use `1 Hour` in Microsoft’s API. Check **Hosted vCPU Usage** and **Hosted Memory Usage** separately. Verify model tokens, tools and monitoring in addition to runtime. [Managed session billing](https://learn.microsoft.com/en-us/azure/ai-foundry/agents/concepts/hosted-agents#pricing) differs from hosting on AKS.
+
 ### Review one or several prices in the browser
 
 1. Expand a group, open the Microsoft query and paste the entire fresh JSON response. Choose **Review this price** for one query.
@@ -439,6 +452,8 @@ Microsoft and Azure are trademarks of the Microsoft group of companies. This ind
 ## Run the checks
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
+
+To compare managed Foundry sessions with Microsoft’s published CPU and memory rates, run `python check_foundry_prices.py --live` with Node.js available. The check calculates each charge and validates that a memory price cannot be used for CPU. It keeps pricing data in memory.
 
 To verify Static Web Apps, run `python check_static_prices.py --live` with Node.js available. This checks the three Standard charges in regions shared by the Microsoft pricing selector and Retail Prices API. The script reports unmatched regions separately and keeps prices in memory.
 

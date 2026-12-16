@@ -46,7 +46,7 @@
     // https://azure.microsoft.com/en-us/pricing/details/foundry-agent-service/
     "Foundry Agent Service": [
       meter("Hosted agent memory", "GiB-hour",
-        "Multiply allocated GiB by runtime hours for each hosted replica. Price vCPU time, model tokens and tools separately.")
+        "Multiply allocated GiB by running hours per managed session, including idle time before suspension. Sum across the same sessions as CPU. Price vCPU time, model tokens and tools separately.")
     ],
 
     // https://azure.microsoft.com/en-us/pricing/details/search/

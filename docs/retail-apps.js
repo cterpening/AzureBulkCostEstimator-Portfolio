@@ -55,11 +55,13 @@
   const semantic = group("AI Search", "Azure Cognitive Search", "Azure AI Search", "1K semantic requests", "1K");
   semantic("Semantic ranker", "Semantic Ranker", "Semantic Ranker queries");
 
-  // Hosted memory is metered in GiB-hours, even though the API reports
-  // the time unit alone. The meter name distinguishes it from hosted CPU.
+  // Managed hosted sessions. Both API units say 1 Hour. The meter name
+  // distinguishes allocated vCPU-hours from GiB-hours. Exclude AKS meters.
+  // https://learn.microsoft.com/en-us/azure/ai-foundry/agents/concepts/hosted-agents#pricing
   // https://azure.microsoft.com/en-us/pricing/details/foundry-agent-service/
-  const agent = group("Foundry Agent Service", "Foundry Tools", "Foundry Agents", "GiB-hour", "1 Hour");
-  agent("Hosted agent memory", "Hosted", "Hosted Memory Usage");
+  const agent = unit => group("Foundry Agent Service", "Foundry Tools", "Foundry Agents", unit, "1 Hour");
+  agent("vCPU-hour")("Hosted agent CPU", "Hosted", "Hosted vCPU Usage");
+  agent("GiB-hour")("Hosted agent memory", "Hosted", "Hosted Memory Usage");
 
   // https://azure.microsoft.com/en-us/pricing/details/document-intelligence/
   // https://azure.microsoft.com/en-us/pricing/details/content-understanding/

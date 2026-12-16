@@ -87,9 +87,9 @@
 
     ai('Foundry Agent Service', 'foundry-agent-service', ['AI Foundry Agent Service', 'Hosted Agents'],
       'vCPU-hour', 'Hosted agent CPU', 'Agent deployments', 'vCPU-hours per deployment',
-      'For each hosted replica, multiply allocated vCPUs by runtime hours. Sum the results for one deployment.',
-      'Add memory in GiB-hours, model tokens and any separately billed tools.',
-      [['1 vCPU × 120 hours', 120], ['2 replicas × 2 vCPUs × 730 hours', 2920]]),
+      'For managed hosting, multiply allocated vCPUs by running hours for each session. Sum across sessions per deployment. Count idle time until suspension. Exclude suspended time.',
+      'Price allocated memory in GiB-hours for the same sessions. Check model tokens, tools and monitoring separately. Hosted on AKS needs a different offer.',
+      [['0.5 vCPU × 240 session-hours', 120], ['100 sessions × 2 vCPUs × 0.5 hours', 100]]),
 
     web('Logic Apps', 'logic-apps', ['Logic Apps Consumption', 'Microsoft.Logic/workflows'],
       'action execution', 'Consumption built-in actions', 'Workflows', 'Action executions per workflow',
