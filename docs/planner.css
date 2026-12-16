@@ -149,15 +149,15 @@ dialog #retail-filters label {margin:0 0 4px}
 .match-line small {font-size:12px}
 .list-sku {grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
 .list-sku strong {color:#224b82}
-:is(#list-offer-picker,#list-usage-picker) {padding:14px;background:#f2f7ff;border:1px solid #c9ddf8;border-radius:12px;overflow-wrap:anywhere}
-:is(#list-offer-picker,#list-usage-picker) .bar {align-items:baseline;gap:8px}
-:is(#list-offer-picker,#list-usage-picker) .bar strong {min-width:0}
-:is(#list-offer-picker,#list-usage-picker) .bar small {margin:3px 0 0;font-size:13px;font-weight:500}
-#list-offer-close,#list-usage-close {white-space:nowrap;flex:none}
-:is(#list-offer-apply,#list-usage-apply) {background:#204fc9;color:white;border-color:#204fc9}
-:is(#list-offer-apply,#list-usage-apply):disabled {background:#e0e7f6;color:#566882;border-color:transparent}
-:is(#list-offer-picker,#list-usage-picker) select {max-width:100%;min-width:0;text-overflow:ellipsis}
-:is(#list-offer-picker,#list-usage-picker) small {display:block;margin:4px 0 10px}
+:is(#list-offer-picker,#list-usage-picker,#list-count-picker) {padding:14px;background:#f2f7ff;border:1px solid #c9ddf8;border-radius:12px;overflow-wrap:anywhere}
+:is(#list-offer-picker,#list-usage-picker,#list-count-picker) .bar {align-items:baseline;gap:8px}
+:is(#list-offer-picker,#list-usage-picker,#list-count-picker) .bar strong {min-width:0}
+:is(#list-offer-picker,#list-usage-picker,#list-count-picker) .bar small {margin:3px 0 0;font-size:13px;font-weight:500}
+#list-offer-close,#list-usage-close,#list-count-close {white-space:nowrap;flex:none}
+:is(#list-offer-apply,#list-usage-apply,#list-count-apply) {background:#204fc9;color:white;border-color:#204fc9}
+:is(#list-offer-apply,#list-usage-apply,#list-count-apply):disabled {background:#e0e7f6;color:#566882;border-color:transparent}
+:is(#list-offer-picker,#list-usage-picker,#list-count-picker) select {max-width:100%;min-width:0;text-overflow:ellipsis}
+:is(#list-offer-picker,#list-usage-picker,#list-count-picker) small {display:block;margin:4px 0 10px}
 @media(max-width:580px){#list-usage-picker .form-grid {grid-template-columns:minmax(0,1fr)}}
 #list-hits:not(:empty) {display:block;margin:6px 0 10px;color:#224b82}
 #list-offer-note:not(:empty) {display:block;margin:8px 0;color:#224b82}

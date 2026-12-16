@@ -101,12 +101,16 @@
         endpoint, transfer
       ], "Count existing Standard caches once each, including the replica in the cache price."),
     "Managed Instance for Apache Cassandra": guide("managed-instance-apache-cassandra",
-      "Apply the managed D2s v4 node-hour quote to each deployed node across data centers. It covers VM compute. Check attached disk types and cross-region traffic.", [
-        disks, transfer
+      "Use managed node-hours for each VM size. The price covers the entire node even when the meter says vCore. Exclude separate VM compute. Multiply disks per node by node count. Check disk type, extra backups and cross-region traffic.", [
+        meter("Persistent disks", "disk-month",
+          "Multiply nodes by provisioned disks per node. Confirm the disk tier before using P30. Count each disk once, including disks already listed under Managed Disks."),
+        transfer,
+        meter("Extra backup storage", "GB-month of backup",
+          "Enter stored GB-months for backup copies after the first two included copies. Use only the excess, with no additional deduction.")
       ]),
     // https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained
     "DocumentDB": guide("documentdb",
-      "Use an M30 compute quote per node-hour. For each shard with high availability include its standby once if quoted per node. Separate regional replicas. M30 automated backup up to 35 days is included.", [
+      "Use node-hours at one fixed PAYG tier. Count each billed standby once for high availability. Separate regional replicas and storage. Check dev/test limits, autoscaling and backup terms.", [
         meter("General purpose storage", "GiB-month of data",
           "Use provisioned GiB across charged nodes, including standby storage where billed. Exclude built-in redundancy copies. Three 512 GiB shards for a full month use 1,536 GiB-months before standbys.")
       ]),
@@ -132,7 +136,7 @@
       ], "Count registered servers in each Storage Sync Service. Apply its allowance once, regardless of endpoint count."),
     // https://learn.microsoft.com/en-us/azure/azure-netapp-files/cool-access-introduction
     "NetApp Files": guide("netapp",
-      "Use the Standard GiB-month rate for provisioned space in whole TiB, including unused capacity. Subtract separately priced cool data. Match encryption and price destination pools in their region.", [
+      "Use GiB-months for 730-hour plans or GiB-hours for actual provisioned capacity including unused space. Subtract separately priced cool data. Check encryption, Flexible throughput and replication.", [
         meter("Cool capacity", "GiB-month of cool storage",
           "Use the pool’s cool capacity meter. Remove the same GiB-months from the Standard portion to avoid counting them twice."),
         meter("Cool tier transfers", "GiB moved between tiers",
@@ -142,7 +146,9 @@
         meter("Backup restores", "GiB restored",
           "Sum backup GiB restored across all restore requests, separate from ongoing backup storage."),
         meter("Cross-region replication", "GiB replicated",
-          "Use the destination region quote by replication frequency and the metered transfer volume. Price the target pool separately.")
+          "Use the destination region quote by replication frequency and the metered transfer volume. Price the target pool separately."),
+        meter("Flexible throughput", "MiB/s-hour above baseline",
+          "Only for Flexible pools. Sum provisioned MiB/s above 128 for each pool each hour. Apply the baseline before combining pools.")
       ], "Count capacity pools. Several volumes can share the same pool."),
     // https://learn.microsoft.com/en-us/azure/virtual-machines/disks-copy-incremental-snapshot-across-regions
     "Disk Snapshots": guide("managed-disks",

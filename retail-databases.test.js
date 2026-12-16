@@ -52,6 +52,11 @@ test("the offline database catalog contains distinct, immutable SKU and unit cho
       assert.equal(rule.multiplier ?? 1, sku.endsWith(", high availability") ? 2 : 1, key);
       assert.equal(rule.apiUnit, "1 Hour", key);
       assert.equal(rule.meter, rule.apiSku + " Cache Instance", key);
+    } else if (service==="DocumentDB" && unit==="node-hour") {
+      const cores={M10:1,M20:1,M25:1,M30:2,M40:4,M50:8,M60:16,M80:32,M200:64};
+      assert.equal(rule.multiplier??1,cores[sku]);
+      assert.equal(rule.apiUnit,"1 Hour");
+      assert.equal(rule.productId,"DZH318Z0J95H");
     } else if (rule.multiplier) {
       assert.equal(rule.apiSku, "1 vCore", key);
       assert.equal(rule.apiUnit, "1 Hour", key);
@@ -129,8 +134,7 @@ test("serverless request units and two-node Standard caches keep their native ch
     { ...requests, ...quote(requests, responses), usage: 2.5 },
     { ...cache, ...quote(cache, standard), id: "cache" }
   ])).total, 5150);
-  for (const service of ["Cosmos DB", "SQL Database", "SQL Managed Instance", "SQL Elastic Pool",
-    "DocumentDB", "Managed Instance for Apache Cassandra"]) {
+  for (const service of ["Cosmos DB", "SQL Database", "SQL Managed Instance", "SQL Elastic Pool"]) {
     assert.throws(() => retail.request(row(service)), /quote/, service);
   }
 });
@@ -148,7 +152,7 @@ test("DocumentDB combines an M30 quote with regional storage by billed shard, le
     "General Purpose Storage Data Stored","1 GB/Month",0.125);
   const price = quote(storage,data);
   assert.equal(price.rate,0.125);
-  assert.throws(()=>quote(compute,data),/quote/);
+  assert.throws(()=>quote(compute,data),/Product|SKU/);
   for (const bad of [{skuName:"General Purpose Storage Free"},{meterName:"Backup LRS Data Stored"},
       {productName:"Azure Cosmos DB"},{unitOfMeasure:"1 GB"},{armRegionName:"westus"}]) {
     assert.throws(()=>quote(storage,{...data,Items:[{...data.Items[0],...bad}]}));

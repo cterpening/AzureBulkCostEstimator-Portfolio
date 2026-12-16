@@ -31,7 +31,7 @@ function paste(text,services) {
 const plan=rows=>({name:"Synthetic rates",rows,budget:null});
 
 test("each new infrastructure offer requires the exact product, unit, location and tier schedule",()=>{
-  assert.equal(rules.length,75);
+  assert.equal(rules.length,78);
   for (const r of rules) {
     const row={id:"a",name:r.service,service:r.service,unit:r.unit,sku:r.sku,quantity:1,usage:1,
       rate:null,source:"missing",included:0,region:r.zone||(r.global?"Global":"eastus"),

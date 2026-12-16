@@ -206,7 +206,7 @@
     ],
     "DNS": [
       meter("DNS queries", "million queries",
-        "Aggregate received queries across the subscription in millions. Apply each volume band once across zones.")
+        "Aggregate received queries across the subscription in millions. Apply each volume band once across zones. Private queries need a quote because the API lacks the second published band.")
     ],
     "DNS Private Resolver": [
       meter("Forwarding rulesets", "ruleset-month",

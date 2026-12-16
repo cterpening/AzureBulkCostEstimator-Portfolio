@@ -108,6 +108,12 @@
     return draft;
   }
 
+  const dimensions=row=>JSON.stringify([row.service,row.unit,row.region,row.sku,row.meterId,row.scope]);
+  function clearCount(m) {
+    delete m.confirmed;
+    delete m.reading;
+  }
+
   function resolve(draft,i,choice,region="") {
     const base=draft.rows[i], m=draft.matches[i];
     const row=choice ? importer.resolveMatch(base,choice) : {...base};
@@ -124,16 +130,80 @@
     const check=standard && Object.hasOwn(countChecks,row.service) ? countChecks[row.service] : '';
     const needsUnit=!m.suppliedUnit && row.unit==='unit';
     if (needsUnit) row.unit='';
-    if (check && row.quantity!==null) {
-      const name=`${row.quantity} × ${m.label} · line ${m.number}`;
+    const inputCount=base.quantity ?? null;
+    const prior=m.confirmed?.lines[m.number];
+    const confirmedCount=!!(prior && check && (!m.unresolved || choice) &&
+      prior.original===m.original && prior.count===inputCount && m.confirmed.key===dimensions(row));
+    // A changed billing decision invalidates both the count and its reading.
+    // Returning to the old dimensions must not silently restore either.
+    if (m.confirmed && !confirmedCount) clearCount(m);
+    if (check && inputCount!==null) {
+      const name=`${inputCount} × ${m.label} · line ${m.number}`;
       if (name.length<=128) row.name=name;
-      row.quantity=null;
+      if (!confirmedCount) row.quantity=null;
     }
     if (m.reading && row.usage===null && row.quantity && m.reading.service===row.service && m.reading.unit===row.unit) {
       row.usage=m.reading.usage;
       if (m.reading.usageBasis==="combined") row.usageBasis="combined";
     }
-    return {row,check,standard,needsUnit,offered};
+    return {row,check,standard,needsUnit,offered,inputCount,confirmedCount};
+  }
+
+  // Only a guide's held count can be confirmed. Each line retains the
+  // number pasted for it, including when other counts in the batch differ.
+  function pendingCount(draft,choices,region,i) {
+    const m=draft.matches[i];
+    if (!m) return null;
+    const service=choices.get(m.number)?.service;
+    const {row,check,inputCount,confirmedCount}=resolve(draft,i,service,region);
+    if ((m.unresolved && !service) || !check || confirmedCount ||
+        !Number.isInteger(inputCount) || inputCount<1 || inputCount>1_000_000) return null;
+    return dimensions(row);
+  }
+  function countTargets(draft,choices,region,index) {
+    const key=pendingCount(draft,choices,region,index);
+    if (!key) return [];
+    const targets=[];
+    for (let i=0;i<draft.rows.length;i++) {
+      if (pendingCount(draft,choices,region,i)===key) targets.push(i);
+    }
+    return targets;
+  }
+  function confirmCounts(draft,choices,region,index,all=false) {
+    const key=pendingCount(draft,choices,region,index);
+    if (!key) return 0;
+    const targets=all ? countTargets(draft,choices,region,index) : [index];
+    const lines=Object.create(null);
+    for (const i of targets) {
+      const {number,original}=draft.matches[i];
+      lines[number]=Object.freeze({original,count:draft.rows[i].quantity});
+    }
+    // Shared identity distinguishes separate confirmations of identical rows.
+    const confirmed=Object.freeze({key,lines:Object.freeze(lines)});
+    for (const i of targets) {
+      const m=draft.matches[i];
+      delete m.reading;
+      m.confirmed=confirmed;
+    }
+    return targets.length;
+  }
+  function undoCounts(draft,choices,region,index,all=false) {
+    const match=draft.matches[index];
+    const active=i=>resolve(draft,i,choices.get(draft.matches[i].number)?.service,region).confirmedCount;
+    if (!match?.confirmed || !active(index)) return 0;
+    const token=match.confirmed;
+    if (!all) {
+      clearCount(match);
+      return 1;
+    }
+    let cleared=0;
+    for (const [i,m] of draft.matches.entries()) {
+      if (m.confirmed===token && active(i)) {
+        clearCount(m);
+        cleared++;
+      }
+    }
+    return cleared;
   }
 
   function offerKey(row) {
@@ -149,8 +219,8 @@
       catch { return false; }
     });
   }
-  // Offer selection preserves the existing usage unit and reading. Even
-  // when one offer matches, leave pricing groups and rates for review.
+  // Offer selection preserves ordinary readings. A reviewed count and
+  // its reading are specific to the selected SKU.
   function offerTargets(draft,choices,region,index) {
     const eligible=i=>{
       const match=draft.matches[i], choice=choices.get(match.number);
@@ -178,14 +248,14 @@
   }
 
   // A reading always belongs to the service and unit that the user saw.
-  // Price dimensions restrict a batch, while later pricing leaves usage intact.
+  // A confirmed count also binds its reading to the pricing dimensions.
   function usageTargets(draft,choices,region,index) {
     function identity(i) {
       const m=draft.matches[i], choice=choices.get(m.number);
       if (m.unresolved && !choice) return null;
       const {row}=resolve(draft,i,choice?.service,region);
       if (!Number.isInteger(row.quantity) || row.quantity<=0 || !row.unit || row.usage!==null) return null;
-      return JSON.stringify([row.service,row.unit,row.region,row.sku,row.meterId,row.scope]);
+      return dimensions(row);
     }
     const wanted=identity(index);
     if (!wanted) return [];
@@ -265,6 +335,6 @@
     return {...sheet,review};
   }
 
-  globalThis.PlanSheet=Object.freeze({prepare,resolve,build,inventory,identify,search,listOffers,offerTargets,chooseOffer,usageTargets,usageTotal,setUsage,typeCount:types.size});
+  globalThis.PlanSheet=Object.freeze({prepare,resolve,build,inventory,identify,search,listOffers,offerTargets,chooseOffer,countTargets,confirmCounts,undoCounts,usageTargets,usageTotal,setUsage,typeCount:types.size});
   if (typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanSheet;
 })();

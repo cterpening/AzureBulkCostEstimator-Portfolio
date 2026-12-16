@@ -80,13 +80,32 @@
 
   // https://azure.microsoft.com/en-us/pricing/details/documentdb/
   // https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained
-  // The service bills General Purpose Storage by provisioned GiB. Match
-  // its exact API label, including the GB spelling, only for this product.
-  // A worker/coordinator vCore price cannot establish an M-series node.
+  // The fixed node-hour equivalents below match the PAYG table for each
+  // listed public region. See check_documentdb_prices.py. Other vCore
+  // roles can have similar names and rates. Restrict the API product and
+  // ARM SKU as well as the plan's tier. No M300, autoscale or reservations.
+  const dbRegions=Object.freeze(["austriaeast","saudiarabiaeast","southeastasia3"]);
+  const dbProduct="DZH318Z0J95H";
+  for (const [sku,apiSku,armSkuName,cores] of [
+    ["M10","B1MS","B1MS"],["M20","Burstable 2 vCore","2 vCore - burstable"],["M25","B2MS","B2MS"],
+    ...[["M30",2],["M40",4],["M50",8],["M60",16],["M80",32],["M200",64]].map(
+      ([tier,n])=>[tier,"Coordinator Node 1 vCore","Azure_Cosmos_DB_for_MongoDB_Coordinator_Node_1vCore",n])
+  ]) {
+    rules.push(Object.freeze({
+      service:"DocumentDB",sku,unit:"node-hour",apiService:"Azure Cosmos DB",product:"Azure DocumentDB",
+      apiSku,armSkuName,productId:dbProduct,meter:"vCore",apiUnit:"1 Hour",blockedRegions:dbRegions,
+      ...(cores?{multiplier:cores}:{}),
+      usageNote:(cores?"PAYG node price equivalent from "+cores+" vCores. Count each billed shard and its HA standby once.":
+        "PAYG burstable dev/test node. One shard per cluster without high availability.")+
+        " Verify the published "+sku+" node price. Enter node-hours, not core-hours. Add storage separately."
+    }));
+  }
+  // General Purpose Storage is provisioned GiB. Match its exact API
+  // label, including the GB spelling, only for this product.
   rules.push(Object.freeze({
     service:"DocumentDB", sku:"General Purpose Storage", unit:"GiB-month of data",
     apiService:"Azure Cosmos DB", product:"Azure DocumentDB", apiSku:"General Purpose Storage",
-    meter:"General Purpose Storage Data Stored", apiUnit:"1 GB/Month",
+    meter:"General Purpose Storage Data Stored", apiUnit:"1 GB/Month",blockedRegions:dbRegions,
     usageNote:"Enter provisioned GiB-months per billed shard. Include charged standbys and count each replica in its own region."
   }));
 
@@ -153,12 +172,6 @@
         prefix + " PITR Backup Storage", "Backup " + copy, copy + " Data Stored", "1 GB/Month");
     }
   }
-
-  // https://azure.microsoft.com/en-us/pricing/details/documentdb/
-  // https://azure.microsoft.com/en-us/pricing/details/managed-instance-apache-cassandra/
-  // DocumentDB M tiers cannot be inferred from coordinator and worker SKUs
-  // or from GiB storage paired with GB meters. Cassandra has overlapping
-  // size labels and no confirmed vCore-to-node price conversion.
 
   // https://azure.microsoft.com/en-us/pricing/details/cache/
   // https://azure.microsoft.com/en-us/pricing/details/managed-redis/

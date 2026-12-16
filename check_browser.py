@@ -9,6 +9,7 @@ from pathlib import Path
 import openpyxl
 from playwright.sync_api import sync_playwright
 
+from check_account_hours import run_account_hours
 from check_allowances import run_allowances
 from check_alternate_units import run_alternate_units
 from check_analytics_usage import run_analytics_usage
@@ -20,14 +21,17 @@ from check_capacity_offers import run_capacity_offers
 from check_catalog import run_catalog, run_mixed_inventory
 from check_companions import run_companions
 from check_cosmos import run_cosmos
+from check_dns_zones import run_dns_zones
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
 from check_fabric import run_fabric
 from check_foundry import run_foundry
 from check_grant_review import run_grant_review
 from check_groups import run_groups
+from check_list_counts import run_list_counts
 from check_list_offers import run_list_offers
 from check_list_usage import run_list_usage
+from check_managed_nodes import run_managed_nodes
 from check_messaging import run_messaging
 from check_messaging_base import run_messaging_base
 from check_offer_search import run_file_shares, run_offer_search
@@ -92,6 +96,9 @@ with sync_playwright() as p:
     run_time_prices(new, upload, download, submit)
     run_starter_lists(new, upload, download, submit)
     run_analytics_usage(new, upload, download, submit)
+    run_account_hours(new, upload, download, submit)
+    run_dns_zones(new, upload, download, submit)
+    run_managed_nodes(new, upload, download, submit)
     run_usage(new, upload, download, submit)
     run_reviews(new, upload, download, submit)
     run_split_links(new, upload, download, submit)
@@ -105,6 +112,7 @@ with sync_playwright() as p:
     run_schedule_return(new, upload, download, submit)
     run_redis(new, upload, download, submit)
     run_static_web(new, upload, download, submit)
+    run_list_counts(new, upload, download, submit)
     run_list_offers(new, upload, download, submit)
     run_list_usage(new, upload, download, submit)
     run_regions(new, upload, download, submit)

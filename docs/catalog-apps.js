@@ -99,8 +99,8 @@
 
     web('Integration Accounts', 'logic-apps', ['Integration Account', 'Microsoft.Logic/integrationAccounts'],
       'account-hour', 'Standard integration account', 'Integration accounts', 'Hours per account',
-      'Use creation and deletion dates to count provisioned hours for each account shared by your workflows.',
-      'Count each account once. Add Logic Apps executions and connector calls separately.'),
+      'Count provisioned hours from creation to deletion in the account’s region. One pricing month represents 730 hours.',
+      'Count each shared account once. Add Logic Apps executions, connector calls and Premium storage separately.'),
 
     web('API Management', 'api-management', ['APIM', 'Microsoft.ApiManagement/service'],
       '10K API operations', 'Consumption', 'Gateways', 'Groups of 10,000 operations per gateway',

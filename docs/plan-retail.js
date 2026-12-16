@@ -63,18 +63,12 @@
   const quoteNotes=Object.freeze({
     __proto__:null,
     "Azure Migrate":"Confirm which replication days exceed each machine’s included period. Use the applicable migration offer.",
-    "DocumentDB":"Use a node-hour quote for your tier and failover configuration. Verify General Purpose Storage separately in provisioned GiB-months.",
     "Power BI Pro":"Check bundled seats and the subscription term. Use a monthly equivalent for each paid user.",
     "DDoS Protection":"Verify Network Protection plan scope and the included IP count. Exclude overlapping IP Protection charges.",
     "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
     "Communication Services":"Confirm the call type and billable participants. Check telephony destinations, recording and messaging separately.",
     "Azure Local":"The retail host fee uses physical core-days. Verify trial dates and count only billable days for that offer.",
-    "Managed Instance for Apache Cassandra":"Confirm compute per managed node. An API vCore meter alone does not establish node cost. Check for duplicate disk charges.",
-    "NetApp Files":"The retail pool offer uses GiB-hours. Use actual provisioned capacity by hour and check cool storage separately.",
-    "DNS":"Confirm zone count, bands and daily proration. Query rates cover a separate meter.",
-    "Firewall Manager":"The retail analytics offer uses enabled policy-hours. Check shared policy fees separately.",
-    "Integration Accounts":"The retail offer uses account-months. Verify partial-month billing before switching units.",
     "IoT Central":"The retail offer uses device-hours after per-app hourly allowances. Check message allocations separately."
   });
   function quoteAdvice({service,unit,meterId}) {
@@ -99,6 +93,8 @@
     }
     const rule=pricingRule(row);
     if (!rule && !linux(row)) {
+      if (service==='DNS' && unit==='zone-month') throw Error('Choose Public or Private zones for a full month in Nonregional. Use a verified daily quote for partial months.');
+      if (service==='DNS' && unit==='million queries') throw Error('Choose Public queries for a public zone. Private queries need a quote because the retail response lacks a published band.');
       const advice=quoteAdvice(row);
       if (advice) throw Error(advice);
       if (!options(service).length) throw Error('Use a quote or an exact meter ID.');
@@ -108,6 +104,15 @@
     if (rule?.zone) {
       if(region!==rule.zone) throw Error('Confirm the billing zone. This offer requires '+rule.zone+'.');
     } else validateRegion(region);
+    // A primary price can exist in a preview location or disagree with
+    // Microsoft's public table. Require an independently checked location
+    // for the guides that record these exceptions.
+    if (rule?.blockedRegions) {
+      const loc=(globalThis.PlanRegions || require('./plan-regions.js')).find(region);
+      if (!loc || loc.code!==region || rule.blockedRegions.includes(region)) {
+        throw Error('No verified public price for this offer in that region. Check availability and use a verified quote.');
+      }
+    }
     if (linux(row)) {
       catalog.query(region,vmSize(row));
     }
@@ -149,6 +154,9 @@
     const rule=!row.meterId && pricingRule(row);
     if (rule?.service==='Functions' && rule.apiSku==='Always Ready' && row.included) {
       throw Error('Flex Always Ready has no free grant. Set included units to zero.');
+    }
+    if (rule?.fullMonth && !model.fullMonth(row)) {
+      throw Error('A full-month zone rate requires 1 month per zone or combined usage equal to the count. Use a verified daily quote for changing populations.');
     }
     if (rule?.thresholds && (!row.scope?.trim() || row.included)) {
       throw Error('Name the monthly pricing group and leave included units at zero for this graduated offer. '+allowance(rule));
@@ -384,7 +392,8 @@
       // Use the same positive Linux PAYG match as the individual VM editor.
       catalog.readQuote(JSON.stringify(envelope(item)),req.region,vmSize(req),fetched);
     } else if(item.serviceName!==rule.apiService || item.productName!==rule.product ||
-      item.skuName!==rule.apiSku || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit) {
+      item.skuName!==rule.apiSku || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit ||
+      (rule.productId && rule.productId!==item.productId) || (rule.armSkuName && rule.armSkuName!==item.armSkuName)) {
       throw Error('Product, SKU, meter or billing unit differs from the requested offer.');
     }
     // Zero is valid only at the declared start of a reviewed free band.
@@ -519,6 +528,7 @@
     const keys=[...dimensions,'armRegionName','type','currencyCode','isPrimaryMeterRegion','tierMinimumUnits',
       'retailPrice','unitPrice','meterId','effectiveStartDate','effectiveEndDate','serviceFamily','armSkuName'];
     if (regionalItem) keys.push('serviceId','productId');
+    else if (schedule?.productId) keys.push('productId');
     const retain=m=>Object.fromEntries(keys.filter(k=>m[k]!==undefined).map(k=>[k,m[k]]));
     const result={request:req,checkedAt,item:retain(item)};
     if(regionalItem) result.regionalItem=retain(regionalItem);

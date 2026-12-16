@@ -105,8 +105,9 @@ test("infrastructure rows use the deployed unit and only separately billed resou
   ], 7100);
   example("Cache for Redis", [["cache-hour", 1, 100, 0.3], ["endpoint-hour", 1, 100, 0.05]], 3500);
   example("Managed Instance for Apache Cassandra", [
-    ["node-hour", 3, 100, 0.4], ["disk-month", 6, 1, 4], ["GB", 1, 100, 0.02]
-  ], 14600);
+    ["node-hour", 3, 100, 0.4], ["disk-month", 12, 1, 4], ["GB", 1, 100, 0.02],
+    ["GB-month of backup", 1, 500, 0.01]
+  ], 17500);
   assert.ok(!data["VMware Solution"].extras.some(m => m.service === "Virtual Machines"));
   assert.ok(!data["Service Fabric"].extras.some(m => m.service === "Virtual Machines"));
 });

@@ -27,8 +27,9 @@ function response(r, bands) {
 const price = (draft, data) => ({...draft, ...retail.read(draft, JSON.stringify(data), now)});
 
 test("connectivity filters require the verified Global meter and units", () => {
-  assert.equal(rules.length, 25);
-  assert.equal(new Set(rules.map(r => r.meter)).size, rules.length);
+  assert.equal(rules.length, 26);
+  assert.equal(new Set(rules.map(r => r.meter)).size, rules.length-1);
+  assert.equal(new Set(rules.map(r => r.meter+" / "+r.unit)).size, rules.length);
   for (const r of rules) {
     const draft = row(r, 1);
     assert.equal(r.global, true);
@@ -122,6 +123,14 @@ test("separate daily SignalR capacity and excess, policy fees and gateway scalin
     rows.push(price(row(r, usage, "r" + rows.length), response(r, [[0, 2]])));
   }
   assert.equal(model.calculate(plan(rows)).total, 60 * 200);
-  assert.throws(() => retail.request({...rows[4], unit:"policy-month"}), /quote.*enabled policy-hours/);
+  assert.throws(() => retail.request({...rows[4], unit:"policy-month"}), /quote/);
+  const hourly=offer("Policy analytics Deployment");
+  const month=rules.find(r=>r.unit==="policy-month");
+  const data=response(hourly,[[0,0.012345]]);
+  assert.equal(month.sku,"Policy Analytics (730 h)");
+  assert.equal(month.multiplier,730);
+  const run=r=>model.calculate(plan([price(r,data)])).total;
+  assert.equal(run(row(hourly,730)),901);
+  assert.equal(run(row(month,1)),901);
   assert.throws(() => retail.request({...rows[7], unit:"circuit-month"}), /supported SKU/);
 });

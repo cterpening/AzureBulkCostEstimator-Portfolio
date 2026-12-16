@@ -40,7 +40,7 @@
       "Sum peak provisioned streaming units in each billed hour, with at least 12 SUs per cluster.",
       "Dedicated capacity covers its jobs. Exclude these jobs from Standard V2. Group monthly tier usage separately."),
     "Firewall Manager":alternate("policy-hour","Firewall policies","Hours of analytics per policy",
-      "Count the hours Policy Analytics is enabled for each policy.",
+      "Count enabled hours for each policy. A partial hour bills as a whole hour.",
       "Review shared policies, firewall deployment and third-party integrations separately."),
     "ExpressRoute Gateway":alternate("scale unit-hour","Scalable gateways","Scale unit-hours per gateway",
       "Sum billed scale units for each provisioned hour, including the minimum for your gateway.",
@@ -49,7 +49,7 @@
       "Count chargeable days for each physical core after the trial. Keep L1 and L2 systems separate.",
       "Check OEM and Hybrid Benefit coverage first. Review Windows guest rights and hardware separately."),
     "Integration Accounts":alternate("account-month","Integration accounts","Billable months per account",
-      "Count each account once across all workflows. For part of a month verify the billed fraction before pricing.",
+      "Use one pricing month per 730 provisioned hours for each account. Use account-hour for actual hours. Count each shared account once.",
       "Review linked workflow charges and any customer-managed storage for Premium.")
   });
   // Alternative starting units with distinct checklists. Share unchanged
@@ -89,8 +89,7 @@
       caution:"Price cool storage separately. For Flexible pools check throughput above 128 MiB/s per pool. Review backup, restores and replication.",
       extras:Object.freeze([
         extra("Hourly cool capacity","GiB-hour of cool storage","Sum hourly cool GiB separately from hot capacity. Subtract that volume once from the provisioned pool and keep unused space at the hot rate."),
-        ...parts["NetApp Files"].filter(m=>m.unit!=="GiB-month of cool storage"),
-        extra("Flexible throughput","MiB/s-hour above baseline","Only for Flexible pools. Sum provisioned MiB/s above 128 for each pool each hour. Apply the baseline before combining pools.")
+        ...parts["NetApp Files"].filter(m=>m.unit!=="GiB-month of cool storage")
       ])
     })
   });
@@ -221,8 +220,17 @@
     if (row.meterId || !row.sku) return "";
     // These selected starting SKUs have one named storage companion,
     // even when the storage meter uses a different API SKU.
-    if (row.service==="DocumentDB" && row.sku==="M30" && row.unit==="node-hour" &&
-        unit==="GiB-month of data") return "General Purpose Storage";
+    if (row.service==="DocumentDB" && row.unit==="node-hour" && unit==="GiB-month of data") {
+      const retail=globalThis.PlanRetail || require("./plan-retail.js");
+      if (retail.options(row.service).some(r=>r.sku===row.sku && r.unit===row.unit)) return "General Purpose Storage";
+    }
+    if (row.service==="Managed Instance for Apache Cassandra" && row.unit==="node-hour" &&
+        unit==="GB-month of backup") {
+      const retail=globalThis.PlanRetail || require("./plan-retail.js");
+      if (retail.options(row.service).some(r=>r.sku===row.sku && r.unit===row.unit)) return "Backup beyond two included copies";
+    }
+    if (row.service==="DNS" && row.sku==="Public zones (full month)" &&
+        row.unit==="zone-month" && unit==="million queries") return "Public queries";
     if (row.service==="Cosmos DB" && row.unit==="100 RU/s-hour" && unit==="GB-month of data") {
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       if (retail.options(row.service).some(r=>r.sku===row.sku && r.unit===row.unit && r.regionalPair)) {
@@ -240,7 +248,7 @@
       // Standard cool access has a separate API SKU. Do not infer its
       // eligibility for other service levels or encryption modes.
       const cool=row.service==="NetApp Files" && parent?.apiSku==="Standard" &&
-        ["GiB-hour of cool storage","GiB moved between tiers"].includes(unit);
+        ["GiB-hour of cool storage","GiB-month of cool storage","GiB moved between tiers"].includes(unit);
       // Active and idle container replicas share an API SKU but consume
       // different CPU and memory meters. Keep the same state for both.
       const targets=parent && offers.filter(r=>r.apiSku===(cool?"Standard Storage with Cool Access":parent.apiSku) &&
@@ -275,7 +283,13 @@
   }
 
   function matches(item, row) {
-    if (!row || item.retired || item.allowance || item.overlap || item.row.id===row.id || item.service!==row.service) return false;
+    if (!row || item.retired || item.allowance || item.overlap || item.row.id===row.id) return false;
+    // Previously the disk review linked to Managed Disks. Keep explicit
+    // same-region links usable and avoid creating a second disk charge.
+    const cassandra=item.row.service==="Managed Instance for Apache Cassandra";
+    const linkedDisk=cassandra && item.unit==="disk-month" && row.service==="Managed Disks";
+    if (item.service!==row.service && !linkedDisk) return false;
+    if (cassandra && (linkedDisk || row.service===item.row.service) && row.region!==item.row.region) return false;
     const base=baseFor(item.row);
     if (base===notificationBase && item.unit==="namespace-month") {
       return row.unit===item.unit && row.sku===companionSku(item.row,item.unit) && row.region===item.row.region;
@@ -288,6 +302,9 @@
         (row.sku==="Hybrid Connections (whole hours)" && row.unit==="listener-hour"));
     }
     if (item.unit!==row.unit) return false;
+    if (item.service==="DNS" && item.row.service==="DNS" && item.row.unit==="zone-month" &&
+        (item.row.sku==="Private zones (full month)" && row.sku==="Public queries" ||
+         item.row.sku==="Public zones (full month)" && row.sku==="Private queries")) return false;
     if (item.service==="Container Instances" && row.sku==="Standard Windows software" &&
         (item.row.region!==row.region || ["Standard Spot","Confidential containers ACI"].includes(item.row.sku))) return false;
     if (reviewerLicense(item.row,item.service,item.unit)) return /^(?:(?:Microsoft )?Entra ID )?P2$/i.test(row.sku);
@@ -383,7 +400,19 @@
     }
     return owners;
   }
-  const overlapLabels=new Set(["Potential duplicate telemetry","Potential duplicate pushes"]);
+  const dnsScope="DNS volume bands";
+  const periodOverlap="Potential duplicate time";
+  const overlapLabels=new Set(["Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap]);
+  // Both units can describe the same consumption. Keep distinct charges
+  // (e.g. hot and cool capacity) in separate comparisons.
+  const timeUnits=new Map([
+    ["Integration Accounts",[["account-hour","account-month"]]],
+    ["Firewall Manager",[["policy-hour","policy-month"]]],
+    ["NetApp Files",[["GiB-hour","GiB-month"],["GiB-hour of cool storage","GiB-month of cool storage"]]],
+    ["Update Manager",[["server-day","server-month"]]],
+    ["Container Instances",[["vCPU-second","vCPU-hour"],["GB-second","GB-hour"],
+      ["licensed vCPU-second","licensed vCPU-hour"]]]
+  ]);
   function overlapChecks(rows) {
     const groups=new Map(), owners=new Map();
     for (const row of rows) {
@@ -396,8 +425,16 @@
           (row.unit==="million excess pushes" || row.unit==="million pushes")) {
         label="Potential duplicate pushes";
         kind=row.unit;
+      } else if (row.service==="DNS" && ["zone-month","million queries"].includes(row.unit)) {
+        label=dnsScope;
+        kind=JSON.stringify([row.sku,row.region,row.scope?.toLowerCase()||row.id]);
+      } else if (timeUnits.get(row.service)?.some(pair=>pair.includes(row.unit))) {
+        label=periodOverlap;
+        kind=row.unit;
       } else continue;
-      const key=JSON.stringify([label,row.region]);
+      const key=label===periodOverlap ?
+        JSON.stringify([label,row.service,row.region,timeUnits.get(row.service).findIndex(pair=>pair.includes(row.unit))]) :
+        JSON.stringify([label,label===dnsScope?row.unit:row.region]);
       if (!groups.has(key)) groups.set(key,{label,kinds:new Set(),members:[]});
       const group=groups.get(key);
       group.kinds.add(kind);
@@ -409,7 +446,14 @@
       const first=members[0];
       const token=fingerprint(JSON.stringify(members.map(row=>[stamp(row,label),row.usage,row.usageBasis])));
       const count=members.length.toLocaleString("en-US");
-      const hint=label==="Potential duplicate telemetry" ?
+      const hint=label===periodOverlap ?
+        "These "+count+" "+first.service+" rows use both "+[...kinds].sort().join(" and ")+
+        ". Keep a single reading for the same resource and time span. Confirm separate resources or non-overlapping periods." :
+        label===dnsScope ?
+        "These "+count+" rows use separate DNS prices or groups. Check that they represent independent billing scopes. "+
+        (first.unit==="zone-month"?"Repeating the first 25 zones can overstate the cost. Verify mixed public and private billing or use a quote.":
+          "Query bands apply across the subscription. Combine the same public offer and use a quote for mixed rates.") :
+        label==="Potential duplicate telemetry" ?
         "These "+count+" rows use the same ingestion meter under "+[...kinds].sort().join(", ")+
         ". A workspace total can already include application telemetry. Keep only distinct GB. Sharing the allowance does not remove duplicate readings." :
         "These "+count+" rows use both gross pushes and manually priced excess. The gross schedule already includes the paid excess. Remove any duplicate volume.";
@@ -542,7 +586,7 @@
           state:"open", detail:"Confirm whether this charge applies."};
         if (meter.overlap) {
           item.overlap=true;
-          item.detail="Remove duplicate usage or confirm distinct readings.";
+          item.detail=label===dnsScope?"Verify independent DNS billing scopes.":"Remove duplicate usage or confirm distinct readings.";
         }
         if (meter.allowance) {
           item.allowance=meter.allowance;

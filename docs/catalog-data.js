@@ -68,8 +68,8 @@
     {
       name: "DocumentDB", category: "Databases", unit: "node-hour", sku: "M30",
       quantity: "Database nodes", usage: "Hours per node",
-      hint: "Check the cluster tier and node count in the cluster settings. Use the hours each node spent at this tier.",
-      check: "Use the node price for your availability configuration. Add provisioned storage per node and any regional replicas.",
+      hint: "Use the hours each node ran at its tier. Count one node per shard and add one standby for each shard with HA. Separate regional replicas.",
+      check: "Match the fixed PAYG tier. Check development tier limits and charge provisioned storage per billed node. Quote autoscaling separately.",
       aliases: ["Azure DocumentDB", "Cosmos DB for MongoDB vCore", "Microsoft.DocumentDB/mongoClusters"],
       url: pricing("documentdb")
     },
@@ -109,7 +109,7 @@
     {
       name: "NetApp Files", category: "Storage", unit: "GiB-month", sku: "Standard capacity pool",
       quantity: "Capacity pools", usage: "Average provisioned GiB per pool",
-      hint: "Multiply pool TiB by 1,024. Weight size changes by duration and subtract any cool storage billed separately.",
+      hint: "Multiply provisioned TiB by 1,024. The 730 h option uses exactly 730 hours. For changing capacity or actual hours choose GiB-hour. Deduct separately billed cool capacity.",
       check: "Count provisioned capacity once per pool across all volumes. Check backup, replication and cool access charges.",
       aliases: ["ANF", "Azure NetApp Files", "Microsoft.NetApp/netAppAccounts/capacityPools"],
       url: pricing("netapp"), examples: gib

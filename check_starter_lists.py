@@ -36,6 +36,30 @@ def _rows(pg, download, read_only=False):
 def run_starter_lists(new, upload, download, submit):
     pg = new(390)
     pg.click("#paste")
+    for key, units in [
+        ("storage", ["GiB-month", "GiB-month of cool storage", "GiB moved between tiers"]),
+        ("database", ["node-hour", "GiB-month of data"]),
+        ("cassandra", ["node-hour", "disk-month", "GB-month of backup"]),
+    ]:
+        _use(pg, key, len(units), apply=False)
+        rows = _rows(pg, download)
+        assert [r["Billing unit"] for r in rows] == units, key
+        assert all(r["Quantity"] is None and r["Monthly usage"] is None for r in rows)
+        assert rows[1]["Region"] == "eastus"
+        if key == "storage":
+            assert rows[1]["SKU"] == "Cool capacity removed from hot pool (730 h)"
+        if key == "cassandra":
+            assert not rows[1]["SKU"] and rows[2]["SKU"] == "Backup beyond two included copies"
+        pg.click("#example-clear")
+    _use(pg, "hours", 2)
+    assert [r["Monthly usage"] for r in _rows(pg, download)] == [137, 365]
+    pg.click("#example-clear")
+    _use(pg, "dns", 3)
+    zones = _rows(pg, download)
+    assert [r["Quantity"] for r in zones] == [20, 8, 1]
+    assert [r["Monthly usage"] for r in zones] == [1, 1, 1200]
+    assert [r["Pricing group"] for r in zones] == ["Example zones", "Example zones", "Example queries"]
+    pg.click("#example-clear")
     _use(pg, "jobs", 3)
     jobs = _rows(pg, download)
     assert [r["Monthly usage"] for r in jobs] == [300, None, 14]

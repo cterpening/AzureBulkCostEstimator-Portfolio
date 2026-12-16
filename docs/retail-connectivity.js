@@ -66,6 +66,9 @@
   // of analytics enablement and third-party integration deployments.
   const manager = serviceOffers("Firewall Manager", "Azure Firewall Manager");
   manager("Policy Analytics", "policy-hour", "Policy analytics", "Policy analytics Deployment", "1 Hour");
+  // Microsoft's pricing month for this deployment meter is 730 hours.
+  manager("Policy Analytics (730 h)", "policy-month", "Policy analytics", "Policy analytics Deployment", "1 Hour",
+    {multiplier:730,usageNote:"A pricing month covers exactly 730 enabled hours. Use policy-hour for actual whole hours. Count each policy once."});
   manager("Billable policies by region", "policy-region-month", "Standard", "Standard Policy per Region", "1/Month");
   const hub = "Secured Virtual Hub with 3rd Party Integration";
   manager(hub, "integrated hub-hour", hub, hub + " Deployment", "1 Hour");

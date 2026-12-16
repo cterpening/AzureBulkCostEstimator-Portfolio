@@ -31,7 +31,7 @@ const expected = owners.flatMap(owner => (parts[owner.service] || []).map(meter 
 
 test("every starting guide exposes only its own pending checks and each accepts an explicit exclusion", () => {
   assert.equal(owners.length, 135);
-  assert.equal(expected.length, 372);
+  assert.equal(expected.length, 374);
   const initial = review.inspect(owners);
   assert.equal(initial.open, expected.length);
   assert.equal(initial.total, initial.open);
@@ -108,7 +108,7 @@ test("alternate guidance is specific to the service and billing unit", () => {
 
 test("each optional charge can link to an exact existing meter, with no new quantity or duplicate cost", () => {
   const targets = expected.map(({service, unit}, i) => row("target-" + i, service, {
-    unit, sku:expected[i].label==="Access reviewers"?"P2":"Example", region: ["Cosmos DB","DocumentDB"].includes(service) ? "eastus" : "westus", quantity: i + 1
+    unit, sku:expected[i].label==="Access reviewers"?"P2":"Example", region: ["Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra"].includes(service) ? "eastus" : "westus", quantity: i + 1
   }));
   const before = Object.freeze([...owners, ...targets]);
   const changes = expected.map(({id, label}, i) => ({id, label, link: targets[i].id}));

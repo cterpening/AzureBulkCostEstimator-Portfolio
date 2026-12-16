@@ -4,7 +4,7 @@
 
 [**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the total until every row has a billing unit, quantity, monthly usage and a unit rate, and each pricing group has consistent terms.
 
-In **Paste a list**, choose an **Example inventory** to explore mixed services, container jobs, monitoring, Notification Hubs or 10,000 Service Bus lines. Select **Try an example list**. Where offered, **Apply fictional usage** fills in example readings. Download Excel or review the rows before adding them to your plan. Examples start without prices.
+In **Paste a list**, choose an **Example inventory** to explore mixed services, DNS zones, policy and account hours, NetApp Files, Cassandra, DocumentDB, container jobs, monitoring, Notification Hubs or 10,000 Service Bus lines. Select **Try an example list**. Where offered, **Apply fictional usage** fills in example readings. Download Excel or review the rows before adding them to your plan. Examples start without prices.
 
 ## Calculate a bulk inventory
 
@@ -24,7 +24,7 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 372 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 374 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 129 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
@@ -46,7 +46,7 @@ New service | | Example SKU | 1K requests
 2. Supply a region or use the default for blank locations. Select **Choose SKU** on a matching line to search offers for the same unit. Select one line or explicitly apply to matching blank SKUs across all pages. The choice respects region and pricing group and skips explicit meter IDs. **Clear SKU** removes one choice. **Undo batch** clears remaining choices from that selection across pages. Pricing is a separate step.
 3. Choose **Set usage** for a line with a confirmed count and billing unit. Select **Per resource** or **Combined for each line**. Check the gross total before applying it to matching blank readings. For example, 4 VMs running 176 hours each use 704 VM-hours. If 176 hours already covers the four VMs together, choose combined to keep 176. Across multiple lines, combined repeats the entered total once per line.
 4. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Use separate rows for different meters and a pricing group for shared monthly bands. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
-5. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
+5. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The billing quantity stays blank until you confirm it.
 6. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
 7. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
 
@@ -54,7 +54,34 @@ On lists longer than 12 lines, use **Find lines** to search by service, region, 
 
 The name index uses [Microsoft FinOps toolkit v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15) under its [MIT notice](docs/NOTICE.txt). It contains names and mappings only. To regenerate it, run `python build_azure_names.py`. The script verifies both release files by SHA-256. Search and workbook creation run locally.
 
-### Try the built-in example
+### Confirm a source count
+
+Some lists count resources whose billing quantity differs. A Cassandra cluster can have several nodes. The planner flags these lines and leaves their billing counts blank. After choosing the region, unit and SKU, select **Review count**. Confirm the source number only if it already counts the billed items. You can confirm matching lines across pages in one action. Three nodes on one line and six on another remain three and six. If all you know is the cluster count, finish the node count on **Inventory** later.
+
+Use **Set usage** to enter hours per node or one combined reading for each line. Clearing a count also clears dependent usage. Changing the service, region or selected SKU requires a new confirmation. Extra disks, storage and backups always have independent quantities.
+
+### Build a plan from the examples
+
+Open **Example inventory** and select **Try an example list**. The prices are blank. When **Apply fictional usage** is available, it fills only the sample readings. These examples demonstrate the quantities to review before looking up prices.
+
+| Example | Input and independent check |
+| --- | --- |
+| DNS zones and queries | 20 + 8 public zones all month. One group prices 25 zones in the first band and 3 in the second. Link both rows to the single subscription query reading. |
+| Policies and integration accounts | Three policies at 137 hours each give 411 policy-hours. Two accounts at 365 hours each use 730 account-hours. Price the accounts in the deployment region. |
+| NetApp hot and cool capacity | A fixed 1 TiB Standard pool with 200 GiB cool for 730 hours leaves 824 GiB charged at the hot price. Enter 200 GiB-months at the cool price. Confirm eligibility and both directions of any tier transfers. |
+| Cassandra nodes and backups | Three nodes × four P30 disks gives twelve disks. Confirm the disk SKU. If a third 500 GB backup copy is retained all month, enter only 500 GB-months of excess storage. |
+| DocumentDB with high availability | Three M30 shards and three billed standbys use six nodes. At 512 GiB each, enter 3,072 GiB-months combined or 512 each. Use a separate row for each replica region. |
+
+**Billing limits**
+
+- [Hosted DNS zones](https://azure.microsoft.com/en-us/pricing/details/dns/) require the same count every day for the full-month offer. Enter 1 per zone or a combined reading equal to the count. Check that separate groups actually have independent volume bands. If counts change, use a verified quote based on the daily bands. Public query tiers require the subscription total. The private query API result lacked the second published band.
+- [Policy Analytics](https://azure.microsoft.com/en-us/pricing/details/firewall-manager/) uses billed hours rounded up per policy. The **730 h** price covers exactly 730 hours. Use **policy-hour** for the actual enabled time. Review regional policy fees separately. [Integration accounts](https://azure.microsoft.com/en-us/pricing/details/logic-apps/) have separate Basic, Standard and Premium prices. The hourly lookup preserves the original monthly price per 730 account-hours. Verify Premium storage separately.
+- [NetApp Files](https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-cost-model) measures provisioned capacity hourly. Use **GiB-hour** to sum actual capacity for changing pools or calendar periods. The **730 h** plan uses fixed GiB-months. Count unused capacity and deduct separately priced cool data exactly once. For Flexible pools, sum MiB/s above 128 per pool each hour. Review backup, restore, destination capacity and replication separately.
+- [Cassandra](https://azure.microsoft.com/en-us/pricing/details/managed-instance-apache-cassandra/) uses the managed price once per node-hour even when the API meter ends in vCore. DS14 v2 and D32s v4 require quotes. Check any existing **Managed Disks** entry before adding a P30 disk. The P30 mount and P30 disk meters are distinct.
+- [DocumentDB](https://azure.microsoft.com/en-us/pricing/details/documentdb/) estimates fixed PAYG node-hours. M10, M20 and M25 use verified burstable equivalents. Check single-shard, disk-size and HA restrictions. M30, M40, M50, M60, M80 and M200 use the verified coordinator price times the published cores per node. This is a price comparison. Confirm the actual deployment and billing role before relying on it. Use quotes for autoscaling, commitments or unlisted sizes.
+
+
+### Try the mixed inventory example
 
 Choose **Try an example list**.
 
@@ -264,10 +291,10 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,254 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 121 have a lookup for the starting unit. Another 8 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,316 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 127 have a lookup for the starting unit. Azure Local and IoT Central support a different billing unit. For the other six, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
-- **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
+- **Guidance** in the workbook also explains those cases. Azure Local accepts actual billable core-days for supported offers. IoT Central accepts device-hours after per-app allowances. Verify core-month and device-month quotes separately.
 - **Add related charges** keeps the selected Azure Files, Front Door, Managed Grafana and SignalR tiers on matching drafts. Enter quantities and usage separately. A generated line has no price until you verify it.
 
 For an [Azure Files provisioned v2](https://azure.microsoft.com/en-us/pricing/details/storage/files/) example, paste `1 Azure Files | eastus | Provisioned v2, SSD LRS (730 h)`. Select the applicable performance, snapshot and soft deletion charges. Divide each actual hourly usage sum by 730 for these offers. For instance, 100 GiB provisioned for 365 hours is 50 GiB-months. The planner multiplies the hourly price by 730. Deduct eligible performance allowances per share before combining usage. Keep transfer charges separate.
@@ -331,7 +358,7 @@ Cosmos DB | westus | Transactional storage | GB-month of data
 - For 800 RU/s provisioned for 720 hours, confirm **Quantity** as 8 blocks and **Usage each** as 720 hours on each throughput row. That is 5,760 block-hours in each region. For changing capacity use the [highest provisioned throughput in each hour](https://learn.microsoft.com/en-us/azure/cosmos-db/understand-your-bill). Choose **Manual throughput, multiple write regions** only for accounts with that write mode.
 - Enter the billed GB-months of data and indexes for each region once. Check free tier, backup, transfer and analytical storage separately. Use a verified quote for autoscale. Serverless uses consumed request units.
 - Keep the deployment region on the row. When Microsoft returns a regional copy, the planner requires the matching **Global** primary in the same response, with the same meter ID, price, validity dates and billing dimensions. A Global record alone leaves the charge unpriced. Priced workbooks show **Primary meter region** where this applies.
-- [Azure DocumentDB](https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained) uses different meters. Enter General Purpose Storage in provisioned GiB-months for each billed shard, including any billed standbys. Use a verified quote for node-hours and check replica regions separately.
+- [Azure DocumentDB](https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained) uses different meters. Enter General Purpose Storage in provisioned GiB-months for each billed shard, including any billed standbys. Check the M-tier price equivalent for each billed node. Price replica regions separately.
 
 ### Estimate Fabric capacity across workspaces
 

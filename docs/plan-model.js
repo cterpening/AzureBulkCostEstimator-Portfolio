@@ -111,11 +111,11 @@
       ["Monitor","Application Insights","Log Analytics"].includes(row.service) ? "Analytics Logs" : row.service;
   }
 
-  // A lookup can be quoted per 31 server-days or 3,600 seconds. Carry
+  // A lookup can cover 31 server-days, 730 hours or 3,600 seconds. Carry
   // the exact integer divisor through to the one half-up cents rounding.
   function priceUnits(input,target,prior=false) {
     if (input.priceUnits===undefined) return;
-    if (target.source!=="lookup" || ![31,3600].includes(input.priceUnits) || target.bands ||
+    if (target.source!=="lookup" || ![31,730,3600].includes(input.priceUnits) || target.bands ||
         !(target.rate>0) || (!prior && (!target.matchedMeter || !target.checkedAt || target.meterId))) {
       throw Error("Units per price require a supported flat retail lookup.");
     }
@@ -124,6 +124,13 @@
   function costInCents(amount,row) {
     const divisor=perCent*BigInt(row.priceUnits ?? 1);
     return (amount+divisor/2n)/divisor;
+  }
+
+  // The DNS bands reset daily. A single monthly schedule represents the
+  // same zone count on every billed day, never a sum of partial months.
+  function fullMonth(row) {
+    if (row.usage==null || (row.usageBasis==="combined" && row.quantity==null)) return true;
+    return row.usage===(row.usageBasis==="combined"?row.quantity:1);
   }
 
   function applyScope(entries) {
@@ -142,6 +149,9 @@
     if (!problem && first.source==="lookup" && !first.meterId && first.bands) {
       const retail = globalThis.PlanRetail || require("./plan-retail.js");
       const rule = retail.options(first.service).find(r=>r.unit===first.unit && r.sku===first.sku);
+      if (rule?.fullMonth && entries.some(e=>!fullMonth(e.row))) {
+        problem = "Use one full month per DNS zone. For changing populations verify daily counts and use a quote.";
+      }
       if (rule?.maxUsage && gross>BigInt(rule.maxUsage)*1_000_000n) {
         problem = "Above "+rule.maxUsage.toLocaleString("en-US")+" "+first.unit+
           " in this group. Use a verified quote for the full volume.";
@@ -467,7 +477,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, meterService, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
+  const api = Object.freeze({ calculate, compare, meterService, fullMonth, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

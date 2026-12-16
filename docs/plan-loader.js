@@ -28,6 +28,11 @@
             <option value="jobs">Container jobs and updates</option>
             <option value="logs">Shared log ingestion</option>
             <option value="pushes">Notification Hubs</option>
+            <option value="dns">DNS zones and queries</option>
+            <option value="hours">Policies and integration accounts</option>
+            <option value="storage">NetApp hot and cool capacity</option>
+            <option value="cassandra">Cassandra nodes and backups</option>
+            <option value="database">DocumentDB with high availability</option>
             <option value="bulk">10,000 Service Bus rows</option>
           </select>
         </label>
@@ -68,7 +73,7 @@
           <label>Find lines<input id="list-search" type="search" placeholder="Service, region, SKU, unit or #42" maxlength="128" autocomplete="off"></label>
           <small id="list-hits" role="status"></small>
         </div>
-        <small id="match-guide">Use Set usage for lines with a billing count and unit. Set a region to choose SKUs. Use Custom meter to keep a name and fill its unit later, or finish unresolved lines in Excel.</small>
+        <small id="match-guide">Review flagged counts before setting usage. Choose a region and SKU first when known. Use Custom meter to keep a name and fill its unit later, or finish unresolved lines in Excel.</small>
         <button class="text-button" type="button" id="custom-batch" hidden></button>
         <small id="list-offer-note" role="status"></small>
         <div id="match-list"></div>
@@ -222,6 +227,17 @@
     };
     function showMatches(searchOnly=false) {
       const {matches,rows}=draft;
+      // Changing the region or SKU invalidates the user's count decision,
+      // even if they later switch back to the previous offer.
+      let reset=0;
+      for (const [i,m] of matches.entries()) {
+        if (m.confirmed && !resolved(i).confirmedCount) {
+          delete m.confirmed;
+          delete m.reading;
+          reset++;
+        }
+      }
+      if (reset) text('list-offer-note',`Check the count and usage again on ${qty(reset)} changed ${reset===1?'line':'lines'}.`);
       $('example-usage').hidden=!example?.readings || matches.some(m=>m.reading);
       const pending=i=>matches[i].unresolved && !choices.has(matches[i].number);
       const indexes=rows.map((_,i)=>i);
@@ -249,6 +265,7 @@
       const batches=new Map();
       for(const m of matches) if (m.reading) batches.set(m.reading,(batches.get(m.reading)||0)+1);
       for(const m of matches) if (m.offer) batches.set(m.offer,(batches.get(m.offer)||0)+1);
+      for(const m of matches) if (m.confirmed) batches.set(m.confirmed,(batches.get(m.confirmed)||0)+1);
       const candidates=filter.checked?unknown:indexes;
       const words=query.split(/\s+/);
       const visible=query?candidates.filter(i=>{
@@ -267,7 +284,8 @@
       $('match-next').disabled=first+size>=visible.length;
       $('match-list').innerHTML=visible.slice(first,first+size).map(i=>{
         const {original,number,ambiguous,indexed,type,candidates,suggestions}=matches[i];
-        const {row,check,needsUnit,offered}=resolved(i);
+        const {row,check,needsUnit,offered,inputCount,confirmedCount}=resolved(i);
+        const countSize=batches.get(matches[i].confirmed)||0;
         const offers=pending(i)?[]:PlanSheet.listOffers(row);
         const batchSize=batches.get(matches[i].offer)||0;
         const readingSize=batches.get(matches[i].reading)||0;
@@ -290,6 +308,13 @@
             ${batchSize>1?`<button type="button" class="text-button" data-undo-batch="${i}">Undo batch (${qty(batchSize)})</button>`:''}</div>`:
             offers.length?`<div class="list-sku"><button class="text-button" type="button" data-offer-line="${i}" aria-label="Choose SKU for line ${number}">Choose SKU</button>
               <small>${qty(offers.length)} ${offers.length===1?'option':'options'} for this unit · optional</small></div>`:''}
+          ${!pending(i) && check && inputCount && row.unit?`<div class="list-sku">
+            ${confirmedCount?`<strong>Count confirmed</strong>
+              <button type="button" class="text-button" data-clear-count="${i}" aria-label="Clear count and usage for line ${number}">Clear count and usage</button>
+              ${countSize>1?`<button type="button" class="text-button" data-undo-count="${i}">Undo counts and usage (${qty(countSize)})</button>`:''}`:
+              `<button class="text-button" type="button" data-count-line="${i}" aria-label="Review count for line ${number}">Review count</button>
+              <small>${qty(inputCount)} in source · billing count blank</small>`}
+          </div>`:''}
           ${!pending(i) && row.quantity && row.unit?`<div class="list-sku">
             ${row.usage===null?`<button type="button" class="text-button" data-usage-line="${i}" aria-label="Set usage for line ${number}">Set usage</button>
               <small>Per resource or combined</small>`:`<strong>${qty(row.usage)} ${esc(row.unit)} · ${row.usageBasis==='combined'?'combined':'per resource'}</strong>
@@ -301,7 +326,51 @@
       }).join('');
       if (!searchOnly) showExtras();
     }
+    function reviewCount(button,i) {
+      $('list-offer-picker')?.remove();
+      $('list-usage-picker')?.remove();
+      $('list-count-picker')?.remove();
+      const {row,check,inputCount}=resolved(i), number=draft.matches[i].number;
+      const targets=PlanSheet.countTargets(draft,choices,fallbackRegion,i);
+      if (!targets.length) return;
+      const total=targets.reduce((sum,j)=>sum+draft.rows[j].quantity,0);
+      const picker=document.createElement('section');
+      picker.id='list-count-picker';
+      picker.setAttribute('aria-label','Review billing count for line '+number);
+      picker.innerHTML=`
+        <div class="bar"><strong>${esc(row.service)} · Line ${number}<small>${esc([row.region,row.sku,row.unit,row.scope].filter(Boolean).join(' · '))}</small></strong>
+          <button type="button" class="text-button" id="list-count-close">Close</button></div>
+        <p>${esc(check)}</p>
+        <label class="inline" ${targets.length>1?'':'hidden'}><input type="checkbox" id="list-count-all">
+          <span>Use each line’s own count on ${qty(targets.length)} matching lines across all pages
+          <small>Same service, billing unit, region, SKU, meter ID and pricing group.</small></span></label>
+        <div class="preview-box" role="status" id="list-count-preview"></div>
+        <small>Confirm only if these are billing quantities. Close to leave them blank for Excel. Extra charges keep separate counts.</small>
+        <button type="button" class="btn" id="list-count-apply">Confirm billing count</button>`;
+      button.closest('.match-line').after(picker);
+      const all=$('list-count-all'), apply=$('list-count-apply');
+      function preview() {
+        const n=all.checked?targets.length:1;
+        text('list-count-preview',qty(n)+(n===1?' line':' lines')+' · Billing count '+qty(all.checked?total:inputCount));
+        text('list-count-apply',n===1?'Confirm billing count':'Confirm all '+qty(n)+' counts');
+      }
+      all.onchange=preview;
+      function close(){picker.remove();button.focus();}
+      click('list-count-close',close);
+      picker.onkeydown=e=>{if (e.key==='Escape') {e.preventDefault();close();}};
+      apply.onclick=()=>{
+        try {
+          const n=PlanSheet.confirmCounts(draft,choices,fallbackRegion,i,all.checked);
+          text('list-offer-note',`Confirmed counts on ${qty(n)} ${n===1?'line':'lines'}. Set usage next or finish in Excel.`);
+          showMatches();
+          $('match-list').querySelector(`[data-usage-line="${i}"]`)?.focus();
+        } catch(e) {error(e.message);}
+      };
+      preview();
+      (targets.length>1?all:apply).focus();
+    }
     function chooseUsage(button,i) {
+      $('list-count-picker')?.remove();
       $('list-offer-picker')?.remove();
       $('list-usage-picker')?.remove();
       const {row}=resolved(i), number=draft.matches[i].number;
@@ -363,6 +432,7 @@
       value.focus();
     }
     function selectSku(button,i) {
+      $('list-count-picker')?.remove();
       $('list-usage-picker')?.remove();
       $('list-offer-picker')?.remove();
       const {row}=resolved(i);
@@ -424,6 +494,14 @@
     $('match-list').onclick=e=>{
       const button=e.target.closest('button');
       if(!button) return;
+      if (button.hasAttribute('data-count-line')) reviewCount(button,Number(button.dataset.countLine));
+      if (button.hasAttribute('data-clear-count') || button.hasAttribute('data-undo-count')) {
+        const {clearCount,undoCount}=button.dataset, i=Number(clearCount??undoCount);
+        const n=PlanSheet.undoCounts(draft,choices,fallbackRegion,i,undoCount!==undefined);
+        text('list-offer-note',`Cleared counts and usage on ${qty(n)} ${n===1?'line':'lines'}. Original counts remain on Review.`);
+        showMatches();
+        $('match-list').querySelector(`[data-count-line="${i}"]`)?.focus();
+      }
       if (button.hasAttribute('data-usage-line')) chooseUsage(button,Number(button.dataset.usageLine));
       if (button.hasAttribute('data-clear-usage') || button.hasAttribute('data-undo-usage')) {
         const {clearUsage,undoUsage}=button.dataset, i=Number(clearUsage??undoUsage);
@@ -491,7 +569,10 @@
         // A pasted replacement is user input. Never attach preset related
         // charges or sample quantities from an earlier example to it.
         if (example.extras) selected.delete(example.extras[0]);
-        for (const m of draft?.matches || []) if (example.applied?.has(m.reading)) delete m.reading;
+        for (const m of draft?.matches || []) {
+          if (m.example) delete m.reading;
+          delete m.confirmed;
+        }
         example=null;
       }
       $('example-guide').hidden=table || !example;
@@ -503,7 +584,7 @@
         const prior=new Map(draft?.matches.map(m=>[m.number,m]));
         for(const m of next.matches) {
           const old=prior.get(m.number);
-          if (old?.original===m.original) { m.ids=old.ids; m.offer=old.offer; m.reading=old.reading; }
+          if (old?.original===m.original) { m.ids=old.ids; m.offer=old.offer; m.reading=old.reading; m.confirmed=old.confirmed; }
         }
         if (example) for (const m of next.matches) m.example=true;
         draft=next;
@@ -536,6 +617,31 @@
         extras:['Notification Hubs','Additional pushes'],
         hint:'Confirm two namespaces and one month each. Use one pricing group for the pushes. If the namespaces send 5 and 9 million, enter 14 as combined usage before the allowance.'
       },
+      dns:{
+        lines:'20 DNS | Nonregional | Public zones (full month) | zone-month | | Example zones\n8 DNS | Nonregional | Public zones (full month) | zone-month | | Example zones\n1 DNS | Nonregional | Public queries | million queries | | Example queries',
+        readings:[1,1,1200],
+        hint:'28 public zones share one schedule for the full month. The first 25 and the remaining 3 have different rates. Link both zone checks to the one subscription query total of 1,200 million.'
+      },
+      hours:{
+        lines:'3 Firewall Manager | Global | Policy Analytics | policy-hour\n2 Integration Accounts | eastus | Standard integration account | account-hour',
+        readings:[137,365], confirmPolicies:true,
+        hint:'Three policies at 137 hours each use 411 policy-hours. The two accounts together use 730 hours. Check shared policies and separately billed storage and workflow activity.'
+      },
+      storage:{
+        lines:'1 NetApp Files | eastus | Standard capacity pool (730 h) | GiB-month',
+        extras:['NetApp Files','Cool capacity','Cool tier transfers'],
+        hint:'Confirm one 1 TiB pool for 730 hours. Enter 824 GiB-months of hot capacity and 200 of cool, totaling 1,024. Check 16 GiB of transfers separately. Use actual GiB-hours for a changing pool.'
+      },
+      cassandra:{
+        lines:'3 Managed Instance for Apache Cassandra | eastus | D2s v4 | node-hour',
+        extras:['Managed Instance for Apache Cassandra','Persistent disks','Extra backup storage'],
+        hint:'Confirm 3 nodes at 720 hours each. With 4 P30 disks per node, choose P30 and enter 12 disks for one month. If a third copy stores 500 GB, use 500 GB-months of extra backup. Check outbound traffic.'
+      },
+      database:{
+        lines:'6 DocumentDB | eastus | M30 | node-hour',
+        extras:['DocumentDB','General purpose storage'],
+        hint:'Three primary shards and three billed standbys give 6 nodes. Confirm 720 hours each. At 512 GiB per node, enter 6 storage quantities of 512 GiB-months each. Check regional replicas separately.'
+      },
       bulk:{
         lines:()=>('1 Service Bus | eastus | Standard operations | million operations | | Example traffic\n').repeat(10000).trimEnd(),
         readings:[1],all:true,
@@ -549,9 +655,10 @@
       if (!item) return;
       const lines=typeof item.lines==='function'?item.lines():item.lines;
       example={...item,lines};
-      if (item.extras) selected.set(item.extras[0],new Set([item.extras[1]]));
+      if (item.extras) selected.set(item.extras[0],new Set(item.extras.slice(1)));
       $('pasted').value=lines;
       text('example-hint',item.hint);
+      text('example-usage',item.confirmPolicies?'Confirm 3 policies and apply fictional usage':'Apply fictional usage');
       review();
       $('pasted').focus();
     });
@@ -562,11 +669,15 @@
         // of an example in the user's inventory.
         const next={...draft,matches:draft.matches.map(m=>({...m}))};
         let count=0;
+        if (example.confirmPolicies) {
+          const {row,inputCount,confirmedCount}=resolved(0);
+          if (row.service!=='Firewall Manager' || row.unit!=='policy-hour' || inputCount!==3) throw Error('Review the changed policy line before setting usage.');
+          if (!confirmedCount) PlanSheet.confirmCounts(next,choices,fallbackRegion,0);
+        }
         for (const [i,amount] of example.readings.entries()) {
           count+=PlanSheet.setUsage(next,choices,fallbackRegion,i,String(amount),'each',example.all);
         }
         if (count!==next.matches.length) throw Error('Check the lines before setting usage.');
-        example.applied=new Set(next.matches.map(m=>m.reading));
         draft=next;
         showMatches();
         text('list-offer-note','Fictional usage applied to '+qty(count)+' lines. Review before pricing.');

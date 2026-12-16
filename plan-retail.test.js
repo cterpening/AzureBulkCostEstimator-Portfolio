@@ -25,7 +25,7 @@ const globalOnly = retail.rules.find(r => r.global === true && !r.thresholds);
 const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
   region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
-  unit: r.unit, quantity: 2, usage: r.thresholds || r.service==="Functions" ? 3 : 3.25,
+  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || r.service==="Functions" ? 3 : 3.25,
   included: r.thresholds || r.service==="Functions" ? 0 : 0.5,
   ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
@@ -33,6 +33,7 @@ const projectRow = (r = regional, i = 0) => ({
 function item(r = regional, i = 0) {
   return {
     serviceName: r.apiService, productName: r.product, skuName: r.apiSku,
+    ...(r.productId ? {productId:r.productId,armSkuName:r.armSkuName} : {}),
     meterName: r.meter, unitOfMeasure: r.apiUnit, meterId: guid(i),
     isPrimaryMeterRegion: true, armRegionName: r.zone === "Nonregional" ? "" : r.zone || (r.global === true ? "Global" : "eastus"),
     effectiveStartDate: iso(now - day), retailPrice: 0.25, unitPrice: 0.25,

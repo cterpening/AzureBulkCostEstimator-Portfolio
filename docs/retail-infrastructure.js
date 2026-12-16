@@ -59,8 +59,20 @@
 
   // https://azure.microsoft.com/en-us/pricing/details/logic-apps/
   for (const tier of ["Basic","Standard","Premium"]) {
-    add("Integration Accounts",tier+" integration account","account-month","Logic Apps",
-      "Logic Apps Integration Account",tier,tier+" Unit","1/Month",tier==="Premium"?{global:"also"}:global);
+    // Microsoft's hourly table is the monthly API numerator divided by
+    // 730. Never use a Global price without its matching regional record.
+    // See check_integration_accounts.py for price and coverage differences.
+    const blockedRegions=Object.freeze(["saudiarabiaeast","southeastasia3","mexicocentral",
+      ...(tier==="Premium"?["brazilsoutheast","brazilsouth","spaincentral","taiwannorth"]:
+        tier==="Basic"?["taiwannorth"]:[])]);
+    for (const unit of ["account-hour","account-month"]) {
+      add("Integration Accounts",tier+" integration account",unit,"Logic Apps",
+        "Logic Apps Integration Account",tier,tier+" Unit","1/Month",{
+          regionalPair:true,blockedRegions,...(unit==="account-hour"?{priceUnits:730}:{}),
+          usageNote:"Use the account's deployment region. A pricing month represents 730 provisioned hours. Count a shared account once."+
+            (tier==="Premium"?" Add customer-managed storage separately.":"")
+        });
+    }
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/app-testing/

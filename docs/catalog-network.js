@@ -23,8 +23,8 @@
     {
       name: "DNS", category: "Networking", unit: "zone-month", sku: "Hosted DNS zone",
       quantity: "Hosted zones", usage: "Months per zone",
-      hint: "Count public and private DNS zones in the same price band. Divide hosted days by days in the month for partial periods.",
-      check: "Add DNS queries using the subscription total. A zone can hold many records.",
+      hint: "Choose public or private zones in Nonregional. For a constant count use 1 full month per zone. When counts change, calculate each day’s bands separately and enter a verified quote.",
+      check: "Verify whether the first 25 zones are shared across groups. Aggregate queries by subscription. Use a quote for private queries or changes during the month.",
       aliases: ["DNS Zone", "Public DNS", "Private DNS", "Microsoft.Network/dnsZones", "Microsoft.Network/privateDnsZones"],
       url: pricing("dns")
     },
@@ -169,7 +169,7 @@
     {
       name: "Firewall Manager", category: "Security", unit: "policy-month", sku: "Policy Analytics",
       quantity: "Policies with analytics", usage: "Months per policy",
-      hint: "Count each policy with analytics enabled once across its firewalls. Check the enabled hours for partial months.",
+      hint: "Count each policy once across its firewalls. The 730 h option covers 730 enabled hours. For actual use, round partial hours up per policy and choose policy-hour.",
       check: "This covers analytics only. Check regional policy fees, firewall deployment and processing separately.",
       aliases: ["Firewall Policy Analytics"], url: pricing("firewall-manager")
     },

@@ -47,6 +47,18 @@
     add(service, sku, unit, "Azure DNS", "Azure DNS", apiSku, meter, apiUnit, thresholds, service==="DNS Security Policy"?"Zone 1":"Nonregional");
   }
   dns("DNS", "Public queries", "million queries", "Public", "Public Queries", "1M", [1000]);
+  // Microsoft prorates hosted zones daily. The monthly schedule below
+  // applies only to a constant population for the entire billing month.
+  // The private query response lacks the second published band.
+  for (const kind of ["Public","Private"]) {
+    offers.push(Object.freeze({
+      service:"DNS",sku:kind+" zones (full month)",unit:"zone-month",zone:"Nonregional",
+      apiService:"Azure DNS",product:"Azure DNS",apiSku:kind,meter:kind+" Zone",apiUnit:"1",
+      fullMonth:true,thresholds:Object.freeze([25]),
+      usageNote:"Enter 1 month per zone or a combined reading equal to the zone count. "+
+        "Use one group per billing scope and zone type. For changes during the month check daily counts and use a quote."
+    }));
+  }
   dns("DNS Security Policy", "Queries with rules configured", "million queries",
     "DNS Security Policy Queries", "DNS Security Policy Queries", "1M");
   for (const type of ["Inbound", "Outbound"]) {

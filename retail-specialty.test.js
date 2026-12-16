@@ -24,13 +24,19 @@ test("specialty offers expose distinct retail requests without stored prices", (
     assert.ok(retail.options(rule.service).includes(rule));
     const allowed = ["service", "sku", "unit", "apiService", "product", "apiSku", "meter", "apiUnit"];
     if (rule.global) allowed.push("global");
+    if (rule.blockedRegions) allowed.push("blockedRegions");
+    if (rule.multiplier) {
+      assert.equal(rule.multiplier,730);
+      assert.ok(rule.usageNote.includes("730"));
+      allowed.push("multiplier","usageNote");
+    }
     assert.deepEqual(Object.keys(rule).sort(), allowed.sort());
     const region = rule.service === recovery ? "Global" : "eastus";
     queries.add(retail.url(retail.request({...rule, region})));
     assert.throws(() => retail.request({...rule, region:region === "Global" ? "eastus" : "Global"}));
   }
-  assert.equal(queries.size, 15);
-  assert.equal(queries.size, rules.length);
+  assert.equal(queries.size, 54);
+  assert.equal(queries.size, rules.length-8);
 });
 
 // Use independent expected public dimensions and fictional rates.
@@ -64,14 +70,58 @@ test("Site Recovery prices the average after each VM's own exemption in Global",
   assert.throws(() => retail.request({...row, region:"eastus"}), /Global/);
 });
 
-test("managed Cassandra counts one P30 per node and only the extra backup copy", () => {
+test("Cassandra holds all three billing units in unlisted public regions", () => {
+  const offers = rules.filter(r => r.service === cassandra);
+  const blocked = offers[0].blockedRegions;
+  assert.ok(Object.isFrozen(blocked));
+  assert.equal(new Set(blocked).size, 13);
+  assert.ok(blocked.includes("mexicocentral"));
+  assert.ok(blocked.includes("saudiarabiaeast"));
+  const empty = {service:cassandra, sku:"", unit:"node-hour", rate:null, source:"missing"};
+  assert.equal(retail.alternatives({...empty,region:"eastus"}).length, 39);
+  for (const region of blocked) {
+    assert.equal(retail.alternatives({...empty,region}).length, 0);
+    for (const rule of offers) {
+      assert.equal(rule.blockedRegions, blocked);
+      assert.throws(() => retail.request({...rule, region}), /quote/);
+    }
+  }
+});
+
+test("Cassandra uses the managed node-hour price once for each running node", () => {
+  const nodes = rules.filter(r => r.service === cassandra && r.unit === "node-hour");
+  assert.equal(nodes.length, 39);
+  const rows = [
+    ["D2s v4", "Standard D2s v4"],
+    ["E4s v4", "Standard E4s v4"],
+    ["DS13 v2", "DS13_v2"],
+    ["D16s v4", "D16s_v4"],
+    ["E20 v4", "E20_v4"],
+    ["D4s v5", "Apache_Cassandra_Standard_D4s_v5"],
+    ["E32as v5", "Apache_Cassandra_Standard_E32as_v5"],
+    ["L16as v3", "Apache_Cassandra_Standard_L16as_v3"]
+  ].map(([sku, apiSku]) => {
+    const meter = apiSku.replace(/^Apache_Cassandra_/, "") + " vCore";
+    return price(cassandra, sku, "node-hour", 12.5, 0.18, [apiSku, meter, "1 Hour"], 3);
+  });
+  // Three nodes per data center. CPU counts differ, the fictional rate is per whole node.
+  assert.equal(total(rows), 8 * 675);
+  for (const sku of ["D32s v4", "DS14 v2", "D2ads v5", "Standard_D2s_v4"]) {
+    assert.throws(() => retail.request({...rows[0], sku}), /quote/);
+  }
+  // The underscore spelling identifies a different SKU with separate pricing.
+  assert.throws(() => price(cassandra, "D2s v4", "node-hour", 1, 0.18,
+    ["Standard_D2s_v4", "Standard_D2s_v4 vCore", "1 Hour"]), /differs/);
+});
+
+test("managed Cassandra counts every attached P30 and only the extra backup copy", () => {
   const disks = price(cassandra, "P30 disk (count once across disk rows)", "disk-month",
-    1, 0.25, ["P30", "P30 Disk", "1/Month"], 3);
+    1, 0.25, ["P30", "P30 Disk", "1/Month"], 3 * 4);
   const backup = price(cassandra, "Backup beyond two included copies", "GB-month of backup",
     (3 - 2) * 500, 0.015, ["Backup", "Backup Data Stored", "1 GB/Month"]);
-  assert.equal(total([disks, backup]), 825);
+  assert.equal(total([disks, backup]), 1050);
   assert.throws(() => retail.request({...backup, unit:"GiB-month of backup"}));
-  assert.throws(() => retail.request({...disks, sku:"D2s v4", unit:"node-hour"}), /quote/);
+  assert.throws(() => retail.request({...disks, sku:"D2s v4", unit:"disk-month"}), /quote/);
 });
 
 test("NetApp bills hourly single and double encrypted pools without an assumed month length", () => {
