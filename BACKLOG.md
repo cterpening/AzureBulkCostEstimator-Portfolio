@@ -40,8 +40,8 @@ private inventories, credentials and price data outside the repository.
 - [x] Run [separate inventories](check_inventories.js) for each guide,
   covering 1,350,000 synthetic rows with quote expiry, reordered CSV
   returns, saved plans and independent cost checks.
-- [x] Match 1,228 SKU and unit combinations for 122 guides plus Linux VM
-  compute on six guides. Support exact retail IDs, private requests, bulk
+- [x] Match 1,228 SKU and unit combinations for 122 guides plus VM
+  compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
@@ -67,7 +67,7 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 22
+  requests. [Check quoting instructions](check_quote_help.py) for the 21
   starting units without a built-in match. Verify 1,228 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
@@ -110,7 +110,11 @@ private inventories, credentials and price data outside the repository.
   edge and bandwidth against the Microsoft pricing page in 18 regions.
   Test [subscription-wide allowances](static-web.test.js) and a
   [mobile workbook with a manual quote](check_static_web.py).
-- [ ] Expand coverage for the seven guides without built-in offers and the
+- [x] Price [Azure Virtual Desktop session hosts](avd-hosts.test.js)
+  for explicit Windows 10 and 11 SKUs at Linux compute rates.
+  Verify a shared query, [mobile OS selection](check_avd.py), held prices
+  and 10,000 rows. Keep Windows Server and Azure Local on quotes.
+- [ ] Expand coverage for the six guides without built-in offers and the
   15 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.

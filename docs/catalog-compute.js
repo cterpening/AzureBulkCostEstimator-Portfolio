@@ -29,7 +29,7 @@
     'Use the VM rate for the node. Split spot nodes, disks and storage from regular compute.');
   add(compute,'Virtual Desktop',['AVD','Windows Virtual Desktop','WVD','Virtual desktop host pool','Microsoft.DesktopVirtualization/hostPools'],
     'virtual-desktop','VM-hour','Session host compute','Session hosts','Hours per host',
-    'Use the host pool scaling schedule to estimate allocated hours per session host. Separate different VM sizes.',
+    'Use allocated hours per host. For Azure compute, enter the OS and ARM size together, e.g. Windows 11 Standard_D2s_v5. Separate host sizes and operating systems.',
     'Check access rights, external user fees and profile storage. Avoid counting the host VMs twice.');
   add(compute,'Dedicated Host',['Dedicated hosts','Microsoft.Compute/hostGroups/hosts'],
     'virtual-machines/dedicated-host','host-hour','Physical host','Hosts','Hours per host',

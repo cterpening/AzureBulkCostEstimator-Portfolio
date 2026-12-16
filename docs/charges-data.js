@@ -51,7 +51,7 @@
           "Use only a separate hourly software quote per pool node. Skip rights already covered by the image or subscription.")
       ]),
     "Virtual Desktop": guide("virtual-desktop",
-      "Price Azure session host VM-hours once by size and OS. Confirm internal users have eligible access rights. The monthly streaming fee applies only to qualifying external users.", [
+      "Price session host VM-hours once. Windows 10 and 11 on Azure use Linux compute rates. Verify licenses and external access separately. Use a quote for Windows Server or Azure Local.", [
         meter("External access", "external user-month",
           "Count distinct billed external users per month by access tier. Avoid charging both apps and desktops for the same user."),
         disks,

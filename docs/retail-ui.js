@@ -182,7 +182,7 @@
           <small>Requests contain region and offer identifiers. Resource names, planner IDs, usage, quantities and prices stay out of the request. Only the query link or local helper contacts Microsoft. Keep your files private.</small>
         </details>
       </div>
-      <label class="inline" id="retail-all-wrap" hidden><input type="checkbox" id="retail-all">Select all matching prices across pages, including Linux VM offers</label>
+      <label class="inline" id="retail-all-wrap" hidden><input type="checkbox" id="retail-all">Select all matching prices across pages, including VM compute offers</label>
       <button class="text-button" type="button" id="retail-none" hidden>Clear all selections</button>
       <div id="retail-list"></div>
       <div id="retail-pages" class="bar table-end">
@@ -270,10 +270,10 @@
         const vm=api.linux(group.req);
         const rule=group.req.meterId?null:api.options(group.req.service).find(r=>
           r.sku===group.req.sku && r.unit===group.req.unit);
-        const note=rule?.usageNote || api.allowance(rule);
+        const note=vm && group.req.service==='Virtual Desktop'?api.desktopNote:rule?.usageNote || api.allowance(rule);
         const notice=note?'<small>'+esc(note)+'</small>':'';
         if(!results) return `<details class="retail-group"><summary>${title}</summary>${notice}
-          <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
+          <p>${vm?'On-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
           ${rule?.regionalPair?'<small>'+esc(PlannerUI.pairGuidance)+'</small>':''}
           <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>
           <textarea aria-label="Price response for group ${pos+1}" id="retail-answer-${pos}" data-answer="${pos}" maxlength="262144" placeholder="Paste a fresh JSON response"></textarea>
@@ -282,7 +282,7 @@
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
           <span>${title}${notice}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}${quote.bands?' · first tier':''}</b>
           ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
-          <small>${vm?'Linux on demand · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
+          <small>${vm?'Linux compute rate · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           ${quote.primaryRegion?'<small>'+esc(PlannerUI.pairedLookup(quote,group.req.region))+'</small>':''}
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;
       }).join('')||'<p>No groups in this view.</p>';

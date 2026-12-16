@@ -22,7 +22,7 @@ unit, price input and outstanding cost checks for every guide.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
 - **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 128 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 129 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -207,7 +207,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,228 SKU and unit combinations for 122 guides plus six Linux VM compute guides. Of the 135 guides, 113 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other seven, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,228 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 114 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
@@ -232,6 +232,19 @@ Choose the actual source region and [routing preference](https://learn.microsoft
 | Internet outbound, routing preference Internet | 500,000 GB | Transit ISP routing must be enabled. Microsoft directs larger volumes to sales. |
 
 Above these limits the entire group needs a quote, even after a spreadsheet edit. Check the [published bandwidth terms](https://azure.microsoft.com/en-us/pricing/details/bandwidth/) for eligibility. Never split a group to bypass a limit. Use a quote if multiple regions or routes draw on one allowance.
+
+### Estimate Azure Virtual Desktop hosts
+
+Enter a session host size such as `Standard_D2s_v5` and choose the Azure session host OS in the editor. For a bulk inventory keep the OS and size together in the SKU. For example, paste the following lines.
+
+```text
+Virtual Desktop | eastus | Windows 11 Standard_D2s_v5 | VM-hour
+Virtual Desktop | eastus | Windows 10 Standard_D2s_v5 | VM-hour
+```
+
+Enter the number of session host VMs and their allocated hours using the scaling schedule for each pool. [Microsoft’s Virtual Desktop pricing](https://azure.microsoft.com/en-us/pricing/details/virtual-desktop/) specifies Linux compute rates for Windows 10 and 11 single-session and multi-session Azure hosts. The lookup checks the standard on-demand VM meter. The planner requires the OS on the row even when both versions share one query. Use a quote for Windows Server and Azure Local.
+
+Check [licensing and external access](https://learn.microsoft.com/en-us/azure/virtual-desktop/licensing), persistent disks, profile storage and network charges separately. Exclude VM inventory rows already counted as session hosts.
 
 ### Estimate Static Web Apps
 
@@ -333,7 +346,7 @@ Use **Load results** in the same plan to open `.price-cache/azure-results.json`.
 ### Price checks and limits
 
 - The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, unrecognized or incomplete pricing bands, incomplete responses, incompatible offers and rates that cannot be represented exactly. If Microsoft also returns a nonprimary record for the same meter ID, dimensions and tier, only the matching primary can be used. Multiple primary records for the same flat price and region block the lookup. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
-- A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
+- A Linux compute match covers only a conventional on-demand VM, including eligible Windows 10 and 11 Azure Virtual Desktop session hosts. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
 - A retail lookup expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
 - Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history. The planner compares saved lookups against their original meter details, rates and dates. Changed or missing details, including lookups saved before this check was added, require review. This check helps catch accidental edits. Use only trusted files.
 - Manual entry times record when you typed a price. An imported manual price with no date stays undated. Only an explicit [quote expiry](#record-a-manual-quote) sets a deadline for a manual rate. Verify the quote period and update negotiated rates yourself.

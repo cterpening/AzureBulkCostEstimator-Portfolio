@@ -310,8 +310,10 @@
     const rows=[headings(["Service","SKU","Billing unit","Billing region","Offer to verify","API unit"])];
     for (const service of new Set(names)) {
       if (Object.hasOwn(retail.linuxUnits,service)) {
-        rows.push([service,"Enter the ARM VM size",retail.linuxUnits[service],"Exact ARM region",
-          "Linux VM compute only. Check licenses, storage and any service fees separately.","1 Hour"]);
+        const host=service==="Virtual Desktop";
+        rows.push([service,host?"Windows 11 Standard_D2s_v5":"Enter the ARM VM size",retail.linuxUnits[service],"Exact ARM region",
+          host?"Enter Windows 10 or Windows 11 followed by the ARM size. "+retail.desktopNote:
+            "Linux VM compute only. Check licenses, storage and any service fees separately.","1 Hour"]);
       }
       for (const rule of retail.options(service)) {
         const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";

@@ -134,10 +134,11 @@ test("every curated selector crosses the Node helper and standalone browser in b
 
 test("Linux VM compute guides reject Spot, Windows and ambiguous schedules", () => {
   for (const [service, unit] of Object.entries(compute.linux)) {
-    const row = { ...projectRow(), service, unit, sku: "Standard_D2s_v5" };
+    const size = "Standard_D2s_v5";
+    const row = { ...projectRow(), service, unit, sku: service==="Virtual Desktop" ? "Windows 11 "+size : size };
     const request = retail.request(row);
     const vm = { ...item(), serviceName: "Virtual Machines", serviceFamily: "Compute",
-      armSkuName: row.sku, skuName: "D2s v5", meterName: "D2s v5",
+      armSkuName: size, skuName: "D2s v5", meterName: "D2s v5",
       productName: "Virtual Machines Dsv5 Series", unitOfMeasure: "1 Hour" };
     const windows = { ...vm, meterId: guid(1), productName: vm.productName + " Windows" };
     const spot = { ...vm, meterId: guid(2), meterName: vm.meterName + " Spot" };

@@ -19,6 +19,7 @@ const render=()=>{
   const primaryNames=[...retailNames].filter(name=>Object.hasOwn(retail.linuxUnits,name) ||
     byService(name).some(r=>r.unit===profiles[name].unit));
   function pricing(name) {
+    if(name==='Virtual Desktop') return 'Azure session hosts · Windows 10 or Windows 11 followed by the ARM size · Linux compute rate';
     if(Object.hasOwn(retail.linuxUnits,name)) return 'Linux VM compute by ARM size or quote';
     const offers=byService(name);
     if (!offers.length) return 'Meter ID or quote';
@@ -43,7 +44,7 @@ const render=()=>{
     '',
     '## Retail matching',
     '',
-    `**${retailNames.size} guides** have a built-in lookup for at least one offer. This covers the starting unit in ${primaryNames.length} guides. The remaining ${retailNames.size-primaryNames.length} require another unit or a separate charge. There are ${retail.rules.length.toLocaleString('en-US')} specific SKU and unit combinations across ${staticServices.size} guides plus hourly Linux VM compute by size for ${linuxNames.length} guides. A lookup covers only the matched charge. The other ${total-retailNames.size} guides need an exact meter ID or an authorized quote.`,
+    `**${retailNames.size} guides** have a built-in lookup for at least one offer. This covers the starting unit in ${primaryNames.length} guides. The remaining ${retailNames.size-primaryNames.length} require another unit or a separate charge. There are ${retail.rules.length.toLocaleString('en-US')} specific SKU and unit combinations across ${staticServices.size} guides plus hourly VM compute by size for ${linuxNames.length} guides. A lookup covers only the matched charge. The other ${total-retailNames.size} guides need an exact meter ID or an authorized quote.`,
     '',
     'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. Use the exact billing region. For manual Cosmos DB throughput, transactional storage and internet egress, a Global primary also requires matching regional evidence for every tier on the same page. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
     '',
@@ -70,6 +71,7 @@ const render=()=>{
     '- Live API and calculation checks passed for East US DocumentDB General Purpose Storage, East US Cosmos DB single-write manual throughput and transactional storage, and West US Cosmos DB multi-write manual throughput. The East US Cosmos DB pairs required matching regional records and Global primaries. These checks apply only to the individual meters at the time of testing.',
     '- [Bandwidth tests](bandwidth-tier.test.js) and [browser checks](check_bandwidth.py) cover both internet routes, missing and mismatched regional tiers, pooled usage and repeated spreadsheet edits. East US API calculations passed for both routes. Limit Microsoft network lookup to 10,100 GB where the API and public table still agree, and transit ISP to 500,000 GB. Confirm eligibility and source routing. Use a quote above these limits.',
     '- [Duplicate allowance checks](allowance-risks.test.js) cover the built-in monthly grants. [Mobile review](check_grant_review.py) checks 10,000 groups, explicit merging, preserved row identities and independent entitlements. A quote is needed when one allowance spans incompatible meters. Review manually entered allowances separately and use one plan per month.',
+    '- [Virtual Desktop](avd-hosts.test.js) checks Azure session host compute for Windows 10 and 11. Both labels passed a live East US Standard_D2s_v5 lookup and calculation. [Mobile tests](check_avd.py) verify OS changes, manual exceptions and sorted Excel returns. Confirm license eligibility and external user fees separately.',
     '- [Static Web Apps](check_static_prices.py) compares three Standard components against the Microsoft price table and retail response. All 54 checks passed across 18 regions with matching labels. East US 3, Saudi Arabia East and Southeast Asia 3 lacked a selectable price for comparison. [Bulk tests](static-web.test.js) pool 100 GB once and [mobile tests](check_static_web.py) keep existing quotes.',
     '- [Usage entry](check_list_usage.py) finds line 10,000, previews per-resource and combined readings and checks sorted price returns. [Batch tests](list-usage.test.js) cover exact units, scope, meter IDs, zero usage and counts that require review.',
     '- [Managed Redis](check_managed_redis.py) compares all 88 East US PAYG combinations against the one-node and two-node price columns and an active retail response. [Browser tests](check_redis.py) use one meter for both modes and check a mixed 10,000-row inventory. Confirm preview eligibility and regional availability. X1 and reserved terms require a quote.',

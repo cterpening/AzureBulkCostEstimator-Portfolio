@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 from check_allowances import run_allowances
 from check_alternate_units import run_alternate_units
+from check_avd import run_avd
 from check_bandwidth import run_bandwidth
 from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
@@ -84,6 +85,7 @@ with sync_playwright() as p:
     run_reviews(new, upload, download, submit)
     run_split_links(new, upload, download, submit)
     run_cosmos(new, upload, download, submit)
+    run_avd(new, upload, download, submit)
     run_bandwidth(new, upload, download, submit)
     run_grant_review(new, upload, download, submit)
     run_redis(new, upload, download, submit)

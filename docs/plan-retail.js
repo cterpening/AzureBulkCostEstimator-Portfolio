@@ -35,12 +35,24 @@
   }
   const options=service=>byName.get(service)||[];
   const linux=row=>Object.hasOwn(compute.linux,row.service) && compute.linux[row.service]===row.unit;
+  // Keep the OS-qualified SKU in each request and its saved evidence.
+  // Only the underlying Microsoft VM query and response use the bare ARM size.
+  const desktopNote="Windows 10 and 11 Azure session hosts use Linux compute rates. Check access rights and external fees separately. Use a quote for Windows Server or Azure Local.";
+  function desktopSize(sku) {
+    return /^(?:(Windows (?:10|11)) )?(Standard_[A-Za-z0-9_]+)$/.exec(sku);
+  }
+  function vmSize({service,sku}) {
+    if (typeof sku!=='string') throw Error('Enter an ARM VM size.');
+    if (service!=='Virtual Desktop') return sku;
+    const host=desktopSize(sku);
+    if (!host?.[1]) throw Error('Specify the host OS and size, e.g. Windows 11 Standard_D2s_v5 or Windows 10 Standard_D2s_v5. Use a quote for other hosts.');
+    return host[2];
+  }
   // Pricing decisions for starting units that have no curated lookup.
   // Keep the reason visible beside the SKU, including when a different
   // charge for this service does have a retail match.
   const quoteNotes=Object.freeze({
     __proto__:null,
-    "Virtual Desktop":"Check the session host OS and license terms. Price the host VM once and confirm external access separately.",
     "Azure Migrate":"Confirm which replication days exceed each machine’s included period. Use the applicable migration offer.",
     "DocumentDB":"Use a node-hour quote for your tier and failover configuration. Verify General Purpose Storage separately in provisioned GiB-months.",
     "Power BI Pro":"Check bundled seats and the subscription term. Use a monthly equivalent for each paid user.",
@@ -95,8 +107,7 @@
       if(region!==rule.zone) throw Error('Confirm the billing zone. This offer requires '+rule.zone+'.');
     } else validateRegion(region);
     if (linux(row)) {
-      if(typeof sku!=='string') throw Error('Enter an ARM VM size.');
-      catalog.query(region,sku);
+      catalog.query(region,vmSize(row));
     }
     else if (!rule.global && region==='Global') throw Error('Use the exact ARM region for this regional price.');
     return {region,service,sku,unit};
@@ -110,7 +121,7 @@
     if (req.meterId) fields.meterId=model.meterId(req.meterId);
     else {
       const target=request(req);
-      if (linux(target)) return catalog.query(target.region,target.sku);
+      if (linux(target)) return catalog.query(target.region,vmSize(target));
       const rule=byKey.get(signature(target));
       regionalPair=rule.regionalPair===true;
       Object.assign(fields,{serviceName:rule.apiService,productName:rule.product,skuName:rule.apiSku,meterName:rule.meter});
@@ -333,7 +344,7 @@
       if (matchedMeter!==req.meterId) throw Error('The returned meter ID does not match.');
     } else if (linux(req)) {
       // Use the same positive Linux PAYG match as the individual VM editor.
-      catalog.readQuote(JSON.stringify(envelope(item)),req.region,req.sku,fetched);
+      catalog.readQuote(JSON.stringify(envelope(item)),req.region,vmSize(req),fetched);
     } else if(item.serviceName!==rule.apiService || item.productName!==rule.product ||
       item.skuName!==rule.apiSku || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit) {
       throw Error('Product, SKU, meter or billing unit differs from the requested offer.');
@@ -439,7 +450,7 @@
     if (schedule?.thresholds && !schedule.publishedGrant) {
       [item,...tiers]=candidates.sort((a,b)=>a.tierMinimumUnits-b.tierMinimumUnits);
     } else if(linux(req)) {
-      catalog.readQuote(JSON.stringify(page),req.region,req.sku,utc(checkedAt));
+      catalog.readQuote(JSON.stringify(page),req.region,vmSize(req),utc(checkedAt));
       // The page has exactly one conforming VM and may also contain Spot,
       // low-priority and Windows prices.
       item=page.Items.find(candidate=>{
@@ -475,7 +486,7 @@
     try {page=JSON.parse(text);} catch {throw Error('Paste the JSON response from the price query.');}
     checkScope(row);
     const req=request(row);
-    if (linux(req) && page?.schema===1) return catalog.readQuote(text,req.region,req.sku,now);
+    if (linux(req) && page?.schema===1) return catalog.readQuote(text,req.region,vmSize(req),now);
     const checkedAt=new Date(now).toISOString();
     const {item,tiers,regionalItem,regionalTiers}=select(req,page,checkedAt,now);
     verifyRow(row,item);
@@ -528,7 +539,7 @@
     model.calculate({name:'Price preview',budget:null,rows:next});
     return next;
   }
-  globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,options,request,url,groups,makeRequests,
+  globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,desktopNote,desktopSize,options,request,url,groups,makeRequests,
     alternatives,assignOffer,canAssign,quoteAdvice,allowance,allowanceRisks,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

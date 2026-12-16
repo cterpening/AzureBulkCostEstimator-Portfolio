@@ -114,6 +114,14 @@
         <datalist id="regions">${PlanRegions.options()}</datalist>
         <small id="location-help" class="full" role="status"></small>
       </div>
+      <label id="host-os-wrap" hidden>Azure session host OS
+        <select id="host-os">
+          <option value="">Unspecified or quoted separately</option>
+          <option>Windows 11</option>
+          <option>Windows 10</option>
+        </select>
+        <small>Choose the OS to include it in the SKU. Quote Windows Server and Azure Local separately.</small>
+      </label>
       <label id="offer-wrap" hidden>Microsoft retail offer
         <select id="offer"></select>
         <small>Changing the unit clears usage and allowances. Nonregional requires an empty billing region in the API response. Verify the offer before pricing.</small>
@@ -348,7 +356,7 @@
       $('offer').innerHTML='<option value="">Use the entered SKU and unit</option>'+offers.map((rule,i)=>
         `<option value="${i}">${esc(rule.sku)} · ${esc(rule.unit)}${rule.zone?' · '+esc(rule.zone):rule.global===true?' · Global':''}${rule.thresholds?' · graduated':''}</option>`).join('');
       updateLookup();
-      $('sku').placeholder=o(service,2)?'e.g. '+o(service,2):'Optional';
+      $('sku').placeholder=service==='Virtual Desktop' && standard?'e.g. Standard_D2s_v5':o(service,2)?'e.g. '+o(service,2):'Optional';
       const extras=row.parentService?[]:PlanReview.choices({service,unit:key('unit')});
       $('companions').hidden=!extras.length;
       text('companion-count','Add related charges · '+extras.length+' to check');
@@ -397,12 +405,16 @@
     function updateLookup() {
       text('location-help',PlanRegions.note(key('region')));
       const row=get(),vm=PlanRetail.linux(row)&&!row.meterId;
+      const desktop=vm && row.service==='Virtual Desktop';
+      const host=desktop && PlanRetail.desktopSize(row.sku);
+      $('host-os-wrap').hidden=!host;
+      $('host-os').value=host?.[1]||'';
       const offers=PlanRetail.options(row.service);
       const idx=offers.findIndex(r=>r.sku===row.sku && r.unit===row.unit);
       $('offer').value=idx>=0 && !row.meterId ? String(idx) : '';
       const quoteOnly=PlanRetail.quoteAdvice(row);
-      text('lookup-title',quoteOnly?'Verify a quote or meter ID':vm?'Get VM price · Linux on demand':'Get a Microsoft retail price');
-      text('lookup-help',quoteOnly?'Enter the authorized USD rate above, or check an exact retail meter below. Confirm the quote date and eligibility before using it.':vm?
+      text('lookup-title',quoteOnly?'Verify a quote or meter ID':desktop?'Get session host compute price':vm?'Get VM price · Linux on demand':'Get a Microsoft retail price');
+      text('lookup-help',quoteOnly?'Enter the authorized USD rate above, or check an exact retail meter below. Confirm the quote date and eligibility before using it.':desktop?PlanRetail.desktopNote:vm?
         'Only use this for Linux on-demand compute. Check licenses and additional charges separately.':
         'Choose a supported retail offer or enter a meter ID below. Check the region and SKU against your deployment.');
       if (!row.meterId && offers[idx]?.thresholds) $('group-options').open=true;
@@ -410,7 +422,7 @@
         PlanRetail.request(row);
         PlanRetail.checkScope(row);
         const offer=offers[idx];
-        const why=row.meterId?'Exact meter ID':vm?'Linux VM · hourly':
+        const why=row.meterId?'Exact meter ID':desktop?'Session host · hourly at Linux rate':vm?'Linux VM · hourly':
           `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}`;
         const grant=offer?.usageNote || PlanRetail.allowance(offer);
         const pair=!row.meterId && offer?.regionalPair && PlannerUI.pairGuidance;
@@ -421,6 +433,12 @@
         $('vm-url').disabled=true;
       }
     }
+    $('host-os').onchange=()=>{
+      const host=PlanRetail.desktopSize(key('sku'));
+      if (!host || $('host-os-wrap').hidden) return;
+      $('sku').value=[key('host-os'),host[2]].filter(Boolean).join(' ');
+      $('sku').dispatchEvent(new Event('input'));
+    };
     $('offer').onchange=()=>{
       if (!key('offer')) return;
       const rule=PlanRetail.options(key('service'))[Number(key('offer'))];

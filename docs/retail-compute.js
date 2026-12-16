@@ -31,13 +31,14 @@
   const aks='Azure Kubernetes Service';
   add('Kubernetes Service','Standard','cluster-hour',aks,aks,'Standard','Standard Uptime SLA','1 Hour',true);
 
-  // These guides can expose the cost of the underlying Linux VM. A
-  // Windows desktop, license, managed service surcharge or Spot VM needs
-  // a separate offer. The supported SKU pattern is in plan-services.js.
+  // Underlying Linux PAYG compute only. For Virtual Desktop, Microsoft's
+  // pricing footnote applies this rate to Windows 10 and 11 session hosts.
+  // Require the OS in the plan. Do not assume it from the ARM size alone.
+  // https://azure.microsoft.com/en-us/pricing/details/virtual-desktop/
   const linux=Object.freeze({
     'Virtual Machines':'hour','Virtual Machine Scale Sets':'instance-hour',
     'Batch':'node-hour','Service Fabric':'node-hour','DevTest Labs':'VM-hour',
-    'Machine Learning':'node-hour'
+    'Machine Learning':'node-hour','Virtual Desktop':'VM-hour'
   });
   globalThis.RetailCompute=Object.freeze({rules:Object.freeze(rules),linux});
   if (typeof module!=='undefined' && module.exports) module.exports=globalThis.RetailCompute;
