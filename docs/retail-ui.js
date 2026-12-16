@@ -142,6 +142,7 @@
         const labels=group.rows.map(row=>[name(row),row.id,row.name,row.scope,row.meterId].join(' '));
         const {item,reason}=group;
         labels.push(PlanRegions.find(group.rows[0].region)?.name,item?.productName,item?.meterName,item?.meterId,reason);
+        if (group.quote?.primaryRegion) labels.push(PlannerUI.pairedLookup(group.quote,group.req.region));
         index.set(group,labels.join(' ').toLowerCase());
       }
       return index.get(group);
@@ -273,6 +274,7 @@
         const notice=note?'<small>'+esc(note)+'</small>':'';
         if(!results) return `<details class="retail-group"><summary>${title}</summary>${notice}
           <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
+          ${rule?.regionalPair?'<small>'+esc(PlannerUI.pairGuidance)+'</small>':''}
           <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>
           <textarea aria-label="Price response for group ${pos+1}" id="retail-answer-${pos}" data-answer="${pos}" maxlength="262144" placeholder="Paste a fresh JSON response"></textarea>
           <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
@@ -281,6 +283,7 @@
           <span>${title}${notice}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}${quote.bands?' · first tier':''}</b>
           ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
           <small>${vm?'Linux on demand · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
+          ${quote.primaryRegion?'<small>'+esc(PlannerUI.pairedLookup(quote,group.req.region))+'</small>':''}
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;
       }).join('')||'<p>No groups in this view.</p>';
       for(const box of $('retail-list').querySelectorAll('[data-answer]')) {

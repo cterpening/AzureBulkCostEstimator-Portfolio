@@ -142,6 +142,18 @@ dialog #retail-filters label {margin:0 0 4px}
 .review-bar {margin-top:12px;flex-wrap:wrap;gap:4px 10px}
 .match-line {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.6fr) .45fr minmax(0,.9fr);align-items:center;gap:8px 13px;padding:9px;border-bottom:1px solid var(--border);font-size:14px}
 .match-line small {font-size:12px}
+.list-sku {grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
+.list-sku strong {color:#224b82}
+#list-offer-picker {padding:14px;background:#f2f7ff;border:1px solid #c9ddf8;border-radius:12px;overflow-wrap:anywhere}
+#list-offer-picker .bar {align-items:baseline;gap:8px}
+#list-offer-picker .bar strong {min-width:0}
+#list-offer-picker .bar small {margin:3px 0 0;font-size:13px;font-weight:500}
+#list-offer-close {white-space:nowrap;flex:none}
+#list-offer-apply {background:#204fc9;color:white;border-color:#204fc9}
+#list-offer-apply:disabled {background:#e0e7f6;color:#566882;border-color:transparent}
+#list-offer-picker select {max-width:100%;min-width:0;text-overflow:ellipsis}
+#list-offer-picker small {display:block;margin:4px 0 10px}
+#list-offer-note:not(:empty) {display:block;margin:8px 0;color:#224b82}
 .match-line.needs-choice {background:#fff6e3}
 .match-line.needs-choice select {border-color:#bb7c12}
 .match-line label.inline {grid-column:1/-1;margin:0}
@@ -392,4 +404,21 @@ dialog details[open] summary {margin-bottom:12px}
   #review-nav .btn {padding:8px;font-size:12px}
   #review-nav>div {font-size:12px;flex-wrap:wrap;justify-content:center}
   #review-nav #review-index {width:78px;padding:5px}
+}
+
+/* Split related charges */
+#review-reference,#split-list {overflow:auto;max-height:min(35dvh,300px)}
+#review-reference>div+div {border-top:1px solid var(--border);margin-top:8px}
+.split-tools {flex-wrap:wrap;gap:8px 12px;margin:10px 0;font-size:13px}
+.split-tools .btn {font-size:13px;padding:7px 10px}
+#split-count {color:var(--blue);margin-right:auto}
+#split-list {border:1px solid var(--border);border-radius:8px}
+#split-list .inline,#split-list>small {padding:10px 12px;margin:0}
+#split-list .inline {cursor:pointer}
+#split-list .inline+.inline {border-top:1px solid var(--border)}
+#split-list .inline:has(:checked) {background:#edf4ff}
+#split-list small:not(.issues) {color:var(--muted)}
+#split-list .issues {margin:6px 0 0;padding:6px 9px}
+@media(max-width:500px){
+  #split-count {width:100%}
 }

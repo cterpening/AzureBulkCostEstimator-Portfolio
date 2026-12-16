@@ -108,7 +108,7 @@
     const first = entries[0].row;
     const summary = {scope:first.scope, count:entries.length, cost:null, tiers:[]};
     const basis = r => JSON.stringify([r.service, r.region, r.sku, r.unit, r.meterId]);
-    const quote = r => JSON.stringify([r.rate, r.bands, r.source, r.matchedMeter, r.quoteRef, r.quoteUntil]);
+    const quote = r => JSON.stringify([r.rate, r.bands, r.source, r.matchedMeter, r.primaryRegion, r.quoteRef, r.quoteUntil]);
     const meter = basis(first), schedule = quote(first);
     let problem;
     if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
@@ -184,14 +184,23 @@
     }
   }
 
+  function primaryRegion(input, price) {
+    if (input.primaryRegion === undefined) return;
+    if (input.primaryRegion !== "Global" || price.source !== "lookup" || !price.matchedMeter || !price.checkedAt) {
+      throw Error("A Global primary requires evidence of a dated meter lookup.");
+    }
+    price.primaryRegion = input.primaryRegion;
+  }
+
   function holdPrice(row, reason) {
     if (row.rate === null) return row;
-    const {rate, source, checkedAt, validUntil, matchedMeter, bands, quoteRef, quoteUntil, ...rest} = row;
+    const {rate, source, checkedAt, validUntil, matchedMeter, primaryRegion, bands, quoteRef, quoteUntil, ...rest} = row;
     const previousRate = {rate, source, reason};
     quoteTerms({quoteRef, quoteUntil}, previousRate);
     if (bands) previousRate.bands = bands;
     if (checkedAt) previousRate.checkedAt = checkedAt;
     if (matchedMeter) previousRate.matchedMeter = matchedMeter;
+    if (primaryRegion) previousRate.primaryRegion = primaryRegion;
     if (validUntil) previousRate.validUntil = validUntil;
     return {...rest, rate:null, source:"missing", previousRate};
   }
@@ -284,6 +293,7 @@
       if (source !== "lookup" || !row.checkedAt) throw new Error("An offer expiry requires a dated lookup.");
       row.validUntil = utc(input.validUntil);
     }
+    primaryRegion(input, row);
     quoteTerms(input, row);
     if (input.previousRate !== undefined) {
       const prior = input.previousRate;
@@ -297,6 +307,7 @@
       if (prior.checkedAt !== undefined) row.previousRate.checkedAt = utc(prior.checkedAt);
       if (prior.validUntil !== undefined) row.previousRate.validUntil = utc(prior.validUntil);
       if (prior.matchedMeter !== undefined) row.previousRate.matchedMeter = meterId(prior.matchedMeter);
+      primaryRegion(prior, row.previousRate);
     }
     // A draft has no calculable units, even if the price is zero.
     if (!row.unit || quantity === null || reading === null) {

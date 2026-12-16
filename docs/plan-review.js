@@ -155,26 +155,57 @@
     return [a,b].map(v => (v>>>0).toString(16).padStart(8,"0")).join("");
   }
 
+  // A split decision is one set of original row IDs. Keep each stamp
+  // attached to its own ID, even when a worksheet reorders the links.
+  function exactFields(value, fields) {
+    return value && typeof value==="object" && !Array.isArray(value) &&
+      Object.keys(value).length===fields.length && fields.every(k=>Object.hasOwn(value,k));
+  }
+  function splitList(links) {
+    if (!Array.isArray(links) || links.length<2 || links.length>10000 || Object.keys(links).length!==links.length) {
+      throw Error("Choose at least two distinct existing rows for a split charge.");
+    }
+  }
+  function linkIds(item) {
+    if (item.links) return item.links.map(entry=>typeof entry==="string"?entry:entry.link);
+    return item.link ? [item.link] : [];
+  }
   function validate(records, id) {
     if (!Array.isArray(records) || !records.length || records.length>32) throw Error("Invalid related decisions.");
     const labels = new Set();
-    return Array.from(records, record => {
+    const checks = Array.from(records, record => {
       if (!record || typeof record !== "object" || Array.isArray(record) ||
           !validStamp(record.owner)) throw Error("Invalid related decision. Use Review charges.");
       const label = model.safeText(record.label, "Charge label", 100);
       if (labels.has(label)) throw Error("Repeated decision for " + label + ".");
       labels.add(label);
       const result = {label, owner:record.owner};
-      if (record.link !== undefined) {
+      if (record.links !== undefined) {
+        splitList(record.links);
+        const seen = new Set();
+        result.links = Array.from(record.links, entry => {
+          if (!exactFields(entry,["link","target"]) || !validId(entry.link) || entry.link===id ||
+              seen.has(entry.link) || !validStamp(entry.target)) {
+            throw Error("Invalid or repeated linked row for " + label + ".");
+          }
+          seen.add(entry.link);
+          return {link:entry.link,target:entry.target};
+        }).sort((a,b)=>a.link<b.link?-1:a.link>b.link?1:0);
+      } else if (record.link !== undefined) {
         if (!validId(record.link) || record.link===id || !validStamp(record.target)) {
           throw Error("Invalid linked row for " + label + ".");
         }
         result.link = record.link;
         result.target = record.target;
       } else result.reason = model.safeText(record.reason,"Exclusion reason",160);
-      if (Object.keys(record).some(k=>!Object.hasOwn(result,k))) throw Error("Unexpected related decision field.");
+      if (!exactFields(record,Object.keys(result))) throw Error("Unexpected related decision field.");
       return result;
     });
+    // The complete set of decisions occupies one editable Excel cell.
+    if (JSON.stringify(checks).length>32767) {
+      throw Error("Related decisions for row " + id + " exceed 32,767 characters. Link fewer rows or split the original charge.");
+    }
+    return checks;
   }
 
   // Only carry an exact tier to its unambiguous companion meters. In
@@ -186,6 +217,16 @@
   }
   function companionSku(row,unit) {
     if (row.meterId || !row.sku || unit==="licensed vCPU-hour") return "";
+    // These selected starting SKUs have one named storage companion,
+    // even when the storage meter uses a different API SKU.
+    if (row.service==="DocumentDB" && row.sku==="M30" && row.unit==="node-hour" &&
+        unit==="GiB-month of data") return "General Purpose Storage";
+    if (row.service==="Cosmos DB" && row.unit==="100 RU/s-hour" && unit==="GB-month of data") {
+      const retail=globalThis.PlanRetail || require("./plan-retail.js");
+      if (retail.options(row.service).some(r=>r.sku===row.sku && r.unit===row.unit && r.regionalPair)) {
+        return "Transactional storage";
+      }
+    }
     if (tierLinked(row)) {
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       const offers=retail.options(row.service);
@@ -218,6 +259,8 @@
 
   function matches(item, row) {
     if (!row || item.retired || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
+    if (["DocumentDB","Cosmos DB"].includes(item.row.service) && item.row.service===row.service &&
+        item.row.region!==row.region) return false;
     if (tierLinked(item.row) && item.row.service===row.service) {
       const expected=companionSku(item.row,item.unit);
       if (expected && (sameRegion.has(item.row.service) || item.unit==="GiB-hour" && item.row.service==="Logic Apps")
@@ -232,40 +275,56 @@
     return !input && !related || !!input && input===related && item.row.region===row.region;
   }
 
+  function decisionFields(record) {
+    if (record.links) return {links:linkIds(record)};
+    if (record.link) return {link:record.link};
+    return {reason:record.reason};
+  }
+  function inspectTargets(item,check,byId) {
+    let name;
+    for (const {link,target} of check.links || [check]) {
+      const row=byId.get(link);
+      if (!row) {
+        item.detail="Linked row " + link + " is missing. Choose a replacement.";
+        return;
+      }
+      if (!matches(item,row) || target!==stamp(row,item.label)) {
+        item.detail="The meter or quantity for linked row " + link + " changed. Check the coverage again.";
+        return;
+      }
+      name=row.name;
+    }
+    item.state="linked";
+    item.detail=check.links ? check.links.length+" linked rows" : name;
+  }
   function inspect(rows) {
     const byId = new Map(rows.map(r=>[r.id,r]));
+    if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
     const result = {items:[], open:0, linked:0, excluded:0, total:0};
     for (const row of rows) {
       const list = choices(row);
+      const checks = row.checks===undefined ? [] : validate(row.checks,row.id);
       for (const meter of list) {
         const {label,unit,hint} = meter;
         const item = {row, label, unit, service:meter.service||row.service, hint,
           state:"open", detail:"Confirm whether this charge applies."};
-        const check = row.checks?.find(c=>c.label===label);
+        const check = checks.find(c=>c.label===label);
         if (check) {
-          if (check.link) item.link=check.link;
-          else item.reason=check.reason;
-          const target = byId.get(check.link);
+          Object.assign(item,decisionFields(check));
           if (check.owner!==stamp(row,label)) item.detail="The original quantity or billing details changed. Review again.";
           else if (check.reason) {
             item.state="excluded";
             item.detail=check.reason;
-          } else if (!target) item.detail="The linked row is missing. Choose a replacement.";
-          else if (!matches(item,target) || check.target!==stamp(target,label)) {
-            item.detail="The linked meter or quantity changed. Check the coverage again.";
-          } else {
-            item.state="linked";
-            item.detail=target.name;
-          }
+          } else inspectTargets(item,check,byId);
         }
         result.items.push(item);
         result[item.state]++;
       }
       // Never reuse a decision after switching to an unrelated guide.
-      for (const record of row.checks||[]) {
+      for (const record of checks) {
         if (list.some(c=>c.label===record.label)) continue;
         result.items.push({row,label:record.label,unit:"",service:"",retired:true,
-          link:record.link,reason:record.reason,state:"open",hint:"Clear this old decision. Review any existing charge separately.",
+          ...decisionFields(record),state:"open",hint:"Clear this old decision. Review any existing charge separately.",
           detail:"This charge is no longer in the selected guide."});
         result.open++;
       }
@@ -282,13 +341,14 @@
     const changed = new Map(), added = [], seen = new Set();
     const ids = new Set(byId.keys());
     for (const change of changes) {
-      const {id,label,link,reason,add,reset}=change;
+      const {id,label,link,links,reason,add,reset}=change;
       const row=byId.get(id);
       if (!row) throw Error("The original row is missing. Reopen the review.");
       const key=JSON.stringify([id,label]);
       if (seen.has(key)) throw Error("Repeated related charge decision.");
       seen.add(key);
-      if ([link,reason,add,reset].filter(v=>v!==undefined).length!==1 || (reset!==undefined && reset!==true)) {
+      const actions=["link","links","reason","add","reset"].filter(k=>change[k]!==undefined);
+      if (actions.length!==1 || !exactFields(change,["id","label",...actions]) || (reset!==undefined && reset!==true)) {
         throw Error("Choose one action for this charge.");
       }
       const meter=choices(row).find(m=>m.label===label);
@@ -302,32 +362,39 @@
         if (reason!==undefined) record.reason=reason;
         else {
           const service=meter.service||row.service, unit=meter.unit;
-          let target=byId.get(link);
-          if (add!==undefined) {
+          function evidence(target) {
+            if (!matches({service,unit,row},target)) throw Error(row.service==="OpenAI" ?
+              "Choose a matching token unit, model version, deployment, context and region." :
+              "Choose another row with the expected service and billing unit. Check the offer and billing region.");
+            return {link:target.id,target:stamp(target,label)};
+          }
+          if (links!==undefined) {
+            splitList(links);
+            record.links=Array.from(links,targetId=>evidence(byId.get(targetId)));
+          } else if (add!==undefined) {
             if (ids.size>=10000) throw Error("A plan supports at most 10,000 rows. Link an existing charge or split the inventory.");
             if (!validId(add) || ids.has(add)) throw Error("Choose a new row ID for the draft.");
             ids.add(add);
-            target=model.validateRow({id:add,name:(label+" · "+row.name).slice(0,128).replace(/[\uD800-\uDBFF]$/u,""),
+            const target=model.validateRow({id:add,name:(label+" · "+row.name).slice(0,128).replace(/[\uD800-\uDBFF]$/u,""),
               service, unit, parentService:row.service, ...companionDefaults(row,meter),
               quantity:null,usage:null,included:0,rate:null,source:"missing"});
             added.push(target);
-          }
-          if (!matches({service,unit,row},target)) throw Error(row.service==="OpenAI" ?
-            "Choose a matching token unit, model version, deployment, context and region." :
-            "Choose another row with the expected service and billing unit. Check the offer and billing region.");
-          record.link=target.id;
-          record.target=stamp(target,label);
+            Object.assign(record,evidence(target));
+          } else Object.assign(record,evidence(byId.get(link)));
         }
         checks.push(record);
       }
       const next={...prior};
-      if (checks.length) next.checks=validate(checks,id);
+      if (checks.length) next.checks=checks;
       else delete next.checks;
       changed.set(id,next);
     }
+    // Apply the per-owner limit after all replacements and resets so that
+    // the order of independent changes in a batch does not matter.
+    for (const row of changed.values()) if (row.checks) row.checks=validate(row.checks,row.id);
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
+  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,linkIds,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();

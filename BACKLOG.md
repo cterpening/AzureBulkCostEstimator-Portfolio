@@ -37,10 +37,19 @@ private inventories, credentials and price data outside the repository.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
-- [x] Match 1,131 SKU and unit combinations for 118 guides plus Linux VM
+- [x] Run [separate inventories](check_inventories.js) for each guide,
+  covering 1,350,000 synthetic rows with quote expiry, reordered CSV
+  returns, saved plans and independent cost checks.
+- [x] Match 1,135 SKU and unit combinations for 119 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
+- [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
+  all 1,135 [unit and SKU choices](plan-sheet.test.js), apply one to
+  10,000 matching lines and preserve original text, IDs and exceptions.
+- [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
+  Price a 71-region plan with 60 synthetic public rates and 11 manual
+  quotes in a reordered input sheet. Block incompatible VM price files.
 - [x] Choose one offer for matching rows across pages. The
   [10,000-row browser test](check_bulk_offers.py) prepares one query for
   9,940 SQL database rows. It preserves the other 60, including free and
@@ -58,8 +67,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 26
-  starting units without a built-in match. Verify 1,131 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the 25
+  starting units without a built-in match. Verify 1,135 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
   service, SKU or individual row. Download only matching queries and
@@ -80,7 +89,12 @@ private inventories, credentials and price data outside the repository.
   meter. [Check the conversions](fabric-capacity.test.js) and [mobile workflow](check_fabric.py).
   Verify F2 through F2048 cost calculation and saved rates from one
   East US response. Keep overage and storage separate.
-- [ ] Expand coverage for the 11 guides without built-in offers and the
+- [x] Add [manual Cosmos DB throughput and storage](cosmos-provisioned.test.js)
+  and [DocumentDB General Purpose Storage](retail-databases.test.js).
+  Keep usage and deployment region separate from primary meter region.
+  Test matched pairs, mismatches and manual replacement [on mobile](check_cosmos.py).
+  Verify fresh API pricing and calculations for all four additions.
+- [ ] Expand coverage for the 10 guides without built-in offers and the
   15 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
@@ -218,8 +232,9 @@ Blob Storage
   changed or missing targets. [Browser tests](check_reviews.py) cover shared
   links, bulk exclusions, per-row drafts, reports and repeated imports.
   The [10,000-row review workbook](review-workbook.test.js) includes 50,000
-  related checks. One link covers a single charge per review. A cost that
-  spans several SKUs still requires manual reconciliation across its rows.
+  related checks. [Link split costs](split-links.test.js) across existing
+  rows, search and confirm the exact IDs [on mobile](check_split_links.py)
+  and reopen the check if any part changes or goes missing.
 
 - [x] **WEB-07 · Recheck a price when its billing details change.**
   Keep the source and date of a rate with the saved plan. Mark a manual or

@@ -23,6 +23,13 @@
   const blankField = (row,key) => row[key] == null || row[key]==='';
   const onHold = row => !!row.previousRate;
   const expiredPrice = row => row.previousRate?.reason==='expired';
+  // A held price may belong to an earlier region. Never attach the old
+  // confirmation to the current location after a meter change.
+  function pairedLookup(row,region=row.region) {
+    if (row.previousRate?.primaryRegion) return 'Previous lookup · '+row.previousRate.primaryRegion+' primary meter with regional match';
+    return row.primaryRegion ? row.primaryRegion+' primary meter · regional match for '+region : '';
+  }
+  const pairGuidance='A Global primary meter requires a matching record for the selected region.';
   const issues = row => {
     const missing=fields.filter(key=>blankField(row,key));
     if (row.scopeIssue && !missing.length) missing.push('scope');
@@ -225,7 +232,7 @@
       if (filter==='expired' && !expiredPrice(r)) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||''].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||'',pairedLookup(r)].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
@@ -248,7 +255,9 @@
         <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}</div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
         <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${r.usageBasis==='combined'?qty(r.usage)+' combined for '+qty(r.quantity):qty(r.quantity)+' × '+qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
-        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?(r.previousRate.reason==='expired'?'expired · on hold':'on hold'):esc(r.source)}${r.bands?' · first tier':''}</small>${r.quoteRef?'<small>'+esc(r.quoteRef)+'</small>':''}${r.quoteUntil?'<small>Until '+esc(r.quoteUntil)+'</small>':''}${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
+        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?(r.previousRate.reason==='expired'?'expired · on hold':'on hold'):esc(r.source)}${r.bands?' · first tier':''}</small>
+          ${r.primaryRegion||r.previousRate?.primaryRegion?'<small>'+esc(pairedLookup(r))+'</small>':''}
+          ${r.quoteRef?'<small>'+esc(r.quoteRef)+'</small>':''}${r.quoteUntil?'<small>Until '+esc(r.quoteUntil)+'</small>':''}${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
         <td>${r.cost===null?`<button data-do="edit" class="incomplete">${issues(r)[0]==='scope'?'Review group':'Add '+issues(r).join(', ')}</button>${r.scopeIssue?'<small>'+esc(r.scopeIssue)+'</small>':''}`:`<b>${money(r.cost)}</b>${r.scope?'<small>Share of '+money(r.scopeCost)+'</small>':''}`}</td>
         <td><div class="table-actions">${action('edit','Edit')+action('copy','Duplicate')+action('remove','Remove')}</div></td>
       </tr>`;
@@ -535,7 +544,7 @@
   click('view-regions',regionalCosts);
   click('clear-region',()=>{regionFilter=null;page=0;table();$('search').focus();});
   window.addEventListener('beforeunload',e=>{if (dirty) {e.preventDefault();e.returnValue=true;}});
-  globalThis.PlannerUI={$,esc,qty,money,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,
+  globalThis.PlannerUI={$,esc,qty,money,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,pairedLookup,pairGuidance,
     current:()=>project,active:()=>active};
   render();
 })();

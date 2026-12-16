@@ -54,7 +54,7 @@ function browser() {
   const dependencies = [...source("plan-retail").matchAll(/require\(['"]\.\/(retail-[\w-]+)\.js['"]\)/g)];
   for (const file of [
     "plan-model", "catalog-compute", "catalog-network", "catalog-apps", "catalog-data",
-    "plan-services", ...dependencies.map(m => m[1]), "plan-retail"
+    "plan-regions", "plan-services", ...dependencies.map(m => m[1]), "plan-retail"
   ]) vm.runInContext(source(file), context, { filename: file });
   return context;
 }
@@ -74,7 +74,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.equal(web.url(request), uri.href);
     assert.equal(uri.origin + uri.pathname, "https://prices.azure.com/api/retail/prices");
     assert.equal(uri.searchParams.get("currencyCode"), "'USD'");
-    assert.equal(uri.searchParams.get("meterRegion"), "'primary'");
+    assert.equal(uri.searchParams.get("meterRegion"), r.regionalPair ? null : "'primary'");
     const filter = uri.searchParams.get("$filter");
     for (const [field, value] of Object.entries({
       armRegionName: r.zone === "Nonregional" ? "" : rows[i].region, priceType: "Consumption", serviceName: r.apiService,

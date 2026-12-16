@@ -78,10 +78,35 @@
     add(mysql, sku, "GB-month of backup", myApi, myApi + " Flexible Server Backup Storage", sku, sku + " Data Stored", "1 GB/Month");
   }
 
+  // https://azure.microsoft.com/en-us/pricing/details/documentdb/
+  // https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained
+  // The service bills General Purpose Storage by provisioned GiB. Match
+  // its exact API label, including the GB spelling, only for this product.
+  // A worker/coordinator vCore price cannot establish an M-series node.
+  rules.push(Object.freeze({
+    service:"DocumentDB", sku:"General Purpose Storage", unit:"GiB-month of data",
+    apiService:"Azure Cosmos DB", product:"Azure DocumentDB", apiSku:"General Purpose Storage",
+    meter:"General Purpose Storage Data Stored", apiUnit:"1 GB/Month",
+    usageNote:"Enter provisioned GiB-months per billed shard. Include charged standbys and count each replica in its own region."
+  }));
+
   // https://azure.microsoft.com/en-us/pricing/details/cosmos-db/
   // https://learn.microsoft.com/en-us/azure/cosmos-db/understand-your-bill
   // Serverless uses a different unit and replaces provisioned throughput.
   // Free tier and autoscale entry prices cannot price provisioned RU/s.
+  // A Global primary is usable only with its exact regional copy.
+  for (const [sku,apiSku,meter,storage] of [
+    ["Manual throughput, single write region","RUs","100 RU/s"],
+    ["Manual throughput, multiple write regions","mRUs","100 Multi-master RU/s"],
+    ["Transactional storage","RUs","Data Stored",true]
+  ]) rules.push(Object.freeze({
+    service:"Cosmos DB", sku, unit:storage?"GB-month of data":"100 RU/s-hour",
+    apiService:"Azure Cosmos DB", product:"Azure Cosmos DB", apiSku, meter,
+    apiUnit:storage?"1 GB/Month":"1/Hour", regionalPair:true,
+    usageNote:storage?
+      "Use billed GB-months for transactional data and indexes in this region. Check analytical storage and backup separately.":
+      "Count the highest provisioned RU/s each hour in blocks of 100. Price each region once using the account’s write mode. Exclude autoscale. Check free tier separately."
+  }));
   add("Cosmos DB", "Serverless", "million RUs", "Azure Cosmos DB",
     "Azure Cosmos DB serverless", "RUs", "1M RUs", "1M");
   add("Cosmos DB", "Analytical store", "GB-month of analytical data", "Azure Cosmos DB",

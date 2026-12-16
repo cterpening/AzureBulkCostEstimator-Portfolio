@@ -175,19 +175,20 @@
     const related=plan.rows.some(r=>r.parentService);
     const withBasis=plan.rows.some(r=>r.usageBasis);
     const evidence=plan.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt);
+    const paired=plan.rows.some(r=>r.primaryRegion);
     const quoted=plan.rows.some(r=>r.quoteRef || r.quoteUntil);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
       "Unit", "Quantity", withBasis ? "Monthly usage" : "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[])])];
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
         r.cost == null ? [r.previousRate?"Price held ("+r.previousRate.reason+")":r.scopeIssue||"Incomplete", "warning"] : r.scope ? "Group share" : "Priced", r.id,
-        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[])]);
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(paired?[r.primaryRegion||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[])]);
     }
     return sheet("Charges", "Monthly usage and costs", scoped?"Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price.":"Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[])], rows, true);
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[])], rows, true);
   }
   function changes(comparison) {
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
@@ -224,9 +225,11 @@
 
   // Uncompressed ZIP entries can exceed the reader's size limit if five
   // separate checks repeat the same owner across a 10,000-resource report.
-  function compactChecks(rows, items, snapshot) {
+  function compactChecks(rows, items, snapshot, linkIds) {
     const owners = new Map();
-    for (const {row,label,state,service,unit,link,reason,detail} of items) {
+    for (const item of items) {
+      const {row,label,state,service,unit,reason,detail}=item;
+      const link=linkIds(item).join(", ");
       if (!owners.has(row.id)) owners.set(row.id, {row,open:[],linked:[],excluded:[]});
       const meter = service === row.service ? unit : [service,unit].filter(Boolean).join(" · ");
       const charge = label + (meter ? " (" + meter + ")" : "");
@@ -241,7 +244,7 @@
     }
   }
 
-  function relatedCharges(review, previous) {
+  function relatedCharges(review, previous, linkIds) {
     const compact = review.total + (previous?.total || 0) > 10000;
     const columns = compact ?
       ["Resource", "Planner row ID", "Service", "Open checks", "Open charges and meters",
@@ -253,10 +256,10 @@
     const rows = [headings(columns)];
     const states = {open:["Open","attention"], linked:"Linked", excluded:"Excluded"};
     function include({items}, snapshot) {
-      if (compact) return compactChecks(rows, items, snapshot);
+      if (compact) return compactChecks(rows, items, snapshot, linkIds);
       for (const item of items) {
         rows.push([item.row.name, item.row.id, item.label, states[item.state], item.service, item.unit,
-          item.link || null, item.reason || null, item.detail === item.reason ? null : item.detail, item.hint, ...snapshot]);
+          linkIds(item).join(", ") || null, item.reason || null, item.detail === item.reason ? null : item.detail, item.hint, ...snapshot]);
       }
     }
     include(review, previous ? ["Current"] : []);
@@ -280,13 +283,13 @@
   function build(project, baseline = null) {
     const comparison = baseline == null ? null : model.compare(baseline, project);
     const plan = comparison ? comparison.after : model.calculate(project);
-    const {inspect} = globalThis.PlanReview || require("./plan-review.js");
+    const {inspect, linkIds} = globalThis.PlanReview || require("./plan-review.js");
     const review = inspect(plan.rows);
     const previous = comparison && inspect(comparison.before.rows);
     const sheets = { Summary: summary(plan, comparison, review, previous), Charges: charges(plan) };
     if (plan.pricingGroups) sheets["Pricing groups"]=pricingGroups(plan.pricingGroups);
     if (comparison) sheets.Comparison = changes(comparison);
-    if (review.total || previous?.total) sheets["Related charges"] = relatedCharges(review, previous);
+    if (review.total || previous?.total) sheets["Related charges"] = relatedCharges(review, previous, linkIds);
     const groups = locations().breakdown(plan, review);
     if (groups.length > 1) sheets["Regional costs"] = regionalCosts(groups);
     return assemble(sheets);
@@ -354,7 +357,7 @@
     const {entries,billing}=locations();
     const rows=[headings(["Region code","Display name","Cloud","Access","What to verify"])];
     for (const r of entries) rows.push([r.code,r.name,r.cloud,r.status||"Check offer",
-      r.cloud==="Public" ? "Confirm service availability, billing region and SKU." : "Verify the quote and subscription for this cloud."]);
+      r.cloud==="Public" ? "Confirm service availability, billing region and SKU." : "Use an authorized USD quote. Microsoft retail lookups cover Commercial Cloud only."]);
     for (const code of billing) rows.push([code,code,"Billing only","Offer-specific","Use only for a meter requiring this billing location."]);
     sheets.Regions=sheet("Regions","Azure region codes",
       "Choose an ARM region in Inventory. Availability depends on service, subscription and offer. The last entries are billing locations.",
@@ -481,6 +484,8 @@
       ["Original Microsoft meter from the lookup.", "Reference only. Use the original plan to retain verified prices."],
       ["Time the price was checked.", "To replace a lookup, clear matched meter, lookup time and offer expiration. Set Rate source to manual."],
       ["Offer expiration if supplied.", "Use a current offer even if this field is blank."]);
+    if (headers.includes("Primary meter region")) fields.push(
+      ["A Global primary was verified against the named region.", "Keep Region as the deployment region. Clear this field with the other lookup details for a manual rate."]);
     if (headers.includes("Manual entry UTC")) fields.push(
       ["Time a manual price was entered, if known.", "Use UTC text ending in Z. Clear this entry time for a new rate. Use Quote expires UTC for any deadline."]);
     if (headers.includes("Parent service")) fields.push(

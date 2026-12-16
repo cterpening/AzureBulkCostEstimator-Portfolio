@@ -102,7 +102,7 @@
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
-    let {source, checkedAt, validUntil, previousRate, matchedMeter}=row;
+    let {source, checkedAt, validUntil, previousRate, matchedMeter, primaryRegion}=row;
     let activeUntil=row.quoteUntil, confirmUsage=row.confirmUsage, savedTerms=hasQuote(row);
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
@@ -203,7 +203,8 @@
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=numeric('rate');
       return {id:row.id,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
-        matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,name:key('resource')||charge,
+        matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,
+        primaryRegion:rate!==null && source==='lookup'?primaryRegion:undefined,name:key('resource')||charge,
         region:row.region===key('region')?row.region:PlanRegions.canonical(key('region')),sku:key('sku'),
         quantity:numeric('quantity'),usage:numeric('usage'),usageBasis:key('usage-basis'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
         rate,source:rate===null?'missing':source==='missing'?'manual':source,
@@ -231,7 +232,7 @@
       const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date',imported:'Imported price needs review',unverified:'Saved price details could not be confirmed'};
       const message=prior?`${why[prior.reason]}. Previous ${prior.source} price of $${qty(prior.rate)}${prior.bands?' plus tiers '+prior.bands:''} is excluded. Check the meter and enter a current price.`:
         checkedAt?`${source==='lookup'?'Lookup':'Price entered'} · ${checkedAt}${matchedMeter?' · Meter '+matchedMeter:''}`:'';
-      text('price-note',[message,quoteNote(prior||candidate)].filter(Boolean).join(' · '));
+      text('price-note',[message,PlannerUI.pairedLookup(candidate),quoteNote(prior||candidate)].filter(Boolean).join(' · '));
       $('price-note').classList.toggle('issues',!!prior);
       try {
         checkQuote(candidate,candidate.rate);
@@ -260,7 +261,7 @@
         }
       }
       clearTerms();
-      $('rate').value='';$('bands').value='';source='missing';matchedMeter=checkedAt=validUntil=undefined;
+      $('rate').value='';$('bands').value='';source='missing';matchedMeter=primaryRegion=checkedAt=validUntil=undefined;
       $('json-rate').value=''; $('rate-file').value='';
     }
     const methods={runtime:['Hours per day','Active days',8,22],daily:['Units per day','Days per month',1,30],
@@ -412,7 +413,8 @@
         const why=row.meterId?'Exact meter ID':vm?'Linux VM · hourly':
           `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}`;
         const grant=offer?.usageNote || PlanRetail.allowance(offer);
-        text('lookup-status',[why+'.',grant,'Open the filtered query at Microsoft and paste the fresh, complete JSON response.'].filter(Boolean).join(' '));
+        const pair=!row.meterId && offer?.regionalPair && PlannerUI.pairGuidance;
+        text('lookup-status',[why+'.',grant,pair,'Open the filtered query at Microsoft and paste the fresh, complete JSON response.'].filter(Boolean).join(' '));
         $('vm-url').disabled=false;
       } catch(e) {
         text('lookup-status',e.message);
@@ -455,7 +457,7 @@
           }
           $('quote-confirm').checked=false;
           pricedScope=key('scope');
-          source='manual';matchedMeter=previousRate=validUntil=undefined;
+          source='manual';matchedMeter=primaryRegion=previousRate=validUntil=undefined;
           checkedAt=numeric('rate')===null?undefined:new Date().toISOString();
         }
         preview();
@@ -476,6 +478,7 @@
         if (field!==$('rate') || file!==$('rate-file').files[0]) return;
         const quote=PlanRetail.read(get(),data);
         matchedMeter=quote.matchedMeter;
+        primaryRegion=quote.primaryRegion;
         pricedScope=key('scope');
         $('tier-note').hidden=true;
         $('bands').value=quote.bands||'';
@@ -606,7 +609,7 @@
               pricesSet++;
               if (hasQuote(r.previousRate||r)) quoteChanges++;
               next.source='manual';next.checkedAt=now;
-              delete next.validUntil;delete next.previousRate;delete next.matchedMeter;
+              delete next.validUntil;delete next.previousRate;delete next.matchedMeter;delete next.primaryRegion;
               if (terms.quoteRef) next.quoteRef=terms.quoteRef;
               else delete next.quoteRef;
               if (terms.quoteUntil) next.quoteUntil=terms.quoteUntil;

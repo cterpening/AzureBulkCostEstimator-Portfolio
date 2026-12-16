@@ -115,6 +115,10 @@
     if (choice==='Custom meter' && !m.guide) row.service=base.service;
     if (m.suppliedUnit) row.unit=m.suppliedUnit;
     if (region && !row.region && !locations.fixedLocation(row)) row.region=region;
+    // An offer chosen in this dialog belongs only to its original billing
+    // dimensions. A new service or default location needs a new decision.
+    const offered=!!m.offer && m.offer.key===offerKey(row);
+    if (offered) row.sku=m.offer.sku;
     const standard=Object.hasOwn(services,row.service) &&
       (row.unit===services[row.service][0] || !!reviewApi.alternative(row));
     const check=standard && Object.hasOwn(countChecks,row.service) ? countChecks[row.service] : '';
@@ -125,7 +129,48 @@
       if (name.length<=128) row.name=name;
       row.quantity=null;
     }
-    return {row,check,standard,needsUnit};
+    return {row,check,standard,needsUnit,offered};
+  }
+
+  function offerKey(row) {
+    if (row.sku || row.meterId || !row.region || !row.unit || row.rate!==null) return null;
+    return JSON.stringify([row.service,row.unit,row.region,row.scope||""]);
+  }
+  function listOffers(row) {
+    if (!offerKey(row)) return [];
+    const retail=globalThis.PlanRetail || require('./plan-retail.js');
+    return retail.options(row.service).filter(rule=>{
+      if (rule.unit!==row.unit) return false;
+      try { retail.request({...row,sku:rule.sku}); return true; }
+      catch { return false; }
+    });
+  }
+  // A list has no usage to convert. Choose only a compatible SKU. Even
+  // when one offer matches, leave pricing groups and rates for review.
+  function offerTargets(draft,choices,region,index) {
+    const eligible=i=>{
+      const match=draft.matches[i], choice=choices.get(match.number);
+      if (match.unresolved && !choice) return null;
+      return offerKey(resolve(draft,i,choice?.service,region).row);
+    };
+    const key=eligible(index);
+    if (!key) return [];
+    const lines=[];
+    for(let i=0;i<draft.rows.length;i++) if (eligible(i)===key) lines.push(i);
+    return lines;
+  }
+  function chooseOffer(draft,choices,region,index,sku,all=false) {
+    const match=draft.matches[index];
+    const {row}=resolve(draft,index,choices.get(match.number)?.service,region);
+    const key=offerKey(row);
+    if (!key || (match.unresolved && !choices.has(match.number)) ||
+        !listOffers(row).some(rule=>rule.sku===sku)) throw Error("Review this line and choose a compatible SKU.");
+    const targets=all ? offerTargets(draft,choices,region,index) : [index];
+    // Share only this decision across the chosen lines. A later selection
+    // of the same SKU is independent when undoing a batch.
+    const offer=Object.freeze({key,sku});
+    for (const i of targets) draft.matches[i].offer=offer;
+    return targets.length;
   }
 
   // IDs persist for as long as the same input line stays in the paste
@@ -172,6 +217,6 @@
     return {...sheet,review};
   }
 
-  globalThis.PlanSheet=Object.freeze({prepare,resolve,build,inventory,identify,search,typeCount:types.size});
+  globalThis.PlanSheet=Object.freeze({prepare,resolve,build,inventory,identify,search,listOffers,offerTargets,chooseOffer,typeCount:types.size});
   if (typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanSheet;
 })();

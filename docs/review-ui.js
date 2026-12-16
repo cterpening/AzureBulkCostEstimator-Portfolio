@@ -4,13 +4,13 @@
   const {$,esc,qty,text,click,dialog,error,modal,current,commitRows,id,issues}=PlannerUI;
   const api=PlanReview;
   const targetLimit=80;
-  const hasDecision=item=>!!(item.link || item.reason || item.retired);
+  const hasDecision=item=>!!(item.link || item.links || item.reason || item.retired);
   const describe=row=>[row.name,row.region,row.sku,row.id].filter(Boolean).join(' · ');
   const terms=input=>$(input).value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const reference=row=>[row.service,row.unit,row.region,row.sku,row.origin,row.id].filter(Boolean).join(' · ');
 
   function show() {
-    let review, filtered, selected, position=0, targets, batch, regional, references, byID;
+    let review, filtered, selected, position=0, targets, batch, regional, references, byID, split;
     const initial=api.inspect(current().rows);
     function present(data,filters,anchor,message='') {
       review=data;
@@ -20,9 +20,9 @@
       const services=new Set();
       for (const item of review.items) {
         services.add(item.row.service);
-        if (item.state==='linked') {
-          if (!references.has(item.link)) references.set(item.link,[]);
-          references.get(item.link).push(item);
+        for (const key of api.linkIds(item)) {
+          if (!references.has(key)) references.set(key,[]);
+          references.get(key).push(item);
         }
       }
       dialog('Review related charges',`
@@ -76,7 +76,7 @@
       filtered=review.items.filter(item=>{
         if (pending && item.state!=='open' || service && item.row.service!==service) return false;
         if (!query.length) return true;
-        const haystack=[describe(item.row),item.row.service,item.row.origin,item.label,item.service,item.unit,item.link].join(' ').toLowerCase();
+        const haystack=[describe(item.row),item.row.service,item.row.origin,item.label,item.service,item.unit,...api.linkIds(item)].join(' ').toLowerCase();
         return query.every(word=>haystack.includes(word));
       });
       const index=anchor && filtered.findIndex(i=>i.row.id===anchor.row.id && i.label===anchor.label);
@@ -88,6 +88,7 @@
       if (!afterSave) $('review-saved').hidden=true;
       position=index;
       selected=filtered[position];
+      split=null;
       $('review-nav').hidden=!selected;
       $('review-prev').disabled=position===0;
       $('review-next').disabled=position+1>=filtered.length;
@@ -102,7 +103,7 @@
         $('review-detail').innerHTML=`<p class="help-box">${empty}</p>`;
         return;
       }
-      const {row,label,unit,service,hint,state,detail,link,reason}=selected;
+      const {row,label,unit,service,hint,state,detail,reason}=selected;
       targets=selected.retired?[]:current().rows.filter(r=>api.matches(selected,r));
       // A changed meter can reopen a previous decision. Keep that evidence
       // for individual review even when the rest of a batch is excluded.
@@ -110,7 +111,6 @@
         i.row.service===row.service && i.label===label);
       regional=batch.filter(i=>i.row.region===row.region);
       const sharedLabel=qty(regional.length)+' matching '+row.service+' rows '+(row.region?'in '+row.region:'with no region');
-      const target=byID.get(link);
       const atLimit=current().rows.length>=10000;
       const status={open:'Pending',linked:'Linked',excluded:'Excluded'}[state];
       const source=globalThis.PlanChargeGuides?.[row.service]?.source || PlanServices.profiles[row.service]?.url;
@@ -128,7 +128,6 @@
         <div id="review-current" class="${state==='open' && hasDecision(selected)?'issues':''}">
           <strong>${status}</strong> · ${esc(detail)}
           ${reason && state!=='excluded'?`<small>Recorded reason · ${esc(reason)}</small>`:''}
-          ${link?`<small>Row reference · ${target?esc(describe(target)):esc(link)+' · unavailable'}</small>`:''}
           <div id="review-reference"></div>
         </div>
         <small id="review-overlap">${selected.retired?'The starting meter changed. Clear this previous decision to finish reviewing it.':targets.length?
@@ -138,6 +137,7 @@
         <label>Decision<select id="review-action">
           <option value="">Choose an action…</option>
           ${selected.retired?'':`<option value="link" ${targets.length?'':'disabled'}>Link an existing row</option>
+          <option value="split" ${targets.length>=2?'':'disabled'}>Link multiple existing rows</option>
           <option value="draft" ${atLimit?'disabled':''}>Add a linked draft</option>
           <option value="exclude">Exclude with a reason</option>`}
           ${hasDecision(selected)?'<option value="reset">Clear this decision</option>':''}
@@ -152,6 +152,7 @@
             <span>This one charge covers all ${esc(sharedLabel)} in the current review. Link them to this row.</span>
           </label>
         </div>
+        <div id="review-split" hidden></div>
         <div id="review-draft" hidden>
           <small>Add one unpriced row for ${esc(service)} in ${esc(unit)}. Enter quantity, usage and price in the plan.</small>
           <label class="inline issues" ${targets.length?'':'hidden'}><input type="checkbox" id="review-duplicate">I checked the compatible rows and need a separate charge.</label>
@@ -178,17 +179,27 @@
     }
 
     function describeTarget(row) {
-      const others=(references.get(row.id)||[]).filter(i=>i.row.id!==selected.row.id || i.label!==selected.label);
+      const others=(references.get(row.id)||[]).filter(i=>i!==selected);
       const note=others.length?
-        `<small class="issues">Also linked from ${qty(others.length)} other ${others.length===1?'review':'reviews'}, including ${esc(others[0].row.name)} · ${esc(others[0].row.id)}. Confirm this row covers the shared usage once.</small>`:'';
-      return `<small>${esc(row.service)} · ${esc(row.unit)} · quantity ${qty(row.quantity)} · ${issues(row).length?'Inputs pending':'Rate entered'}</small>`+note;
+        `<small class="issues">Also referenced by ${qty(others.length)} other ${others.length===1?'review':'reviews'}, including ${esc(others[0].row.name)} · ${esc(others[0].row.id)}. Confirm this row covers the shared usage once.</small>`:'';
+      return `<small>${esc(row.service)} · quantity ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${row.usageBasis==='combined'?'combined':'each'} · ${issues(row).length?'Inputs pending':'Rate entered'}</small>`+note;
     }
 
     function refreshPrices() {
       if (!selected) return;
       byID=new Map(current().rows.map(row=>[row.id,row]));
-      const linked=byID.get(selected.link), chosen=byID.get($('review-target').value);
-      $('review-reference').innerHTML=linked?describeTarget(linked):'';
+      $('review-reference').innerHTML=api.linkIds(selected).map(key=>{
+        const row=byID.get(key);
+        if (!row) return `<small>Row reference · ${esc(key)} · unavailable</small>`;
+        const note=selected.retired || api.matches(selected,row)?'':' · incompatible';
+        return `<div><small>Row reference · ${esc(describe(row))}${note}</small>${describeTarget(row)}</div>`;
+      }).join('');
+      if (split && !$('review-split').hidden) split.render();
+      previewTarget();
+    }
+
+    function previewTarget() {
+      const chosen=byID.get($('review-target').value);
       $('review-selected').innerHTML=chosen?
         `<strong>${esc(describe(chosen))}</strong>`+describeTarget(chosen):'';
     }
@@ -211,11 +222,131 @@
       validate();
     }
 
+    // Keep selections by planner ID. Only the current page needs DOM nodes.
+    function splitPicker() {
+      const index=new Map(targets.map(row=>{
+        const region=PlanRegions.find(row.region)?.name || '';
+        return [row.id,(describe(row)+' '+region).toLowerCase()];
+      }));
+      const previous=api.linkIds(selected);
+      const chosen=new Set(previous.filter(key=>index.has(key)));
+      const lost=previous.length-chosen.size;
+      const size=6;
+      let matches, page=[], offset=0, reviewing=false;
+      $('review-split').innerHTML=`
+        <small>Choose at least two rows that together cover this charge. Each row keeps its own inputs and counts once in the plan.</small>
+        ${lost?`<small class="issues">${qty(lost)} previous ${lost===1?'row is':'rows are'} unavailable or incompatible. Only compatible rows are selected.</small>`:''}
+        <label id="split-find">Find compatible rows<input type="search" id="split-search" placeholder="Name, region, SKU or planner ID"></label>
+        <div class="bar split-tools">
+          <strong id="split-count" role="status"></strong>
+          <button type="button" class="text-button" id="split-review">Review selected</button>
+          <button type="button" class="text-button" id="split-clear">Clear selection</button>
+        </div>
+        <div id="split-list" role="group" aria-label="Compatible rows"></div>
+        <div class="bar split-tools">
+          <button type="button" class="btn" id="split-prev">‹ Previous</button>
+          <small id="split-range" role="status"></small>
+          <button type="button" class="btn" id="split-next">Next ›</button>
+        </div>
+        <small class="issues" id="split-warning" hidden></small>
+        <label class="inline"><input type="checkbox" id="split-confirm">
+          <span>I checked all selected rows, including those on other pages, for missing or overlapping usage.</span>
+        </label>`;
+
+      function count() {
+        const hidden=chosen.size-page.filter(key=>chosen.has(key)).length;
+        text('split-count',qty(chosen.size)+' selected'+(hidden?' · '+qty(hidden)+' outside this page':''));
+        $('split-clear').disabled=$('split-review').disabled=!chosen.size;
+      }
+      function render() {
+        offset=Math.max(0,Math.min(offset,(Math.ceil(matches.length/size)-1)*size));
+        page=matches.slice(offset,offset+size);
+        $('split-list').innerHTML=page.map(key=>{
+          const row=byID.get(key);
+          return `<label class="inline"><input type="checkbox" value="${esc(key)}" ${chosen.has(key)?'checked':''}>
+            <span><strong>${esc(describe(row))}</strong>${describeTarget(row)}</span></label>`;
+        }).join('') || '<small>No compatible rows match. Try another name or ID.</small>';
+        $('split-list').scrollTop=0;
+        text('split-range',page.length?`${qty(offset+1)}–${qty(offset+page.length)} of ${qty(matches.length)}`:'0 matches');
+        $('split-prev').disabled=!offset;
+        $('split-next').disabled=offset+size>=matches.length;
+        count();
+      }
+      function search() {
+        offset=0;
+        $('split-find').hidden=reviewing;
+        text('split-review',reviewing?'Back to matches':'Review selected');
+        if (reviewing) matches=[...chosen];
+        else {
+          const query=terms('split-search'), exact=$('split-search').value.trim();
+          matches=[];
+          if (index.has(exact)) matches.push(exact);
+          for (const [key,value] of index) {
+            if (key!==exact && query.every(word=>value.includes(word))) matches.push(key);
+          }
+        }
+        render();
+      }
+      function changed() {
+        $('split-confirm').checked=false;
+        let message='';
+        if (selected.state==='linked' && chosen.size===previous.length && previous.every(key=>chosen.has(key))) {
+          message='These rows are already linked. Change the selection to update this decision.';
+        } else if (chosen.size>=2) {
+          // Check the exact serialized decision limit against this owner and
+          // its targets without copying the entire inventory on every click.
+          const links=[...chosen];
+          try {
+            api.apply([selected.row,...links.map(key=>byID.get(key))],
+              [{id:selected.row.id,label:selected.label,links}]);
+          } catch (e) { message=e.message; }
+        }
+        $('split-confirm').disabled=chosen.size<2 || !!message;
+        $('split-warning').hidden=!message;
+        text('split-warning',message);
+        count();
+        validate();
+      }
+      $('split-list').onchange=e=>{
+        const {value,checked}=e.target;
+        if (checked) chosen.add(value);
+        else chosen.delete(value);
+        if (reviewing) {
+          if (!chosen.size) {reviewing=false;search();}
+          else {matches=[...chosen];render();}
+          $(reviewing?'split-review':'split-search').focus();
+        }
+        changed();
+      };
+      $('split-search').oninput=search;
+      $('split-search').onkeydown=e=>{if(e.key==='Enter') e.preventDefault();};
+      $('split-confirm').onchange=validate;
+      click('split-prev',()=>{offset-=size;render();});
+      click('split-next',()=>{offset+=size;render();});
+      click('split-review',()=>{reviewing=!reviewing;search();});
+      click('split-clear',()=>{
+        chosen.clear();
+        reviewing=false;
+        $('split-search').value='';
+        search();
+        changed();
+        $('split-search').focus();
+      });
+      search();
+      changed();
+      return {chosen,render};
+    }
+
     function actionChanged() {
       const action=$('review-action').value;
-      for (const choice of ['link','draft','exclude']) $('review-'+choice).hidden=choice!==action;
-      $('review-retained').hidden=!action || !selected.link && action!=='reset';
+      for (const choice of ['link','split','draft','exclude']) $('review-'+choice).hidden=choice!==action;
+      $('review-retained').hidden=!action || !api.linkIds(selected).length && action!=='reset';
       $('review-batch').checked=$('review-duplicate').checked=$('review-share').checked=$('review-many').checked=false;
+      if (action==='split') {
+        if (split) split.render();
+        else split=splitPicker();
+        $('split-confirm').checked=false;
+      }
       if (action==='link') searchTargets();
       else validate();
     }
@@ -229,7 +360,11 @@
         const link=$('review-target').value;
         $('review-share').disabled=!link;
         ready=!!link && (selected.state!=='linked' || selected.link!==link);
-        refreshPrices();
+        previewTarget();
+      }
+      if (action==='split' && split) {
+        title=split.chosen.size>=2?'Link '+qty(split.chosen.size)+' rows':'Link rows';
+        ready=!$('split-confirm').disabled && $('split-confirm').checked;
       }
       if (action==='draft') {
         title=$('review-many').checked?'Add '+qty(regional.length)+' drafts':'Add draft';
@@ -256,7 +391,7 @@
       const owners=action==='exclude' && $('review-batch').checked && batch.length>1?batch:
         multiple && regional.length>1?regional:[selected];
       const changes=owners.map(item=>{
-        const choice=action==='link'?{link:$('review-target').value}:action==='draft'?{add:id()}:
+        const choice=action==='link'?{link:$('review-target').value}:action==='split'?{links:[...split.chosen]}:action==='draft'?{add:id()}:
           action==='exclude'?{reason:$('review-reason').value.trim()}:{reset:true};
         return {id:item.row.id,label:item.label,...choice};
       });
@@ -272,6 +407,7 @@
       const filters={mode:$('review-filter').value,service:$('review-service').value,search:$('review-search').value};
       const scroll=modal.scrollTop;
       const message=action==='link'?'Linked the existing row. The row count is unchanged.':
+        action==='split'?`Linked ${qty(split.chosen.size)} existing rows. The row count is unchanged.`:
         action==='draft'?`Added ${qty(owners.length)} linked ${owners.length===1?'draft':'drafts'}. Complete their inputs in the plan.`:
         action==='reset'?'Decision cleared. All charge rows were kept.':
         owners.length>1?`Excluded ${qty(owners.length)} matching charges.`:'Excluded this charge.';

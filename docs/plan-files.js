@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
+        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -46,7 +46,7 @@
   function basis(row) {
     return [row.service, row.region, row.sku, row.unit, row.meterId ?? null,
       row.matchedMeter ?? null, row.rate, row.checkedAt ?? null, row.validUntil ?? null,
-      ...(row.scope ? [row.scope, row.bands ?? null] : [])];
+      ...(row.scope ? [row.scope, row.bands ?? null] : []), ...(row.primaryRegion ? [row.primaryRegion] : [])];
   }
 
   function consistentLookup(row, saved) {
@@ -58,6 +58,7 @@
       retail.request(row);
       retail.checkScope(row);
       const rule = !row.meterId && retail.options(row.service).find(r => r.sku === row.sku && r.unit === row.unit);
+      if (row.primaryRegion && !rule?.regionalPair) return false;
       if ((row.rate === 0) !== !!rule?.freeFirst) return false;
       if (rule?.thresholds || row.bands) {
         if (!row.matchedMeter || !rule?.thresholds || !row.bands) return false;
@@ -229,10 +230,11 @@
       if (!byId.has(id)) byId.set(id, { open: 0, linked: 0, excluded: 0, details: [] });
       const entry = byId.get(id);
       entry[item.state]++;
-      const explanation = item.state === "linked" ? "linked to " + item.link
+      const targets = review.linkIds(item).join(", ");
+      const explanation = item.state === "linked" ? "linked to " + targets
         : item.state === "excluded" ? "excluded because " + item.reason
         : "open" + (item.detail ? " (" + item.detail + ")" : "") +
-          (item.link ? " · prior link " + item.link : "") + (item.reason ? " · prior reason " + item.reason : "");
+          (targets ? " · prior link " + targets : "") + (item.reason ? " · prior reason " + item.reason : "");
       entry.details.push(item.label + " — " + explanation);
     }
     return { summary, byId };
@@ -256,6 +258,7 @@
     ];
     if (current.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt)) {
       columns.push("RetailMeterID","MatchedMeterID","PriceCheckedUTC","OfferEndsUTC");
+      if (current.rows.some(r=>r.primaryRegion)) columns.push("PrimaryMeterRegion");
     }
     const quoted = r => r.quoteRef || r.quoteUntil;
     if (current.rows.some(quoted) || comparison?.before.rows.some(quoted)) columns.push("QuoteReference","QuoteExpiresUTC");
@@ -287,7 +290,7 @@
         Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
         UsageBasis: row.usageBasis || "each", GrossUnits: row.gross, BilledUnits: row.billed,
         PricingGroup: row.scope, AdditionalTiers: row.bands,
-        ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
+        ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter, PrimaryMeterRegion: row.primaryRegion,
         PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil, QuoteReference:row.quoteRef, QuoteExpiresUTC:row.quoteUntil,
         Status: row.previousRate ? "Price held ("+row.previousRate.reason+")" : row.scopeIssue || (missing.length ? "Missing " + missing.join(" and ") : row.scope ? "Group share" : "Priced"),
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
@@ -347,6 +350,7 @@
       "Usage each", "Included units", "USD per unit", "Rate source", "Planner row ID"];
     const rows = inputs(project).rows;
     const evidence=includeRates === true && rows.some(row=>row.source==="lookup" && row.checkedAt);
+    const paired=evidence && rows.some(row=>row.primaryRegion);
     const manualDate=includeRates === true && rows.some(row=>row.source==="manual" && row.checkedAt);
     const quoteColumns=offerColumn || includeRates===true && rows.some(row=>row.quoteRef || row.quoteUntil);
     const related=rows.some(row=>row.parentService);
@@ -354,6 +358,7 @@
     const includeMeter = offerColumn || evidence || rows.some(row => row.meterId);
     if (includeMeter) headers.push("Retail meter ID");
     if (evidence) headers.push("Matched meter ID","Lookup checked UTC","Offer ends UTC");
+    if (paired) headers.push("Primary meter region");
     if (manualDate) headers.push("Manual entry UTC");
     if (related) headers.push("Parent service");
     if (scoped) headers.push("Pricing group","Additional tiers");
@@ -373,6 +378,7 @@
       if (includeMeter) record.push(row.meterId || "");
       if (evidence) record.push(...(row.source==="lookup" ?
         [row.matchedMeter || "",row.checkedAt || "",row.validUntil || ""] : ["","",""]));
+      if (paired) record.push(row.primaryRegion || "");
       if (manualDate) record.push(row.source==="manual" ? row.checkedAt || "" : "");
       if (related) record.push(row.parentService || "");
       if (scoped) record.push(row.scope || "",rate !== null ? row.bands || "" : "");

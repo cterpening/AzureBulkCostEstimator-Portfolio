@@ -22,7 +22,7 @@ unit, price input and outstanding cost checks for every guide.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
 - **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 124 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 125 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -39,9 +39,10 @@ New service | | Example SKU | 1K requests
 ```
 
 1. Use **Find a service** to append more lines. You can also paste unlisted names directly. For each line, the builder preserves the original text in Excel. Long labels up to 128 characters go in Resource name.
-2. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Use separate rows for different meters and a pricing group for shared monthly bands. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
-3. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
-4. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
+2. Supply a region or use the default for blank locations. Select **Choose SKU** on a matching line to search offers for the same unit. Select one line or explicitly apply to matching blank SKUs across all pages. The choice respects region and pricing group and skips explicit meter IDs. **Clear SKU** removes one choice. **Undo batch** clears remaining choices from that selection across pages. Downloading the sheet still leaves usage and prices blank.
+3. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Use separate rows for different meters and a pricing group for shared monthly bands. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
+4. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
+5. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
 5. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
 
 The name index uses [Microsoft FinOps toolkit v15](https://github.com/microsoft/finops-toolkit/releases/tag/v15) under its [MIT notice](docs/NOTICE.txt). It contains names and mappings only. To regenerate it, run `python build_azure_names.py`. The script verifies both release files by SHA-256. Search and workbook creation run locally.
@@ -72,6 +73,7 @@ The picker accepts region names and ARM codes. For example, `East US 2` becomes 
 
 - The [public cloud list](https://learn.microsoft.com/en-us/azure/reliability/regions-list) contains 60 entries, including eight restricted and two preview locations in this snapshot.
 - There are also three [US Government](https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-welcome), two [US DoD](https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-overview-dod) and six [China](https://learn.microsoft.com/en-us/azure/china/overview-regions) entries. The [Azure SDK](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/AzureLocation.cs) supplies codes missing from those tables.
+- The [Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices#api-property-details) covers Commercial Cloud only. For the 11 Government, DoD and China entries use an authorized USD quote. The planner keeps these rows in your inventory and excludes them from retail requests.
 - Listings do not establish subscription access, feature support or price availability. Verify the offer in the correct cloud. Keep a missing or mismatched rate open until you have a matching response or an authorized USD quote. Global, Zone 1 and Nonregional identify billing scopes separately.
 
 The paste default fills blank regions on starting rows. Same-service add-ons inherit the parent region. Check other services separately. In an existing plan, **Set regions** starts with missing regions only. A change covers every page of the current inventory filter. Select a service or source region to narrow the selection. Confirm before overwriting assigned regions. The planner protects fixed billing locations and blocks changes that split a pricing group. It holds previous prices on affected rows until you confirm new ones.
@@ -83,6 +85,7 @@ The paste default fills blank regions on starting rows. Same-service add-ons inh
 Use **Review charges** to resolve open checks. For example, four VMs and four managed disks can be two rows. Link the VM disk check to the existing disk row. Linking never adds its cost a second time. If one charge covers several rows, explicitly confirm that shared scope for the filtered matches. Check quantities and eligibility first.
 
 - **Link an existing row** lists rows with a compatible service and unit. Check the region, SKU and usage. A link can point to an unpriced row, which still needs input.
+- **Link multiple existing rows** when a charge spans several SKUs, such as OS and data disks. Search by name, region, SKU or row ID. Review the selected rows and confirm the full set. Linking keeps each cost on its original row. Removing or changing a linked meter reopens the check.
 - **Add a linked draft** creates a separate unpriced charge. Add one per matching row only for genuinely separate usage. Link and draft batches cover pending matches in the same region with no prior decision. Existing charges stay in the plan when a decision changes.
 - **Exclude with a reason** records why this meter does not apply. The optional batch action covers matching undecided checks across the review filters. Keep private details out of reasons.
 - **Clear this decision** returns the check to pending. A deleted target, changed quantity, new pricing group or changed meter details can also reopen a review. Confirm links after filling a draft quantity. Renames, readings and rate edits preserve decisions.
@@ -100,6 +103,8 @@ The dashboard keeps priced subtotals separate from the review count. While check
 An input sheet opened in an empty planner creates a new plan without the old budget, baseline or withheld prices. Cost reports are separate snapshots. Use **Export** for those.
 
 ### Record a manual quote
+
+To replace a lookup in a priced input sheet, clear **Matched meter ID**, **Lookup checked UTC**, **Primary meter region** if present, and **Offer ends UTC**. Set **Rate source** to **manual** and enter the verified USD rate.
 
 In the editor or **Bulk edit**, enter a USD price and expand **Manual quote details**. Use a short, non-sensitive reference and an optional expiry. On the editable sheet, use **Quote reference** and **Quote expires UTC**. Enter the exact UTC instant as text, for example `2030-06-01T00:00:00Z`. Verify the time zone and the last valid instant with the issuer.
 
@@ -191,13 +196,29 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,131 SKU and unit combinations for 118 guides plus six Linux VM compute guides. Of the 135 guides, 109 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other 11, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,135 SKU and unit combinations for 119 guides plus six Linux VM compute guides. Of the 135 guides, 110 have a lookup for the starting unit. Another 15 support another unit or a separate charge. For the other 10, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a Managed Redis quote should cover the selected availability mode and node count. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
 - **Add related charges** keeps the selected Azure Files, Front Door, Managed Grafana and SignalR tiers on matching drafts. Enter quantities and usage separately. A generated line has no price until you verify it.
 
 For an [Azure Files provisioned v2](https://azure.microsoft.com/en-us/pricing/details/storage/files/) example, paste `1 Azure Files | eastus | Provisioned v2, SSD LRS (730 h)`. Select the applicable performance, snapshot and soft deletion charges. Divide each actual hourly usage sum by 730 for these offers. For instance, 100 GiB provisioned for 365 hours is 50 GiB-months. The planner multiplies the hourly price by 730. Deduct eligible performance allowances per share before combining usage. Keep transfer charges separate.
+
+### Price Cosmos DB across regions
+
+Paste these rows for one account with a single write region and a replica in a second region.
+
+```text
+Cosmos DB | eastus | Manual throughput, single write region
+Cosmos DB | westus | Manual throughput, single write region
+Cosmos DB | eastus | Transactional storage | GB-month of data
+Cosmos DB | westus | Transactional storage | GB-month of data
+```
+
+- For 800 RU/s provisioned for 720 hours, confirm **Quantity** as 8 blocks and **Usage each** as 720 hours on each throughput row. That is 5,760 block-hours in each region. For changing capacity use the [highest provisioned throughput in each hour](https://learn.microsoft.com/en-us/azure/cosmos-db/understand-your-bill). Choose **Manual throughput, multiple write regions** only for accounts with that write mode.
+- Enter the billed GB-months of data and indexes for each region once. Check free tier, backup, transfer and analytical storage separately. Use a verified quote for autoscale. Serverless uses consumed request units.
+- Keep the deployment region on the row. When Microsoft returns a regional copy, the planner requires the matching **Global** primary in the same response, with the same meter ID, price, validity dates and billing dimensions. A Global record alone leaves the charge unpriced. Priced workbooks show **Primary meter region** where this applies.
+- [Azure DocumentDB](https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained) uses different meters. Enter General Purpose Storage in provisioned GiB-months for each billed shard, including any billed standbys. Use a verified quote for node-hours and check replica regions separately.
 
 ### Estimate Fabric capacity across workspaces
 
@@ -268,7 +289,7 @@ Use **Load results** in the same plan to open `.price-cache/azure-results.json`.
 
 ### Price checks and limits
 
-- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, unrecognized or incomplete pricing bands, incomplete responses, incompatible offers and rates that cannot be represented exactly. If Microsoft also returns a nonprimary record for the same meter ID, dimensions and tier, only the matching primary can be used. Multiple primary records for a flat price still block the lookup. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
+- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, unrecognized or incomplete pricing bands, incomplete responses, incompatible offers and rates that cannot be represented exactly. If Microsoft also returns a nonprimary record for the same meter ID, dimensions and tier, only the matching primary can be used. Multiple primary records for the same flat price and region block the lookup. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
 - A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
 - A retail lookup expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
 - Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history. The planner compares saved lookups against their original meter details, rates and dates. Changed or missing details, including lookups saved before this check was added, require review. This check helps catch accidental edits. Use only trusted files.
@@ -307,6 +328,8 @@ With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from th
 node --test
 python -m unittest -q test_setup_prices
 ```
+
+For a separate 10,000-row calculation and file check per guide, run `node check_inventories.js` for all 135 or `node check_inventories.js "Cosmos DB"` for one. These offline checks use fictional quotes and include expiry, saved plans and reordered CSV returns.
 
 Two additional Chromium checks use generated inputs by default. Run `python check_vm_trace.py` and `python check_deployments.py`. Add `--live` to read a bounded prefix of the [Azure VM trace](https://github.com/Azure/AzurePublicDataset/blob/master/AzurePublicDatasetV2.md) or two pinned [Microsoft quickstarts](BACKLOG.md#large-public-examples-for-web-01-through-web-09). Only test inputs reach the offline planner. The deployment check tests selected declarations and keeps unresolved quantities blank. It does not deploy resources.
 

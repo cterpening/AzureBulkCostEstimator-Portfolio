@@ -16,10 +16,12 @@ from check_bulk_regions import run_regions
 from check_capacity_offers import run_capacity_offers
 from check_catalog import run_catalog, run_mixed_inventory
 from check_companions import run_companions
+from check_cosmos import run_cosmos
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
 from check_fabric import run_fabric
 from check_groups import run_groups
+from check_list_offers import run_list_offers
 from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
 from check_price_search import run_price_search
@@ -29,6 +31,7 @@ from check_quote_inventory import run_quote_inventory
 from check_retail import run_retail
 from check_reviews import run_reviews
 from check_sheet import run_sheet
+from check_split_links import run_split_links
 from check_usage import run_usage
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
@@ -74,6 +77,9 @@ with sync_playwright() as p:
     run_repricing(new, upload, download, submit)
     run_usage(new, upload, download, submit)
     run_reviews(new, upload, download, submit)
+    run_split_links(new, upload, download, submit)
+    run_cosmos(new, upload, download, submit)
+    run_list_offers(new, upload, download, submit)
     run_regions(new, upload, download, submit)
     run_fabric(new, upload, download, submit)
     run_groups(new, upload, download, submit)
@@ -558,6 +564,28 @@ with sync_playwright() as p:
     pg.click("#cancel")
     assert pg.inner_text("#monthly") == "$528.00"
     assert "3 rows need" in pg.inner_text("#warning")
+    pg.close()
+    # A price from the same VM helper must also respect cloud scope in the fleet editor.
+    fleet = browser.new_page()
+    fleet.on("pageerror", lambda e: errors.append(str(e)))
+    fleet.goto(root.rsplit("/", 1)[0] + "/fleet.html")
+    fleet.on("request", lambda r: network.append(r.url))
+    fleet.click("#edit")
+    original = fleet.input_value("#rate-compute")
+    for region in ("chinaeast3", "eastus"):
+        price = dict(vm, region=region, fetchedAt=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        fleet.set_input_files(
+            "#price-file",
+            {"name": "compute.json", "mimeType": "application/json", "buffer": json.dumps(price).encode()},
+        )
+        if region == "eastus":
+            fleet.locator("#vm-note", has_text="eastus").wait_for()
+            assert float(fleet.input_value("#rate-compute")) == price["compute"]
+            assert fleet.is_hidden("#price-error")
+        else:
+            fleet.locator("#price-error", has_text="Commercial Cloud").wait_for()
+            assert fleet.input_value("#rate-compute") == original
+    fleet.close()
     assert not errors, errors[:4]
     assert not network, network[:4]
     browser.close()

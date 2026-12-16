@@ -191,3 +191,54 @@ test('saved lookup evidence expires at the earlier deadline and leaves the basel
     assert.equal(model.calculate(opened.project).total,null);
   }
 });
+
+test('choosing a retail SKU in the list updates only blank compatible lines and links the right regional storage',()=>{
+  const retail=require('./docs/plan-retail.js'), decisions=require('./docs/plan-review.js');
+  const lines=['5 Cosmos DB','1 Cosmos DB | East US','Cosmos DB | West US',
+    'Cosmos DB | eastus | My quote','Cosmos DB | eastus | | million RUs',
+    'Cosmos DB | eastus | | 100 RU/s-hour | | My group','Cosmos DB | chinaeast3',
+    'Cosmos DB | eastus | | 100 RU/s-hour | aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee','DocumentDB | eastus | M30'];
+  const draft=sheet.prepare(lines.join('\n')), choices=new Map();
+  const sku='Manual throughput, multiple write regions';
+  const selected=new Map([['Cosmos DB',new Set(['Transactional storage'])],['DocumentDB',new Set(['General purpose storage'])]]);
+  const build=()=>sheet.build(draft,choices,selected,randomUUID,'eastus');
+  const before=build();
+  assert.deepEqual(sheet.offerTargets(draft,choices,'eastus',0),[0,1]);
+  assert.throws(()=>sheet.chooseOffer(draft,choices,'eastus',0,'Serverless',true));
+  assert.throws(()=>sheet.chooseOffer(draft,choices,'eastus',6,sku,true));
+  assert.equal(sheet.chooseOffer(draft,choices,'eastus',0,sku,true),2);
+  assert.throws(()=>sheet.chooseOffer(draft,choices,'eastus',0,sku,true));
+  const {rows,review}=build();
+  assert.deepEqual(rows.map(r=>r.id),before.rows.map(r=>r.id));
+  assert.deepEqual(review.map(r=>r.original),before.review.map(r=>r.original));
+  assert.ok(rows.every(r=>r.rate===null && r.usage===null));
+  assert.deepEqual(rows.slice(0,4).map(r=>r.sku),[sku,'Transactional storage',sku,'Transactional storage']);
+  assert.equal(rows.at(-1).sku,'General Purpose Storage');
+  assert.deepEqual(rows.slice(4),before.rows.slice(4));
+  assert.equal(retail.makeRequests(rows.slice(0,4)).meters.length,2);
+  assert.equal(decisions.inspect(rows).linked,lines.length);
+  assert.equal(decisions.inspect(rows.map((r,i)=>i===1||i===rows.length-1?{...r,region:'westus'}:r)).linked,lines.length-2);
+  const change=sheet.build(draft,choices,selected,randomUUID,'westeurope');
+  assert.equal(change.rows[0].sku,'');
+  assert.equal(change.rows[2].sku,sku);
+  assert.ok(!sheet.listOffers(change.rows[2]).length);
+});
+
+test('each curated SKU can be selected on a blank pasted line with its exact unit and billing scope',()=>{
+  const retail=require('./docs/plan-retail.js');
+  const lines=retail.rules.map(r=>[r.service,r.zone||(r.global===true?'Global':'eastus'),'',r.unit].join(' | '));
+  const draft=sheet.prepare(lines.join('\n')), choices=new Map();
+  for (const [i,rule] of retail.rules.entries()) {
+    assert.equal(sheet.chooseOffer(draft,choices,'',i,rule.sku),1,lines[i]);
+  }
+  const {rows}=sheet.build(draft,choices,new Map(),randomUUID);
+  for (const [i,row] of rows.entries()) {
+    const expected=retail.rules[i];
+    assert.equal(row.sku,expected.sku);
+    assert.equal(row.unit,expected.unit);
+    assert.equal(row.service,expected.service);
+    assert.equal(row.rate,null);
+    assert.equal(row.usage,null);
+    assert.ok(retail.request(row));
+  }
+});

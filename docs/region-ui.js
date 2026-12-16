@@ -120,7 +120,7 @@
         let decisions=0;
         for (const row of rows) {
           for (const check of row.checks||[]) {
-            if (affected.has(row.id) || affected.has(check.link)) decisions++;
+            if (affected.has(row.id) || PlanReview.linkIds(check).some(id=>affected.has(id))) decisions++;
           }
         }
         const warnings=[];

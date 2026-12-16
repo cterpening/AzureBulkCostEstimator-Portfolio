@@ -131,6 +131,7 @@
   // quotes. Reuse the mapped importer’s spelling variants for both.
   function evidenceField(label) {
     const key=heading(label);
+    if (key==="primarymeterregion") return "primaryRegion";
     if (key==="offerendsutc") return "validUntil";
     return ["quoteRef","quoteUntil","manualAt"].find(field=>headers[field].includes(key));
   }
@@ -214,7 +215,7 @@
     const price = priceColumns(head, mapping.rate);
     const evidence = ["quoteUntil","manualAt","quoteRef","bands"].flatMap(field=>
       names.flatMap((name,i)=>headers[field].includes(name) && i!==mapping[field] ? [{field,i}] : []));
-    const lookupOnly = names.flatMap((name,i) => ["matchedmeterid","lookupcheckedutc"].includes(name) ? [i] : []);
+    const lookupOnly = names.flatMap((name,i) => ["matchedmeterid","lookupcheckedutc","primarymeterregion"].includes(name) ? [i] : []);
     const now = Date.now();
     const usageHeading = names[mapping.usage];
     const explicitBasis = eachHeaders.includes(usageHeading) ? "each" :

@@ -12,7 +12,7 @@
     'Functions': ['million executions', 5, 'Consumption', 'Use millions of executions here. Enter GB-seconds as a second charge.'],
     'Application Gateway': ['gateway-hour', 730, 'Standard_v2', 'Check for both fixed hourly and variable capacity charges.'],
     'Kubernetes Service': ['cluster-hour', 730, 'Standard', 'Use this row for the cluster tier. Add worker VMs, disks and load balancing separately.'],
-    'Cosmos DB': ['100 RU/s-hour', 730, 'Provisioned', 'Match the throughput unit to the offer and account for each region.'],
+    'Cosmos DB': ['100 RU/s-hour', 730, 'Provisioned', 'Choose the account’s write mode for manual throughput. Price each region once. Check storage, free tier and backups separately.'],
     'Key Vault': ['10K operations', 1, 'Standard', 'Enter groups of operations in the exact units billed.'],
     'Backup': ['instance-month', 1, 'Protected instance', 'Check capacity bands. Add backup storage and replication as separate charges.'],
     'Service Bus': ['subscription-hour', 730, 'Standard', 'Apply the Standard base charge once per subscription across namespaces. Count separately billed operations once.'],
@@ -131,6 +131,7 @@
   ];
   const standard = /^Standard_([A-Z]{1,3})[1-9][0-9]{0,3}([a-z]{0,6})(?:_(v[1-9][0-9]?))?$/;
   function query(region, sku) {
+    (globalThis.PlanRegions || require('./plan-regions.js')).requireCommercial(region);
     if (!/^[a-z][a-z0-9]{1,31}$/.test(region) || !standard.test(sku)) {
       throw Error('Use an ARM region and a conventional VM size, for example eastus and Standard_D2s_v5.');
     }

@@ -130,3 +130,37 @@ test("serverless request units and two-node Standard caches keep their native ch
     assert.throws(() => retail.request(row(service)), /quote/, service);
   }
 });
+
+test("DocumentDB combines an M30 quote with regional storage by billed shard, leaving compute pending without a quote",()=>{
+  const review = require("./docs/plan-review.js");
+  const files = require("./docs/plan-files.js");
+  const answers = require("./docs/plan-answers.js");
+  const {csv} = require("./docs/plan-import.js");
+  // Three primary nodes plus their three billed standbys. Six 512 GiB
+  // volumes, no extra copies for the storage service's own redundancy.
+  const compute = {...row("DocumentDB"),quantity:6,usage:720};
+  const storage = {...row("DocumentDB","General Purpose Storage","GiB-month of data"),id:"data",quantity:6,usage:512};
+  const data = page("Azure Cosmos DB","Azure DocumentDB","General Purpose Storage",
+    "General Purpose Storage Data Stored","1 GB/Month",0.125);
+  const price = quote(storage,data);
+  assert.equal(price.rate,0.125);
+  assert.throws(()=>quote(compute,data),/quote/);
+  for (const bad of [{skuName:"General Purpose Storage Free"},{meterName:"Backup LRS Data Stored"},
+      {productName:"Azure Cosmos DB"},{unitOfMeasure:"1 GB"},{armRegionName:"westus"}]) {
+    assert.throws(()=>quote(storage,{...data,Items:[{...data.Items[0],...bad}]}));
+  }
+  const rows = review.apply([compute,{...storage,...price}],[{
+    id:compute.id,label:"General purpose storage",link:storage.id
+  }]);
+  assert.equal(model.calculate(plan(rows)).total,null);
+  assert.equal(model.calculate(plan(rows)).known,38400);
+  rows[0]={...rows[0],source:"manual",rate:0.25,quoteRef:"Fictional per-node quote"};
+  const project=files.open(files.save(plan(rows)),now).project;
+  const sheet=files.inventory(project,true,true);
+  const [head,...body]=csv(files.csvTable(sheet.headers,sheet.records.reverse()));
+  const restored=answers.apply(answers.review(project.rows,head.cells,body,now),[],now);
+  assert.deepEqual(restored,rows);
+  assert.equal(review.inspect(restored).linked,1);
+  assert.equal(model.calculate(plan(restored)).total,146400);
+  assert.equal(model.calculate(files.open(files.save(project),now+86400000).project).total,null);
+});

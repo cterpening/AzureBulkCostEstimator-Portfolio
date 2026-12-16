@@ -15,6 +15,9 @@ import setup_prices as setup
 
 REGION = "eastus"
 SIZE = "Standard_D2s_v5"
+NONCOMMERCIAL = ("usgovvirginia", "usgovtexas", "usdodeast", "usdodcentral",
+                 "chinaeast2", "chinanorth3", "USGovArizona", "USDoDEast", "ChinaNorth")
+QUOTE_MESSAGE = r"Commercial Cloud.*authorized quote.*planner"
 NOW = datetime(2025, 6, 1, tzinfo=UTC)
 VM = {
     "serviceName": "Virtual Machines", "serviceFamily": "Compute",
@@ -39,6 +42,12 @@ def select(data):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_noncommercial_region_cannot_use_even_an_exact_primary_meter(self):
+        for region in NONCOMMERCIAL:
+            data = setup.decode(json.dumps(page(dict(VM, armRegionName=region))).encode())
+            with self.subTest(region=region), self.assertRaisesRegex(ValueError, QUOTE_MESSAGE):
+                setup.select_rate(data, region, SIZE, NOW)
+
     def test_only_base_meter_and_retail_rate(self):
         windows = dict(VM, productName=VM["productName"] + " Windows")
         spot = dict(VM, meterName="D2s v5 Spot", skuName=SIZE + " Spot")
@@ -148,6 +157,31 @@ class SetupTests(unittest.TestCase):
                      ["--region", "eastus\n"], ["--sku", "../../cache"]):
             with self.subTest(args=args), self.assertRaises(SystemExit):
                 setup.main(args)
+        self.connection.assert_not_called()
+
+    def test_direct_fetch_rejects_noncommercial_regions_before_connecting(self):
+        for region in NONCOMMERCIAL:
+            with self.subTest(region=region), self.assertRaisesRegex(ValueError, QUOTE_MESSAGE):
+                setup.fetch(region, SIZE)
+        self.connection.assert_not_called()
+
+    def test_unsupported_cloud_never_reuses_or_replaces_a_matching_cache(self):
+        self.path.parent.mkdir()
+        now = datetime.now(UTC)
+        for region in NONCOMMERCIAL:
+            saved = json.dumps({"schema": 1, "currency": "USD", "region": region, "sku": SIZE,
+                                "compute": VM["retailPrice"], "fetchedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
+            self.path.write_text(saved)
+            with self.subTest(region=region):
+                self.assertFalse(setup.fresh(region, SIZE, now))
+            for flags in ([], ["--refresh"]):
+                with self.subTest(region=region, flags=flags), redirect_stderr(io.StringIO()) as error:
+                    with patch.object(setup, "fresh") as cached, self.assertRaises(SystemExit) as stopped:
+                        setup.main(["--region", region, *flags])
+                    self.assertEqual(stopped.exception.code, 2)
+                    self.assertRegex(error.getvalue(), QUOTE_MESSAGE)
+                    cached.assert_not_called()
+                    self.assertEqual(self.path.read_text(), saved)
         self.connection.assert_not_called()
 
     def test_cache_path_cannot_point_outside_project(self):

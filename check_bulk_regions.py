@@ -1,11 +1,94 @@
 """Verify location selection, spreadsheet guidance and bulk editing offline."""
 
+import csv
 import json
 from collections import Counter
 from contextlib import closing
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import openpyxl
+
+from check_retail import CHECKED, _page, _price
+
+
+def _commercial_lookup(new, upload, download, submit):
+    """Keep all 71 regions usable, with no sovereign location in a retail request."""
+    pg = _page(new, 390)
+    places = pg.evaluate("PlanRegions.entries")
+    quote_only = {
+        "usgovarizona", "usgovtexas", "usgovvirginia", "usdodcentral", "usdodeast",
+        "chinaeast", "chinaeast2", "chinaeast3", "chinanorth", "chinanorth2", "chinanorth3",
+    }
+    assert {p["code"] for p in places if p["cloud"] != "Public"} == quote_only
+    public = {p["code"] for p in places} - quote_only
+    assert len(public) == 60
+    source = "Name,Service,SKU,Region,Quantity,Monthly usage,Usage basis,Unit\n" + "".join(
+        f"Disk {i},Managed Disks,P10 LRS,{p['name']},2,1,each,disk-month\n"
+        for i, p in enumerate(places)
+    )
+    upload(pg, "disks.csv", source.encode())
+    pg.wait_for_selector("#submit:enabled")
+    submit(pg)
+    pg.click("#retail")
+    requests = json.loads(download(pg, "#retail-requests"))["meters"]
+    assert len(requests) == 60 and {r["region"] for r in requests} == public
+    pg.select_option("#retail-tab", "missing")
+    assert pg.is_hidden("#retail-requests")
+    notices = pg.locator("#retail-list .retail-group").all_inner_texts()
+    pg.click("#retail-next")
+    notices.extend(pg.locator("#retail-list .retail-group").all_inner_texts())
+    assert len(notices) == 11
+    for region in quote_only:
+        (notice,) = [text for text in notices if f" · {region} · " in text]
+        assert "Commercial Cloud" in notice and "quote" in notice.lower()
+
+    pg.select_option("#retail-tab", "ready")
+    results = [
+        {
+            "request": req,
+            "item": dict(_price(10, 0.5), armRegionName=req["region"]),
+            "checkedAt": CHECKED,
+        }
+        for req in requests
+    ]
+    response = {"kind": "azure-retail-results-v1", "results": results}
+    upload(pg, "fictional.json", json.dumps(response).encode(), "#retail-load")
+    pg.wait_for_selector("[data-price]")
+    pg.check("#retail-all")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$60.00"
+    before = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert {row["region"] for row in before if row["rate"] is None} == quote_only
+
+    # Return deliberately redacted inputs with quotes only in the 11 blanks.
+    pg.click("#input-sheet")
+    pg.select_option("#input-format", "csv")
+    data = download(pg, "#submit").decode("utf-8-sig")
+    records = list(csv.DictReader(StringIO(data)))
+    for record in records:
+        assert not record["USD per unit"]
+        if record["Region"] in quote_only:
+            record["USD per unit"] = "1.25"
+            record["Quote reference"] = "Fictional " + record["Region"]
+    output = StringIO()
+    writer = csv.DictWriter(output, fieldnames=records[0].keys())
+    writer.writeheader()
+    writer.writerows(reversed(records))
+    upload(pg, "quotes.csv", output.getvalue().encode(), "#import")
+    pg.wait_for_selector("#return-list")
+    assert pg.inner_text('[data-group="updates"] strong') == "11"
+    assert pg.inner_text('[data-group="unchanged"] strong') == "60"
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$87.50"
+    after = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert len(after) == 71
+    for old, row in zip(before, after, strict=True):
+        if old["region"] in quote_only:
+            assert row == dict(old, rate=1.25, source="manual", quoteRef="Fictional " + old["region"])
+        else:
+            assert row == old and row["source"] == "lookup"
+    pg.close()
+    print("60 commercial price requests and 11 separate manual quotes passed.")
 
 
 def _full_inventory(new, upload, download, submit):
@@ -57,6 +140,10 @@ def run_regions(new, upload, download, submit):
     assert "Preview" in pg.inner_text("#location-help")
     pg.fill("#region", "China East 3")
     assert "Restricted" in pg.inner_text("#location-help")
+    pg.fill("#sku", "Standard_D2s_v5")
+    pg.click("#lookup summary")
+    assert pg.is_disabled("#vm-url")
+    assert "Commercial Cloud" in pg.inner_text("#lookup-status")
     pg.fill("#region", "New Zealand North")
     pg.fill("#sku", "Standard_D2s_v5")
     assert pg.input_value("#region") == "newzealandnorth"
@@ -145,4 +232,5 @@ def run_regions(new, upload, download, submit):
     assert rows[31]["rate"] == rows[-1]["rate"] == 0.25
     pg.close()
     print("Region workbook choices, exact filters, mobile subtotals and bulk repricing across pages passed.")
+    _commercial_lookup(new, upload, download, submit)
     _full_inventory(new, upload, download, submit)

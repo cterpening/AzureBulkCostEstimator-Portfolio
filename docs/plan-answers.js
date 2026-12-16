@@ -10,7 +10,7 @@
     rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID", scope: "Pricing group"
   };
   const evidenceFields = {
-    matchedMeter: "Matched meter ID", checkedAt: "Lookup checked UTC",
+    matchedMeter: "Matched meter ID", primaryRegion: "Primary meter region", checkedAt: "Lookup checked UTC",
     validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers",
     quoteRef:"Quote reference", quoteUntil:"Quote expires UTC", checks: "Related decisions"
   };
@@ -132,7 +132,14 @@
     return returned.every(check => {
       const existing = byLabel.get(check.label);
       return existing && Object.keys(existing).length === Object.keys(check).length &&
-        Object.keys(check).every(key => existing[key] === check[key]);
+        Object.keys(check).every(key => {
+          if (key !== "links") return existing[key] === check[key];
+          // Both records are validated and sorted by target ID. Compare
+          // every stamp so a reordered sheet cannot replace a linked SKU.
+          const links = existing.links;
+          return links?.length === check.links.length && check.links.every(({link,target},i) =>
+            links[i].link === link && links[i].target === target);
+        });
     });
   }
 
@@ -143,6 +150,7 @@
     delete row.checkedAt;
     delete row.validUntil;
     delete row.matchedMeter;
+    delete row.primaryRegion;
     delete row.bands;
     delete row.quoteRef;
     delete row.quoteUntil;

@@ -52,7 +52,21 @@ def rate(value):
     return float(value)
 
 
+def validate_query(region, sku):
+    # The armRegionName field only covers the commercial cloud.
+    # https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices
+    if isinstance(region, str) and region.lower().startswith(("usgov", "usdod", "china")):
+        raise ValueError("Azure Retail Prices supports Commercial Cloud only. "
+                         "Use an authorized quote for this region in the planner.")
+    size = SKU.fullmatch(sku) if isinstance(sku, str) else None
+    if not isinstance(region, str) or not re.fullmatch(r"[a-z][a-z0-9]{1,31}", region) or not size:
+        raise ValueError("Use a lowercase region code and a conventional Standard size, "
+                         "e.g. eastus and Standard_D2s_v5.")
+    return size
+
+
 def fetch(region, sku):
+    validate_query(region, sku)
     query = urlencode({
         "api-version": "2023-01-01-preview",
         "currencyCode": "'USD'",
@@ -94,7 +108,7 @@ def retail_items(page):
 def select_rate(page, region, sku, now):
     # For conventional Standard sizes, D2s_v5 maps to D2s v5 in the Dsv5 series.
     # Positive matching excludes Windows, Spot, low priority and specialized products.
-    family, features, version = SKU.fullmatch(sku).groups("")
+    family, features, version = validate_query(region, sku).groups("")
     product = f"Virtual Machines {family}{features}{version} Series"
     label = sku.removeprefix("Standard_").replace("_", " ")
     matches = []
@@ -133,6 +147,7 @@ def select_rate(page, region, sku, now):
 
 def fresh(region, sku, now):
     try:
+        validate_query(region, sku)
         with CACHE.open("rb") as source:
             data = source.read(4097)
         if len(data) > 4096:
@@ -165,12 +180,14 @@ def save(entry):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--region", default="eastus", help="Azure region code (default eastus)")
+    parser.add_argument("--region", default="eastus", help="Azure Commercial Cloud region code (default eastus)")
     parser.add_argument("--sku", default="Standard_D2s_v5", help="VM size (default Standard_D2s_v5)")
     parser.add_argument("--refresh", action="store_true", help="Bypass the 24-hour local cache")
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"[a-z][a-z0-9]{1,31}", args.region) or not SKU.fullmatch(args.sku):
-        parser.error("Use a lowercase region code and a conventional Standard size, e.g. eastus and Standard_D2s_v5.")
+    try:
+        validate_query(args.region, args.sku)
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         if CACHE.parent.is_symlink() or CACHE.is_symlink() or CACHE.resolve() != CACHE:
             raise ValueError("The cache must be a local file in the project directory.")

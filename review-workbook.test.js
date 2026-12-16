@@ -127,6 +127,10 @@ test("10,000 dated VM charges retain all checks within the 25 MiB workbook impor
     {id:many[0].id,label:"Managed disks",link:disk.id},
     {id:many[0].id,label:"Software licensing",reason}
   ])[0];
+  const second={...disk,id:"data-02",name:"Data disks",sku:"P20"};
+  many[1] = review.apply([many[1],disk,second],[
+    {id:many[1].id,label:"Managed disks",links:[second.id,disk.id]}
+  ])[0];
   const bytes = workbook.build(plan(many));
   assert.ok(bytes.byteLength <= 25 * 1024 * 1024, bytes.byteLength);
   const book = sheets(bytes);
@@ -137,8 +141,44 @@ test("10,000 dated VM charges retain all checks within the 25 MiB workbook impor
   assert.equal(first[1],many[0].id);
   assert.match(first[4],/Managed disks.*000012.*missing/);
   assert.ok(first[6].includes(reason));
+  assert.match(row(related,7)[4],/Managed disks.*000012, data-02.*missing/);
   assert.equal(last[1],many.at(-1).id);
   assert.equal(last[3],"5");
   assert.equal(last[4].split("\n").length,5);
   for (const {label} of review.inspect([vm]).items) assert.ok(last[4].includes(label),label);
+});
+
+test("a split disk decision keeps the exact IDs in both reports and in reordered answers", () => {
+  const answers=require("./docs/plan-answers.js");
+  const {csv}=require("./docs/plan-import.js");
+  const second={...disk,id:"data-02",name:"Data disks",sku:"P20",rate:5};
+  const linked=review.apply([vm,disk,second],[{id:vm.id,label:"Managed disks",links:[second.id,disk.id]}]);
+  const project=plan(linked), current=plan(linked.slice(0,2));
+  const book=sheets(workbook.build(current,project));
+  const report=checks(book["Related charges"]).filter(r=>r["Related charge"]==="Managed disks");
+  assert.deepEqual(report.map(r=>[r.Plan,r.State,r["Linked row ID"]]),[
+    ["Current","Open","000012, data-02"],["Baseline","Linked","000012, data-02"]
+  ]);
+  assert.equal(row(book.Summary,6)[0],"184");
+  assert.equal(row(book.Summary,12)[0],"204");
+  const [header,...records]=csv(files.exportCSV(current,project));
+  const line=records.find(r=>r.cells[header.cells.indexOf("ID")]===vm.id);
+  assert.match(line.cells[header.cells.indexOf("RelatedDetails")],/prior link 000012, data-02/);
+  assert.match(line.cells[header.cells.indexOf("BaselineRelatedDetails")],/linked to 000012, data-02/);
+  const sheet=files.inventory(project,true,true);
+  assert.deepEqual(JSON.parse(row(sheets(workbook.inventory(sheet,services,guides)).Inventory,6).at(-1)),linked[0].checks);
+  const [head,...body]=csv(files.csvTable(sheet.headers,sheet.records.reverse()));
+  const index=head.cells.indexOf("Related decisions"), owner=body.at(-1);
+  const decisions=JSON.parse(owner.cells[index]);
+  decisions[0].links.reverse();
+  owner.cells[index]=JSON.stringify(decisions);
+  const returned=answers.review(linked,head.cells,body);
+  assert.equal(returned.unchanged.length,3);
+  assert.deepEqual(answers.apply(returned,[]),linked);
+  const fresh=answers.apply(answers.review([],head.cells,body),[]);
+  assert.equal(review.inspect(fresh).linked,1);
+  assert.deepEqual(fresh.at(-1).checks,linked[0].checks);
+  decisions[0].links[1].link="changed";
+  owner.cells[index]=JSON.stringify(decisions);
+  assert.throws(()=>answers.review(linked,head.cells,body),/decisions differ/);
 });

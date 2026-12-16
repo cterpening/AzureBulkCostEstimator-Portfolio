@@ -39,6 +39,14 @@
   }
   const find=value=>typeof value==="string" ? names.get(value.trim().replace(/ +/g," ").toLowerCase()) : undefined;
   const canonical=value=>find(value)?.code || value;
+  // Microsoft Retail Prices API, armRegionName. Noncommercial clouds
+  // use separate price lists, even if a disk SKU or a VM size matches.
+  function requireCommercial(value) {
+    const location=find(value);
+    if ((location && location.cloud!=="Public") || /^(usgov|usdod|china)/i.test(value)) {
+      throw Error("Microsoft’s retail API covers Commercial Cloud only. Use an authorized USD quote for this region.");
+    }
+  }
   function note(value) {
     const loc=find(value);
     if (loc) {
@@ -112,6 +120,6 @@
     }
     return Array.from(groups.values()).sort((a,b)=>b.known-a.known || a.region.localeCompare(b.region));
   }
-  globalThis.PlanRegions=Object.freeze({entries,billing,find,canonical,note,options,fixedLocation,destination,move,breakdown});
+  globalThis.PlanRegions=Object.freeze({entries,billing,find,canonical,requireCommercial,note,options,fixedLocation,destination,move,breakdown});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanRegions;
 })();

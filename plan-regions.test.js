@@ -54,9 +54,9 @@ test("all names return from list, CSV and editable sheets by ID without losing t
   assert.deepEqual(files.open(files.save(project(plan.rows))).project.rows,plan.rows);
 });
 
-test("retail requests separate every location and reject an otherwise identical response from another region",()=>{
+test("retail requests separate every public location and reject an otherwise identical response from another region",()=>{
   const rule=retail.rules.find(r=>!r.global&&!r.zone&&!r.thresholds&&!r.multiplier);
-  const rows=regions.entries.map(({code},i)=>vm(String(i),code,{sku:rule.sku,service:rule.service,unit:rule.unit,rate:null,source:"missing"}));
+  const rows=regions.entries.filter(r=>r.cloud==="Public").map(({code},i)=>vm(String(i),code,{sku:rule.sku,service:rule.service,unit:rule.unit,rate:null,source:"missing"}));
   assert.equal(retail.makeRequests(rows.concat(rows)).meters.length,rows.length);
   const now=Date.UTC(2026,0,1);
   for (const [i,row] of rows.entries()) {
@@ -72,6 +72,33 @@ test("retail requests separate every location and reject an otherwise identical 
     item.armRegionName=rows[(i+1)%rows.length].region;
     assert.throws(read,/region/);
   }
+});
+
+test("keep noncommercial locations and authorized quotes off Commercial Cloud lookups",()=>{
+  const services=require("./docs/plan-services.js");
+  const checkedAt="2026-11-12T12:00:00Z", now=Date.parse(checkedAt);
+  const matchedMeter="11111111-2222-4333-8444-555555555555";
+  const locations=regions.entries.filter(r=>r.cloud!=="Public");
+  const quotes=locations.map(({code},i)=>vm("vm"+i,code,{quoteRef:"Authorized pricing"}));
+  assert.equal(quotes.length,11);
+  const saved=files.open(files.save(project(quotes)),now).project;
+  assert.deepEqual(saved.rows,quotes);
+  assert.equal(model.calculate(saved).total,2750);
+  const drafts=quotes.map(({quoteRef,...row})=>({...row,source:"missing",rate:null}));
+  assert.equal(retail.groups(drafts).unsupported.length,11);
+  assert.equal(retail.groups(drafts).ready.length,0);
+  for(const row of drafts) {
+    const denied=/Commercial Cloud.*authorized USD quote/;
+    assert.throws(()=>services.query(row.region,row.sku),denied);
+    assert.throws(()=>services.readQuote("{}",row.region,row.sku,now),denied);
+    assert.throws(()=>retail.request({...row,service:"Managed Disks",sku:"P10 LRS",unit:"disk-month"}),denied);
+    assert.throws(()=>retail.request({...row,meterId:matchedMeter}),denied);
+    assert.throws(()=>retail.url({region:row.region,meterId:matchedMeter}),denied);
+  }
+  const old=drafts.map(row=>({...row,source:"lookup",rate:0.1,checkedAt,matchedMeter}));
+  const held=files.open(files.save(project(old)),now).project;
+  assert.ok(held.rows.every(row=>row.rate===null && row.previousRate.reason==="unverified"));
+  assert.equal(model.calculate(held).total,null);
 });
 
 test("default only fills missing regional locations and preserves source regions and billing labels",()=>{

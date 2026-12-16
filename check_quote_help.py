@@ -11,7 +11,7 @@ def run_quote_help(new, upload, download, submit):
     missing = pg.evaluate("""() => Object.values(PlanServices.profiles).filter(({name,unit}) =>
         !PlanRetail.linuxUnits[name] && !PlanRetail.options(name).some(r => r.unit===unit)
     ).map(({name,unit}) => [name,unit])""")
-    assert len(missing) == 26
+    assert len(missing) == 25
     pg.click("#first-add")
     pg.locator("#lookup-title").click()
     notes = {}

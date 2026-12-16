@@ -44,8 +44,9 @@
         </div>
         <div class="bar review-bar"><strong id="match-count" role="status"></strong>
           <label class="inline"><input id="unmatched" type="checkbox">Only unresolved</label></div>
-        <small id="match-guide">Choose a guide or Custom meter to keep a name and fill in its unit later. You can also finish unresolved lines in Excel.</small>
+        <small id="match-guide">Set a region to choose SKUs for matching lines. Use Custom meter to keep a name and fill its unit later, or finish unresolved lines in Excel.</small>
         <button class="text-button" type="button" id="custom-batch" hidden></button>
+        <small id="list-offer-note" role="status"></small>
         <div id="match-list"></div>
         <div class="bar table-end" id="match-pages">
           <span id="match-range"></span><div class="row">
@@ -79,7 +80,14 @@
       fallbackRegion=PlanRegions.canonical(value);
       text('list-region-note',value?PlanRegions.note(value)+' Existing regions stay unchanged.':
         'Regions in your list take priority. Check billing locations on related charges separately.');
-      if(draft && !$('paste-preview').hidden) showMatches();
+      if(draft && !$('paste-preview').hidden) {
+        let cleared=0;
+        draft.matches.forEach((m,i)=>{
+          if (m.offer && !resolved(i).offered) {delete m.offer;cleared++;}
+        });
+        if(cleared) text('list-offer-note','Region changed. Choose a SKU again for '+qty(cleared)+' affected lines.');
+        showMatches();
+      }
     };
     const matchKey=i=>draft.matches[i].label.toLowerCase();
     // Generated charges may not have a SKU or region yet. Compare the
@@ -203,6 +211,8 @@
       if (!unknown.length) filter.checked=false;
       filter.disabled=!unknown.length;
       text('match-count',`${qty(rows.length)} ${rows.length===1?'line':'lines'} · ${unknown.length?qty(unknown.length)+' unresolved':'Ready to add'}`);
+      const batches=new Map();
+      for(const m of matches) if (m.offer) batches.set(m.offer,(batches.get(m.offer)||0)+1);
       const visible=filter.checked?unknown:indexes;
       page=Math.min(page,Math.ceil(visible.length/size)-1);
       const first=page*size;
@@ -212,7 +222,9 @@
       $('match-next').disabled=first+size>=visible.length;
       $('match-list').innerHTML=visible.slice(first,first+size).map(i=>{
         const {original,number,ambiguous,indexed,type,candidates,suggestions}=matches[i];
-        const {row,check,needsUnit}=resolved(i);
+        const {row,check,needsUnit,offered}=resolved(i);
+        const offers=pending(i)?[]:PlanSheet.listOffers(row);
+        const batchSize=batches.get(matches[i].offer)||0;
         const workspace=matchKey(i)==='workspace';
         const suggested=workspace?PlanImport.workspaceChoices:suggestions;
         const choicesForRow=[...new Set([...suggested,...services])];
@@ -227,14 +239,99 @@
           <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(choicesForRow,pending(i)?'':row.service)}</select>
           <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${needsUnit?'—':esc(row.unit)}</div>
           ${pending(i)||check?`<small class="${workspace?'workspace-help':'meter-help'}">${esc(pending(i)?detail:check)}</small>`:''}
+          ${offered?`<div class="list-sku"><strong>${esc(row.sku)}</strong>
+            <button type="button" class="text-button" data-clear-offer="${i}" aria-label="Clear SKU for line ${number}">Clear SKU</button>
+            ${batchSize>1?`<button type="button" class="text-button" data-undo-batch="${i}">Undo batch (${qty(batchSize)})</button>`:''}</div>`:
+            offers.length?`<div class="list-sku"><button class="text-button" type="button" data-offer-line="${i}" aria-label="Choose SKU for line ${number}">Choose SKU</button>
+              <small>${qty(offers.length)} ${offers.length===1?'option':'options'} for this unit · optional</small></div>`:''}
           ${repeated?`<label class="inline"><input type="checkbox" id="repeat-${i}">Apply my choice to all unresolved “${esc(matches[i].label)}” lines</label>`:''}
         </div>`;
       }).join('');
       showExtras();
     }
+    function selectSku(button,i) {
+      $('list-offer-picker')?.remove();
+      const {row}=resolved(i);
+      const rules=PlanSheet.listOffers(row);
+      const count=PlanSheet.offerTargets(draft,choices,fallbackRegion,i).length;
+      const picker=document.createElement('section');
+      picker.id='list-offer-picker';
+      picker.setAttribute('aria-label','Choose SKU for line '+draft.matches[i].number);
+      picker.innerHTML=`
+        <div class="bar"><strong>${esc(row.service)} · ${esc(row.region)}<small>${esc(row.unit)}</small></strong>
+          <button type="button" class="text-button" id="list-offer-close">Close</button></div>
+        <label>Find a SKU<input type="search" id="list-offer-search" placeholder="SKU, product or meter"></label>
+        <label>Retail offer<select id="list-offer"></select></label>
+        <small id="list-offer-details" role="status"></small>
+        <label class="inline" ${count>1?'':'hidden'}><input type="checkbox" id="list-offer-all">
+          <span>Use this SKU on all ${qty(count)} matching lines across pages.
+            <small>Same service, unit, region and pricing group. Only blank SKUs without a meter ID.</small></span></label>
+        <button type="button" class="btn" id="list-offer-apply">Set SKU</button>`;
+      button.closest('.match-line').after(picker);
+      const search=$('list-offer-search'), select=$('list-offer'), all=$('list-offer-all');
+      function detail() {
+        all.checked=false;
+        const rule=rules.find(r=>r.sku===select.value);
+        $('list-offer-apply').disabled=!rule;
+        text('list-offer-details',rule?[
+          rule.product+' · '+rule.meter+'.',rule.usageNote,
+          rule.thresholds?'Confirm a pricing group before lookup.':'', 'Check regional availability when pricing.'].filter(Boolean).join(' '):
+          select.disabled?'No matching offer. Try a different keyword.':'Only the SKU changes. Add usage and verify the price separately.');
+      }
+      function filter() {
+        const words=search.value.toLowerCase().trim().split(/\s+/);
+        const visible=rules.filter(r=>{
+          const label=[r.sku,r.product,r.apiSku,r.meter].join(' ').toLowerCase();
+          return words.every(word=>label.includes(word));
+        });
+        select.innerHTML='<option value="">Choose a SKU…</option>'+options(visible.map(r=>r.sku));
+        select.disabled=!visible.length;
+        detail();
+      }
+      function close() {picker.remove();button.focus();}
+      picker.onkeydown=e=>{
+        if (e.key==='Escape') {e.preventDefault();close();}
+        if (e.key==='Enter' && e.target===search) {e.preventDefault();select.focus();}
+      };
+      click('list-offer-close',close);
+      click('list-offer-apply',()=>{
+        try {
+          const n=PlanSheet.chooseOffer(draft,choices,fallbackRegion,i,select.value,all.checked);
+          text('list-offer-note',`Set ${select.value} on ${qty(n)} ${n===1?'line':'lines'}. Prices remain blank.`);
+          showMatches();
+          $('match-list').querySelector(`[data-clear-offer="${i}"]`)?.focus();
+        } catch(e) {error(e.message);}
+      });
+      search.oninput=filter;
+      select.onchange=detail;
+      filter();
+      search.focus();
+    }
+    $('match-list').onclick=e=>{
+      const button=e.target.closest('button');
+      if(!button) return;
+      if (button.hasAttribute('data-offer-line')) selectSku(button,Number(button.dataset.offerLine));
+      if (button.hasAttribute('data-undo-batch')) {
+        const i=Number(button.dataset.undoBatch);
+        const batch=draft.matches[i].offer;
+        let n=0;
+        for (const m of draft.matches) if (m.offer===batch) {delete m.offer;n++;}
+        text('list-offer-note','Cleared the batch selection on '+qty(n)+' lines.');
+        showMatches();
+        $('match-list').querySelector(`[data-offer-line="${i}"]`)?.focus();
+      }
+      if (button.hasAttribute('data-clear-offer')) {
+        const i=Number(button.dataset.clearOffer);
+        delete draft.matches[i].offer;
+        text('list-offer-note','Cleared the SKU on line '+draft.matches[i].number+'.');
+        showMatches();
+        $('match-list').querySelector(`[data-offer-line="${i}"]`)?.focus();
+      }
+    };
     $('match-list').onchange=e=>{
-      if (!e.target.matches('select')) return;
+      if (!e.target.matches('select[data-index]')) return;
       const i=Number(e.target.dataset.index);
+      delete draft.matches[i].offer;
       const all=$('repeat-'+i)?.checked;
       draft.matches.forEach(({number,original,unresolved},j)=>{
         if (j===i || (all && unresolved && !choices.has(number) && matchKey(j)===matchKey(i)))
@@ -256,6 +353,7 @@
         'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID | pricing group. Only the service is required.');
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
+      text('list-offer-note','');
       $('find-types').hidden=table;
       $('list-region-wrap').hidden=table;
       $('try-list').hidden=table || !!$('pasted').value.trim();
@@ -267,7 +365,7 @@
         const prior=new Map(draft?.matches.map(m=>[m.number,m]));
         for(const m of next.matches) {
           const old=prior.get(m.number);
-          if (old?.original===m.original) m.ids=old.ids;
+          if (old?.original===m.original) { m.ids=old.ids; m.offer=old.offer; }
         }
         draft=next;
         const unchanged=draft.matches.filter(m=>choices.get(m.number)?.original===m.original);

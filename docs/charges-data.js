@@ -106,9 +106,9 @@
       ]),
     // https://learn.microsoft.com/en-us/azure/documentdb/pricing-explained
     "DocumentDB": guide("documentdb",
-      "Price M30 compute per node-hour. Include provisioned standby nodes once when using a single-node quote. Split regional replicas. Automated backup up to 35 days is included.", [
+      "Use an M30 compute quote per node-hour. For each shard with high availability include its standby once if quoted per node. Separate regional replicas. M30 automated backup up to 35 days is included.", [
         meter("General purpose storage", "GiB-month of data",
-          "Use provisioned GiB across charged nodes, including standby storage where billed. Exclude built-in redundancy copies.")
+          "Use provisioned GiB across charged nodes, including standby storage where billed. Exclude built-in redundancy copies. Three 512 GiB shards for a full month use 1,536 GiB-months before standbys.")
       ]),
 
     // https://learn.microsoft.com/en-us/azure/storage/files/understanding-billing

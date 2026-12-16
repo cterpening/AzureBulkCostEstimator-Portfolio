@@ -47,7 +47,7 @@
     "Kubernetes Service": guide("Clusters", "Hours per cluster",
       "Count clusters in the same management tier. Use each cluster’s deployment schedule to estimate hours and track worker nodes separately."),
     "Cosmos DB": guide("Blocks of 100 RU/s", "Hours per block",
-      "Divide the provisioned RU/s in your throughput settings by 100. For 800 RU/s, enter 8 blocks and the hours at that setting."),
+      "Divide the highest manual RU/s in each hour by 100. For 800 RU/s, enter 8 blocks and the hours at that setting. Use one row per region. Check autoscale separately."),
     "Key Vault": guide("Vaults", "Groups of 10,000 operations per vault",
       "Find the monthly operation count in each vault’s metrics. Divide by 10,000 so 25,000 operations becomes 2.5.",
       [["10,000 operations", 1], ["25,000 operations", 2.5], ["1 million operations", 100]]),

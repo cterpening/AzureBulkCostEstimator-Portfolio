@@ -242,6 +242,7 @@
           !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(entry.fetchedAt || '')) {
         throw Error('Invalid price file. Run the local setup script again.');
       }
+      PlanRegions.requireCommercial(entry.region);
       const age = Date.now() - Date.parse(entry.fetchedAt);
       if (!(age >= 0 && age < 86400000)) throw Error('Price outside the 24-hour window. Run setup with --refresh.');
       calculateFleet(rows, {...rates,compute:entry.compute});
