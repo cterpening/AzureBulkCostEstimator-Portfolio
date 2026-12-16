@@ -124,6 +124,10 @@ private inventories, credentials and price data outside the repository.
   Require regional evidence on Basic, Premium and hourly Relay. The live
   check matched 442 of 464 combinations. Track the [22 exceptions](SERVICE-COVERAGE.md#what-the-checks-establish)
   and revisit them when Microsoft publishes consistent regional evidence.
+- [x] [Check standalone usage groups for missing base fees](check_messaging_base.py).
+  Show one open review for 10,000 pooled Standard operations and require
+  listener coverage for Relay transfer. Retain saved reasons across row
+  reordering and check again when the covered inventory changes.
 - [ ] Expand coverage for the six guides without built-in offers and the
   13 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes

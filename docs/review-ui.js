@@ -76,7 +76,7 @@
       filtered=review.items.filter(item=>{
         if (pending && item.state!=='open' || service && item.row.service!==service) return false;
         if (!query.length) return true;
-        const haystack=[describe(item.row),item.row.service,item.row.origin,item.label,item.service,item.unit,...(item.allowance?.scopes||[]),...api.linkIds(item)].join(' ').toLowerCase();
+        const haystack=[describe(item.row),item.row.service,item.row.origin,item.row.scope,item.label,item.service,item.unit,...(item.allowance?.scopes||[]),...api.linkIds(item)].join(' ').toLowerCase();
         return query.every(word=>haystack.includes(word));
       });
       const index=anchor && filtered.findIndex(i=>i.row.id===anchor.row.id && i.label===anchor.label);

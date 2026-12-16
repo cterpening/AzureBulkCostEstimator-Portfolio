@@ -27,6 +27,7 @@ from check_groups import run_groups
 from check_list_offers import run_list_offers
 from check_list_usage import run_list_usage
 from check_messaging import run_messaging
+from check_messaging_base import run_messaging_base
 from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
 from check_price_search import run_price_search
@@ -93,6 +94,7 @@ with sync_playwright() as p:
     run_grant_review(new, upload, download, submit)
     run_row_grants(new, upload, download, submit)
     run_messaging(new, upload, download, submit)
+    run_messaging_base(new, upload, download, submit)
     run_schedule_return(new, upload, download, submit)
     run_redis(new, upload, download, submit)
     run_static_web(new, upload, download, submit)

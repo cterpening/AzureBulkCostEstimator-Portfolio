@@ -117,3 +117,51 @@ test("10,000 East US operations rows share all four price bands and survive a so
   const held=model.reviewPrices(plan(updated),now+86400000);
   assert.equal(model.calculate(held).missing,10000);
 });
+
+test("standalone Standard and Relay usage groups need a base decision until linked from a parent",()=>{
+  for (const [k,parent,base,child] of [
+    [1,0,"Standard subscription base","Messaging operations"],
+    [2,0,"Standard subscription base","Brokered connections"],
+    [4,3,"Hybrid Connections listeners","Hybrid data overage"]
+  ]) {
+    const first=price(draft(k,1),pair(k));
+    const second={...first,id:"also"};
+    const rows=[first,second];
+    const pending=review.inspect(rows,now);
+    assert.equal(pending.open,1);
+    const item=pending.items[0];
+    assert.equal(item.label,base);
+    assert.equal(item.row.id,"also");
+    assert.match(item.hint,/2 rows/);
+    const choice={id:item.row.id,label:item.label};
+    const accepted=review.apply(rows,[{...choice,reason:"Subscription billed separately"}],now);
+    assert.equal(review.inspect(accepted.slice().reverse(),now).excluded,1);
+    assert.equal(review.inspect(files.open(files.save(plan(accepted)),now).project.rows,now).excluded,1);
+    assert.equal(review.inspect(accepted.slice(1),now).open,1);
+    assert.equal(review.inspect([accepted[1],{...accepted[0],quantity:2}],now).open,1);
+    const wrong={...draft(parent,1),region:"westus"};
+    assert.throws(()=>review.apply([...rows,wrong],[{...choice,link:wrong.id}],now));
+    const added=review.apply(rows,[{...choice,add:"fee"}],now);
+    const fee=added.at(-1);
+    assert.deepEqual([fee.sku,fee.region,fee.unit,fee.rate],
+      [data[parent][1],"eastus",data[parent][2],null]);
+    assert.equal(review.inspect(added,now).linked,1);
+    assert.equal(review.inspect(added.slice(0,-1),now).open,1);
+
+    // One normal forward link covers that named group, even when the
+    // linked detail isn't the row holding the reverse review.
+    const owner=price(draft(parent,1),pair(parent));
+    const linked=review.apply([owner,...rows],[{id:owner.id,label:child,link:first.id}],now);
+    assert.ok(!review.inspect(linked,now).items.some(item=>item.label===base));
+    assert.equal(review.inspect(linked.slice(1),now).open,1);
+    const changed=linked.map(r=>r.id===owner.id?{...r,region:"westus"}:r);
+    assert.ok(review.inspect(changed,now).items.some(i=>i.label===base && i.state==="open"));
+    const moved=linked.map(r=>r.id===second.id?{...r,scope:"Another group"}:r);
+    assert.equal(review.inspect(moved,now).items.filter(i=>i.label===base).length,1);
+  }
+  const basic={...draft(1,1),sku:"Basic messaging operations",scope:undefined};
+  assert.equal(review.inspect([basic],now).open,0);
+  const hourly={...draft(3,1),sku:"Hybrid Connections (whole hours)",unit:"listener-hour"};
+  const transfer=draft(4,5);
+  assert.ok(review.matches(review.inspect([transfer],now).items[0],hourly));
+});

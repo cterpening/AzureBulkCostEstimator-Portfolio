@@ -210,6 +210,8 @@ Paste these lines into **Paste a list**. Use **Add related charges** to select t
 - For Hybrid Connections, divide billed listener-hours by 730 per listener. Check partial hours against actual usage. In one monthly transfer group, enter **gross GB** across eligible listeners, including connection and keep-alive traffic. The first 5 GB apply once. Keep **Included units** at zero. Remove any separate net overage for that traffic.
 - Check the [Microsoft pricing terms](https://azure.microsoft.com/en-us/pricing/details/service-bus/) for your subscription. Confirm the deployment region even for Basic, Premium and hourly Relay. If a shared allowance spans differently priced regions, reconcile it against your agreement. The planner cannot infer the correct allocation across rates.
 
+If your list starts with Standard operations, brokered connections or Hybrid Connections transfer, look for **Standard subscription base** or **Hybrid Connections listeners** in **Review charges**. A named usage group gets one check for its base fee. Link the existing fee, add a draft if it is missing, or document where the fee is already covered. A link from the base fee to a row in that group also establishes coverage. Until you resolve the check, the result is a priced subtotal.
+
 Run `python check_messaging_prices.py --live` to compare current Microsoft price tables and retail records in memory. [Service coverage](SERVICE-COVERAGE.md) records verified combinations and gaps.
 
 ## Find retail rates

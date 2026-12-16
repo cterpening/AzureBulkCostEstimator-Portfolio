@@ -254,6 +254,7 @@
   // A cross-service offer or a Standard hosting plan needs its own
   // location. Global Consumption usage says nothing about the host.
   function companionDefaults(row,meter) {
+    if (isBase(meter.label)) return {region:row.region,sku:meter.label===busBase?"Standard":"Hybrid Connections"};
     if (reviewerLicense(row,meter.service,meter.unit)) return {region:"",sku:"P2"};
     if (meter.service || (row.service==="Container Instances" && meter.unit==="licensed vCPU-hour")) {
       return {region:"",sku:""};
@@ -267,7 +268,16 @@
   }
 
   function matches(item, row) {
-    if (!row || item.retired || item.allowance || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
+    if (!row || item.retired || item.allowance || item.row.id===row.id || item.service!==row.service) return false;
+    const base=baseFor(item.row);
+    if (base===busBase && item.unit==="subscription-hour") {
+      return row.unit===item.unit && row.sku==="Standard" && row.region===item.row.region;
+    }
+    if (base===relayBase && item.unit==="listener-month") {
+      return row.region===item.row.region && ((row.sku==="Hybrid Connections" && row.unit===item.unit) ||
+        (row.sku==="Hybrid Connections (whole hours)" && row.unit==="listener-hour"));
+    }
+    if (item.unit!==row.unit) return false;
     if (reviewerLicense(item.row,item.service,item.unit)) return /^(?:(?:Microsoft )?Entra ID )?P2$/i.test(row.sku);
     if (["DocumentDB","Cosmos DB"].includes(item.row.service) && item.row.service===row.service &&
         item.row.region!==row.region) return false;
@@ -307,6 +317,53 @@
     }
     item.state="linked";
     item.detail=check.links ? check.links.length+" linked rows" : name;
+  }
+  // An imported usage meter may be the only row in the plan. A charge
+  // linked from the normal base checklist already has an owner. Otherwise
+  // review its fixed cost once per group, never once per usage line.
+  const busBase="Standard subscription base", relayBase="Hybrid Connections listeners";
+  const isBase=label=>label===busBase || label===relayBase;
+  function baseFor(row) {
+    if (row.service==="Service Bus" &&
+        ((row.sku==="Standard operations" && row.unit==="million operations") ||
+         (row.sku==="Standard brokered connections" && row.unit==="connection-month"))) return busBase;
+    if (row.service==="Relay" && row.sku==="Hybrid transfer" && row.unit==="GB of total hybrid transfer") return relayBase;
+  }
+  function baseChecks(rows,byId) {
+    const groups=new Map(), owners=new Map(), covered=new Set();
+    for (const row of rows) {
+      const label=baseFor(row);
+      if (!label) continue;
+      const scope=row.scope?.trim().toLowerCase();
+      const key=JSON.stringify([label,row.sku,row.region,row.meterId,scope || null,scope?null:row.id]);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(row.id);
+    }
+    if (!groups.size) return owners;
+    for (const row of rows) {
+      if (!row.checks || !["Service Bus","Relay"].includes(row.service)) continue;
+      for (const meter of choices(row)) {
+        const record=row.checks.find(check=>check?.label===meter.label);
+        if (!record || record.owner!==stamp(row,meter.label)) continue;
+        for (const {link,target} of record.links || [record]) {
+          const detail=byId.get(link);
+          if (detail && target===stamp(detail,meter.label) &&
+              matches({row,service:row.service,unit:meter.unit},detail)) covered.add(link);
+        }
+      }
+    }
+    for (const ids of groups.values()) {
+      if (ids.some(id=>covered.has(id))) continue;
+      ids.sort();
+      const first=byId.get(ids[0]), label=baseFor(first);
+      const scope=first.scope ? "Group "+first.scope+" · "+ids.length.toLocaleString("en-US")+(ids.length===1?" row. ":" rows. ") : "";
+      const hint=scope+(label===busBase ?
+        "Check the Standard base fee once per Azure subscription. Link the subscription hours or explain where the fee is covered. Check both operations and connections." :
+        "Transfer excludes the listener fee. Link the billed listener-months or listener-hours, or confirm where the fee is covered.");
+      const token=fingerprint(JSON.stringify(ids.map(id=>stamp(byId.get(id),label))));
+      owners.set(first.id,{label,unit:label===busBase?"subscription-hour":"listener-month",hint,token});
+    }
+    return owners;
   }
   // A repeated grant has one review, regardless of how many rows draw on
   // it. Attach the decision to a stable ID and sign every member's scope,
@@ -416,11 +473,14 @@
   function inspect(rows,now=Date.now()) {
     const byId = new Map(rows.map(r=>[r.id,r]));
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
-    const grants=repeatedGrants(rows,byId,now);
+    const grants=repeatedGrants(rows,byId,now), bases=baseChecks(rows,byId);
     const result = {items:[], open:0, linked:0, excluded:0, total:0};
     for (const row of rows) {
       const grant=grants.get(row.id);
-      const list = grant?[grant,...choices(row)]:choices(row);
+      const base=bases.get(row.id);
+      let list=choices(row);
+      if (base) list=[base,...list];
+      if (grant) list=[grant,...list];
       const checks = row.checks===undefined ? [] : validate(row.checks,row.id);
       for (const meter of list) {
         const {label,unit,hint} = meter;
@@ -446,9 +506,9 @@
       }
       // Never reuse a decision after switching to an unrelated guide.
       for (const record of checks) {
-        // A settled or expired grant no longer consumes two allowances.
-        // Its prior justification cannot cover a different set of scopes.
-        if (isGrant(record.label) || list.some(c=>c.label===record.label)) continue;
+        // Group decisions are inactive once the allowance overlap is gone
+        // or a linked base covers the group. Tokens bind them to their members.
+        if (isGrant(record.label) || isBase(record.label) || list.some(c=>c.label===record.label)) continue;
         result.items.push({row,label:record.label,unit:"",service:"",retired:true,
           ...decisionFields(record),state:"open",hint:"Clear this old decision. Review any existing charge separately.",
           detail:"This charge is no longer in the selected guide."});
@@ -466,7 +526,7 @@
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
     const changed = new Map(), added = [], seen = new Set();
     const ids = new Set(byId.keys());
-    let grants;
+    let grants, bases;
     for (const change of changes) {
       const {id,label,link,links,reason,add,reset}=change;
       const row=byId.get(id);
@@ -479,7 +539,8 @@
         throw Error("Choose one action for this charge.");
       }
       if (isGrant(label)) grants??=repeatedGrants(rows,byId,now);
-      const meter=isGrant(label) ? grants.get(id) : choices(row).find(m=>m.label===label);
+      if (isBase(label)) bases??=baseChecks(rows,byId);
+      const meter=isGrant(label) ? grants.get(id) : isBase(label) ? bases.get(id) : choices(row).find(m=>m.label===label);
       const prior=changed.get(id)||row;
       const checks=(prior.checks||[]).filter(c=>c.label!==label);
       if (reset) {
