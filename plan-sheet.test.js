@@ -130,6 +130,12 @@ test('each optional charge remains separate, unpriced and linked to its input wi
   assert.ok(base.rows.every(r=>first.rows.some(x=>x.id===r.id)));
   const input=sheet.inventory(first);
   assert.equal(returned(input,first.rows).unchanged.length,count);
+  for(const [i,record] of input.records.entries()) record[0]='Renamed '+i;
+  const detached=apply(returned(input,[]),[]);
+  assert.equal(detached.filter(r=>r.parentService).length,count-135);
+  assert.deepEqual(detached.map(r=>r.parentService),first.rows.map(r=>r.parentService));
+  const saved=files.save({name:'Renamed',budget:null,rows:detached});
+  assert.deepEqual(files.open(saved).project.rows,detached);
 });
 
 test('multi-meter fictional example separates input, cached input and output, with no duplicate costs',()=>{
@@ -158,7 +164,7 @@ test('10,000 inputs round trip and optional charges respect the same combined ca
 });
 
 test('saved lookup evidence expires at the earlier deadline and leaves the baseline intact',()=>{
-  const row={...make('1 VM').rows[0],rate:0.123456,usage:5,source:'lookup',
+  const row={...make('1 VM | eastus | Standard_D2s_v5').rows[0],rate:0.123456,usage:5,source:'lookup',
     checkedAt:'2026-03-01T00:00:00Z',validUntil:'2026-03-01T01:00:00Z'};
   const project={name:'Time',budget:null,rows:[row]};
   const data=files.save(project,project);

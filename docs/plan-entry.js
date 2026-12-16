@@ -16,7 +16,7 @@
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
     let {source, checkedAt, validUntil, previousRate, matchedMeter}=row;
-    let quoteTimer;
+    let quoteTimer, confirmUsage=row.confirmUsage;
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
         <label>Service<select id="service">${PlannerUI.serviceOptions(selected)}</select></label>
@@ -54,6 +54,7 @@
         <label>Included per row${numericBox('included',row.included)}</label>
         <label>USD per unit${numericBox('rate',row.rate,'0.000000001',0,1000000)}</label>
       </div>
+      <small id="unit-note" role="status" ${confirmUsage?'':'hidden'}>Billing details changed. Check the quantity, then re-enter monthly usage and any allowance for the new unit.</small>
       <small id="price-note" role="status"></small>
       <small>Use your price sheet or check the <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Azure Pricing Calculator</a>. Match the rate to the billing unit above.</small>
       <details id="lookup"><summary id="lookup-title"></summary>
@@ -85,9 +86,9 @@
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=numeric('rate');
-      return {id:row.id,service:charge,meterId:key('meter-id')||undefined,
+      return {id:row.id,service:charge,parentService:row.parentService,meterId:key('meter-id')||undefined,
         matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,name:key('resource')||charge,region:key('region'),sku:key('sku'),
-        quantity:numeric('quantity'),usage:numeric('usage'),unit:key('unit'),included:numeric('included')??0,
+        quantity:numeric('quantity'),usage:numeric('usage'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
         rate,source:rate===null?'missing':source==='missing'?'manual':source,
         checkedAt:rate===null?undefined:checkedAt,validUntil:rate===null?undefined:validUntil,
         previousRate:rate===null?previousRate:undefined};
@@ -102,7 +103,7 @@
         }
       }
       const prior=previousRate;
-      const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date',imported:'Lookup copied from a spreadsheet'};
+      const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date',imported:'Imported price needs review',unverified:'Saved lookup details could not be confirmed'};
       text('price-note',prior?`${why[prior.reason]}. Previous ${prior.source} price of $${qty(prior.rate)} is excluded. Check the meter and enter a current price.`:
         checkedAt?`${source==='lookup'?'Lookup':'Price entered'} · ${checkedAt}${matchedMeter?' · Meter '+matchedMeter:''}`:'');
       $('price-note').classList.toggle('issues',!!prior);
@@ -168,7 +169,7 @@
       }
       // A vCore-hour total for a pool needs the core count as well as time.
       const runtime=key('unit')==='hour' || standard && /^Hours per /i.test(guide.usage);
-      const kind=runtime?'runtime':service==='Bandwidth'?'transfer':'daily';
+      const kind=runtime?'runtime':service==='Bandwidth' && standard?'transfer':'daily';
       const applicable=['daily','sample'];
       if (kind!=='daily') applicable.unshift(kind);
       Array.from($('method').options).forEach(option=>option.disabled=!applicable.includes(option.value));
@@ -177,9 +178,14 @@
     $('method').onchange=method;
     $('factor-a').oninput=$('factor-b').oninput=calculation;
     click('apply-usage',()=>{ $('usage').value=calculated;preview(); });
+    function clearAmounts() {
+      if (numeric('usage')!==null) confirmUsage=true;
+      if (confirmUsage || numeric('included')>0) $('unit-note').hidden=false;
+      $('usage').value='';$('included').value=0;
+    }
     $('service').onchange=()=>{
       $('unit').value=key('service')==='Custom meter'?'':o(key('service'),0);
-      $('sku').value='';$('meter-id').value='';$('usage').value='';$('included').value=0;
+      $('sku').value='';$('meter-id').value='';clearAmounts();
       invalidateRate();guidance();
     };
     function updateLookup() {
@@ -206,7 +212,7 @@
     $('offer').onchange=()=>{
       if (!key('offer')) return;
       const rule=PlanRetail.options(key('service'))[Number(key('offer'))];
-      if (rule.unit!==key('unit')) { $('usage').value='';$('included').value=0; }
+      if (rule.unit!==key('unit')) clearAmounts();
       invalidateRate();
       $('sku').value=rule.sku;
       $('unit').value=rule.unit;
@@ -214,7 +220,7 @@
       guidance();
       $('lookup').open=true;
     };
-    $('unit').oninput=()=>{invalidateRate();guidance();};
+    $('unit').oninput=()=>{clearAmounts();invalidateRate();guidance();};
     for (const k of ['quantity','usage','rate','included','resource','custom','sku','region','meter-id']) {
       $(k).oninput=()=>{
         if (['sku','region','custom','meter-id'].includes(k)) {invalidateRate();updateLookup();}
@@ -255,10 +261,32 @@
   function bulk(matched) {
     const project=current();
     const groups=new Map();
+    // Prefer the parent recorded in new plans and sheets. Older plans
+    // can still be checked when the original generated label is intact.
+    const generated=new Map();
+    for (const [parent,charges] of Object.entries(PlanComponents)) {
+      for (const charge of charges) {
+        const key=JSON.stringify([charge.service||parent,charge.unit,charge.label+' · '+parent]);
+        generated.set(key,parent);
+      }
+    }
+    const related=new Map();
+    for (const row of project.rows) {
+      if (row.parentService && Object.hasOwn(PlanComponents,row.parentService) &&
+          PlanComponents[row.parentService].some(c=>(c.service||row.parentService)===row.service && c.unit===row.unit)) {
+        related.set(row.id,row.parentService);
+        continue;
+      }
+      const label=row.name.replace(/ · line [1-9]\d*$/,'');
+      if (label===row.name) continue;
+      const parent=generated.get(JSON.stringify([row.service,row.unit,label]));
+      if (parent) related.set(row.id,parent);
+    }
+    // Unclassified meters can represent unrelated charges even when every
+    // other label is blank. Keep them apart until the user identifies them.
+    const groupOf=r=>JSON.stringify([r.service,r.region,r.sku,r.unit,r.meterId,r.service==='Custom meter'||!r.unit?r.id:null]);
     for (const r of matched) {
-      // Unclassified meters can represent unrelated charges even when every
-      // other label is blank. Keep them apart until the user identifies them.
-      const group=JSON.stringify([r.service,r.region,r.sku,r.unit,r.meterId,r.service==='Custom meter'||!r.unit?r.id:null]);
+      const group=groupOf(r);
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(r);
     }
@@ -276,16 +304,21 @@
         <label>USD per unit${numericBox('b-rate',null,'0.000000001',0,1000000)}</label>
       </div>
       <label class="inline"><input type="checkbox" id="overwrite">Overwrite existing values for fields I enter</label>
+      <div class="issues" id="b-overlap" hidden>
+        <div id="b-warning" role="status"></div>
+        <label class="inline" id="b-review" hidden><input type="checkbox" id="b-confirm">I checked that these rows represent separate usage.</label>
+      </div>
       <div id="b-preview" class="preview-box" role="status"></div>`,'Apply to group',()=>{
-        const {rows,count}=update();
+        const {rows,count,needsReview}=update();
         if (!count) throw Error('Enter a value for at least one matching field.');
+        if (needsReview && !$('b-confirm').checked) throw Error('Check for repeated usage before applying this group.');
         commitRows(rows);
         toast(`Updated ${qty(count)} rows`);
       },true,preview);
     function update(){
       const members=list[Number(key('b-group'))];
       const ids=new Set(members.map(r=>r.id));
-      let count=0;
+      let count=0, usageChanged=false;
       const rows=PlanModel.reviewPrices(current()).rows.map(r=>{
         if (!ids.has(r.id)) return r;
         let next=r;
@@ -299,26 +332,56 @@
             }
           }
         }
+        if (next.usage!==r.usage) {
+          usageChanged=true;
+          delete next.confirmUsage;
+        }
         if (next!==r) count++;
         return next;
       });
-      return {rows,count};
+      // Review the whole plan, including rows hidden by filters. Match
+      // exact billing dimensions before flagging repeated usage.
+      const keyOfGroup=groupOf(members[0]);
+      const same=rows.filter(r=>groupOf(r)===keyOfGroup);
+      const parents=new Set(same.map(r=>related.get(r.id)).filter(Boolean));
+      const usage=numeric('b-usage');
+      const repeated=usageChanged && usage>0?same.filter(r=>r.usage===usage):[];
+      const needsReview=repeated.length>1 && repeated.some(r=>related.has(r.id));
+      const warnings=[];
+      if (parents.size && same.length>1) {
+        const sources=[...parents].slice(0,3).join(', ')+(parents.size>3?' and others':'');
+        warnings.push(`${qty(same.length)} matching rows include related charges from ${sources}. Check for shared usage.`);
+      }
+      if (needsReview) {
+        warnings.push(`${qty(repeated.length)} rows will each use ${qty(usage)} ${members[0].unit} per resource. Enter a shared total only once.`);
+      }
+      const allowances=same.filter(r=>r.included>0).length;
+      if (allowances>1) warnings.push(`${qty(allowances)} matching rows deduct included units. Count a shared allowance only once per billing scope.`);
+      if (warnings.length && same.length>members.length) warnings.push('This check includes filtered-out rows. Only rows matching the filter are edited.');
+      return {rows,count,needsReview,warnings};
     }
     function preview() {
       const members=PlanModel.reviewPrices({rows:list[Number(key('b-group'))]}).rows;
       text('b-counts',['quantity','usage','rate'].map(k=>`${members.filter(r=>r[k]===null).length} missing ${k}`).join(' · '));
       try {
-        const {rows,count}=update();
+        const {rows,count,needsReview,warnings}=update();
+        $('b-overlap').hidden=!warnings.length;
+        $('b-review').hidden=!needsReview;
+        text('b-warning',warnings.join(' '));
         const result=PlanModel.calculate({...project,rows});
         text('b-preview',`${qty(count)} rows to update · ${money(result.known)} plan subtotal · ${qty(result.missing)} incomplete`);
-        $('submit').disabled=!count;
+        $('submit').disabled=!count || (needsReview && !$('b-confirm').checked);
       } catch(e) { text('b-preview',e.message);$('submit').disabled=true; }
     }
     $('b-group').onchange=()=>{
       for(const field of ['quantity','usage','rate']) $('b-'+field).value='';
-      $('overwrite').checked=false;preview();
+      $('overwrite').checked=$('b-confirm').checked=false;preview();
     };
-    for(const k of ['b-quantity','b-usage','b-rate','overwrite']) $(k).oninput=preview;
+    $('b-confirm').oninput=preview;
+    for(const k of ['b-quantity','b-usage','b-rate','overwrite']) $(k).oninput=()=>{
+      $('b-confirm').checked=false;
+      preview();
+    };
     preview();
   }
   globalThis.PlanEntry={show,bulk};

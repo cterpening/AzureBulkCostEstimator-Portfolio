@@ -19,9 +19,10 @@ Flat USD consumption meters only. Tiered bands, commitments, reservations, share
 ## What the checks establish
 
 - The [calculation and CSV tests](catalog-costs.test.js) cover all 135 starting meters with fictional rates, incomplete inputs, saved plans and reordered returns.
-- The [browser workbook check](check_catalog.py) covers all 135 starting meters in one editable Excel file. [Additional browser tests](check_browser.py) exercise 10,000 rows.
+- The [browser workbook check](check_catalog.py) covers all 135 starting meters in one editable Excel file. A second 10,000-row CSV and Excel test combines every guide and optional charge. It verifies row IDs, units, SKUs, quantities, usage, allowances, parent services and manual rates against a separately calculated fictional total.
 - [List checks](plan-sheet.test.js) cover the full name index, unlisted products, every related charge, capacity checks and incomplete imports. The [mobile browser check](check_sheet.py) prices a mixed seven-row workbook and returns it twice to both a blank and an existing plan.
 - [Selector tests](plan-retail.test.js) use fictional responses for every mapping and check identity, meter dimensions, scale, currency, date, uniqueness and the 10,000-row path. [Browser tests](check_retail.py) exercise selection. [Excel and CSV checks](check_evidence.py) return every offer twice and hold detached lookups for review.
+- [Repricing checks](check_evidence.py) cover mismatched currencies, units and manual dates. [Bulk checks](check_overlap.py) flag overlapping charges, including after a rename. Billing scope and shared allowance allocation still need user confirmation.
 - Live metadata checks used selected regional and Global queries. The full lookup path was also checked with primary East US P10 LRS disk and Standard_v2 gateway offers. The automated tests do not check every live price.
 - **Quote** means a user supplies the unit price. **Retail lookup** means the estimator can select a matching Microsoft retail rate within the stated scope. These labels describe implemented paths. A quote entry does not establish that Microsoft has no public rate.
 - The last column lists checks still left to the user. A priced row covers its own meter. It cannot establish that a deployment includes all required charges.

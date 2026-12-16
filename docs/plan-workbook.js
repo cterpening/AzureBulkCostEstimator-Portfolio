@@ -148,19 +148,20 @@
     return sheet("Summary", plan.name, "USD snapshot. Update the plan and export again to recalculate.", [36, 24, 24, 24], rows);
   }
   function charges(plan) {
+    const related=plan.rows.some(r=>r.parentService);
     const evidence=plan.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
       "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[])])];
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(related?["Parent service"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
         r.cost == null ? ["Incomplete", "warning"] : "Priced", r.id,
-        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[])]);
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(related?[r.parentService||null]:[])]);
     }
     return sheet("Charges", "Monthly usage and costs", "Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[])], rows, true);
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(related?[30]:[])], rows, true);
   }
   function changes(comparison) {
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
@@ -291,11 +292,15 @@
       ["Use manual for a new price. Keep lookup for a retrieved price.", "Sample rates are omitted. Verify all other sample values before using them."],
       ["Keep existing IDs unchanged. Give each new row a distinct ID.", "Use 1 to 64 letters, digits, underscores or hyphens."]
     ];
-    if (headers.length > 11) fields.push(["Keep the exact Microsoft meter GUID.", "Use the matching region, SKU name and billing unit from the offer."]);
-    if (headers.length > 12) fields.push(
+    if (headers.includes("Retail meter ID")) fields.push(["Keep the exact Microsoft meter GUID.", "Use the matching region, SKU name and billing unit from the offer."]);
+    if (headers.includes("Matched meter ID")) fields.push(
       ["Original Microsoft meter from the lookup.", "Reference only. Use the original plan to retain verified prices."],
-      ["Time the price was checked.", "A standalone return needs a fresh lookup. Mark a new quote manual."],
+      ["Time the price was checked.", "To replace a lookup, clear matched meter, lookup time and offer expiration. Set Rate source to manual."],
       ["Offer expiration if supplied.", "Use a current offer even if this field is blank."]);
+    if (headers.includes("Manual entry UTC")) fields.push(
+      ["Time a manual price was entered, if known.", "Use UTC text ending in Z. Clear this for a new rate. Check your quote date and validity separately."]);
+    if (headers.includes("Parent service")) fields.push(
+      ["Keep the service that suggested this charge.", "Check for shared usage before pricing similar rows."]);
     const help = [
       headings(["Field", "What to enter", "Checks"]),
       ...fields.map((details, i) => [headers[i], ...details]),
@@ -311,7 +316,7 @@
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
     const sheets = {
       Inventory: sheet("Inventory", "Monthly plan inputs", note,
-        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...[42,42,32,32].slice(0,headers.length-11)], input, true, inventoryRules(records.length)),
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length)),
       Guidance: sheet("Guidance", "How to update the plan",
         "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimals for usage and nine for rates.",
         [32, 56, 70], help)

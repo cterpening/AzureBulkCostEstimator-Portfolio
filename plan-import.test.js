@@ -25,7 +25,8 @@ test("imports the public CSV template with its units, allowances and sample prov
 
 test("standalone browser scripts and CommonJS expose the same mapping API", () => {
   const context = vm.createContext({ TextEncoder });
-  for (const file of ["plan-model", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps", "plan-services", "plan-import"]) {
+  for (const file of ["plan-model", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps", "plan-services",
+    "plan-import", "retail-extras", "plan-components"]) {
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;
@@ -33,6 +34,10 @@ test("standalone browser scripts and CommonJS expose the same mapping API", () =
   const [header, ...records] = api.csv(files.template());
   const imported = api.convert(records, api.guess(header.cells));
   assert.equal(JSON.stringify(imported), JSON.stringify(read(files.template())));
+  const [head,...data] = api.csv("Service,Count,Usage,Rate,CurrencyCode\nCosmos DB,1,730,.01,EUR");
+  const result = api.convert(data, api.guess(head.cells));
+  assert.equal(result.rows[0].quantity,null);
+  assert.equal(result.rows[0].rate,null);
   assert.deepEqual(guess(Object.values(fields)), Object.fromEntries(Object.keys(fields).map((key, i) => [key, i])));
 });
 
@@ -85,6 +90,9 @@ test("header matching favors explicit ARM dimensions and ignores totals", () => 
   assert.equal(guess(["ServiceId"]).service, 0);
   assert.equal(guess(["Resource type"]).service, 0);
   assert.equal(guess(["COUNT"]).quantity, 0);
+  for (const column of ["Tax rate","Net price","Per hour","Per unit"]) {
+    assert.equal(guess([column]).rate,-1,column);
+  }
 });
 
 test("the workbook Charges tab maps inputs without reusing derived totals", () => {
@@ -96,7 +104,7 @@ test("the workbook Charges tab maps inputs without reusing derived totals", () =
   });
 });
 
-test("ARM resource types map to catalog services and preserve explicit SKU and region", () => {
+test("ARM imports preserve SKU and region but do not apply hours to accounts or transactions", () => {
   const { rows, issues } = read([
     "Resource,Resource Type,Location,Size,Monthly hours,Price",
     "worker,Microsoft.Compute/virtualMachines,eastus,Standard_D2s_v5,730,.125",
@@ -105,15 +113,19 @@ test("ARM resource types map to catalog services and preserve explicit SKU and r
     "vault,Microsoft.KeyVault/vaults,northeurope,Premium,3,0",
     "cluster,AKS,westus2,Standard,5,1"
   ].join("\n"), { onePerRow: true });
-  assert.deepEqual(issues, []);
-  assert.deepEqual(rows.map(row => row.service), ["Virtual Machines", "Blob Storage", "SQL Database", "Key Vault", "Kubernetes Service"]);
-  for (const row of rows) assert.equal(row.unit, catalog.services[row.service][0]);
+  assert.deepEqual(issues.map(i => [i.number,i.field]), [[3,"unit"],[3,"usage"],[5,"usage"]]);
+  assert.deepEqual(rows.map(row => row.service), ["Virtual Machines", "microsoft.storage/storageaccounts", "SQL Database", "Key Vault", "Kubernetes Service"]);
+  assert.deepEqual(rows.map(row => row.unit), ["hour","","database-hour","10K operations","cluster-hour"]);
+  assert.deepEqual(rows.map(row => row.usage), [730,null,1,null,5]);
+  assert.deepEqual(rows.map(row => row.rate), [0.125,null,0.04,null,1]);
   assert.deepEqual(rows[0], {
     id: "row-2", name: "worker", service: "Virtual Machines", region: "eastus", sku: "Standard_D2s_v5",
     unit: "hour", quantity: 1, usage: 730, included: 0, rate: 0.125, source: "manual"
   });
   assert.equal(rows[2].region, "East US");
-  assert.equal(rows[3].rate, 0);
+  assert.equal(rows[1].previousRate.rate, 0.02);
+  assert.equal(rows[3].previousRate.rate, 0);
+  assert.equal(model.calculate({name:"Review", budget:null, rows}).total,null);
 });
 
 test("public service names normalize without replacing unknown resources or explicit units", () => {
@@ -124,7 +136,93 @@ test("public service names normalize without replacing unknown resources or expl
   assert.equal(rows[0].service, "Virtual Machines");
   assert.equal(rows[0].unit, "machine-month");
   assert.equal(rows[1].service, "Example.Cloud/resources");
-  assert.deepEqual(rows.slice(1).map(row => row.unit), ["unit", "unit", "unit"]);
+  assert.deepEqual(rows.slice(1).map(row => row.unit), ["", "", ""]);
+});
+
+test("manual quotes for unknown meters need a unit even for zero prices", () => {
+  const {rows,issues} = read([
+    "Service,Quantity,Usage,Rate,Unit",
+    "Unlisted meter,2,100,0.25,",
+    "Microsoft.Web/sites,1,12,0,",
+    "Custom meter,1,10,0.01,",
+    "New service,2,100,0.25,1K operations",
+    "Storage Accounts,2,100,0.25,GiB-month"
+  ].join("\n"));
+  assert.deepEqual(issues.map(i=>[i.number,i.field]),[[2,"unit"],[3,"unit"],[4,"unit"]]);
+  for (const row of rows.slice(0,3)) {
+    assert.equal(row.rate,null);
+    assert.equal(row.unit,"");
+    assert.equal(row.source,"missing");
+    assert.equal(row.previousRate.reason,"imported");
+  }
+  assert.deepEqual(rows.slice(0,3).map(r=>r.previousRate.rate),[0.25,0,0.01]);
+  assert.equal(rows[4].service,"Storage Accounts");
+  assert.equal(rows[4].unit,"GiB-month");
+  assert.equal(model.calculate({name:"Quoted units",budget:null,rows}).known,10000);
+});
+
+test("resource counts cannot stand in for provisioned capacity without confirmation", () => {
+  const {rows,issues} = read([
+    "Service,Quantity,Unit,MonthlyHours,Price",
+    "Microsoft.DocumentDB/databaseAccounts,3,,730,0.01",
+    "2nd Party,1,hour,10,0.1",
+    "Azure AI Search,2,,100,0.125",
+    "Cosmos DB,8,100 RU/s-hour,730,0.01"
+  ].join("\n"));
+  assert.deepEqual(rows.map(r=>r.quantity),[null,1,null,8]);
+  assert.deepEqual(rows.map(r=>r.usage),[730,10,100,730]);
+  assert.deepEqual(issues.map(i=>[i.number,i.field]),[[2,"quantity"],[4,"quantity"]]);
+  assert.match(issues[0].message,/count 3.*100 RU/);
+  assert.match(issues[1].message,/replica/i);
+  const counted=read("Service,Resource count,Unit\nApp Service,7,Instance-hour");
+  assert.equal(counted.rows[0].quantity,null);
+  assert.equal(counted.rows[0].unit,"Instance-hour");
+  const implied=read("Service,Unit\nLoad Balancer,rule-hour",{onePerRow:true});
+  assert.equal(implied.rows[0].quantity,null);
+  const total=model.calculate({name:"Reviewed",budget:null,rows});
+  assert.equal(total.known,5940);
+  assert.equal(total.total,null);
+});
+
+test("header evidence follows manual column mapping and explicit units survive review", () => {
+  const header=["Service","Hours per month","Unit","HourlyRate"];
+  const input=[{number:7,cells:["Storage Account","730","GB-month","1"]},
+    {number:8,cells:["VM","730","hour","0.25"]}];
+  const {rows,issues}=convert(input,{service:0,usage:1,unit:2,rate:3},{header,onePerRow:true});
+  assert.deepEqual(issues.map(i=>[i.number,i.field]),[[7,"usage"],[7,"rate"]]);
+  assert.equal(rows[0].unit,"GB-month");
+  assert.equal(rows[0].usage,null);
+  assert.equal(rows[0].previousRate.rate,1);
+  assert.equal(rows[1].rate,0.25);
+  assert.equal(rows[1].usage,730);
+});
+
+test("explicit non-USD, blank or conflicting currency evidence cannot become USD history", () => {
+  const {rows,issues}=read([
+    "Service,Qty,Hours,Unit price,Currency,CurrencyCode",
+    "VM,1,10,1.5,usd,USD",
+    "VM,2,20,0,EUR,USD",
+    "VM,2,20,5,,",
+    "VM,2,20,5,USD,GBP"
+  ].join("\n"));
+  assert.deepEqual(rows.map(r=>r.rate),[1.5,null,null,null]);
+  assert.ok(rows.slice(1).every(r=>r.source==="missing" && !r.previousRate));
+  assert.deepEqual(issues.map(i=>[i.number,i.field]),[[3,"rate"],[4,"rate"],[5,"rate"]]);
+  assert.ok(issues.every(i=>i.message.includes("USD")));
+  for (const column of ["Price (CAD)","EUR Rate","Unit Price €","Hourly Rate GBP","GBP per unit",
+    "Rate in AUD","CAD/hour","CA$ per hour"]) {
+    const result=read("Service,Usage,Qty,"+column+"\nVM,5,1,4");
+    assert.equal(result.rows[0].rate,null,column);
+    assert.equal(result.issues[0].field,"rate",column);
+  }
+  const hourly = read("Service,Usage,Qty,USD/hour\nVM,5,1,4\nBlob Storage,1,1,4");
+  assert.equal(hourly.rows[0].rate,4);
+  assert.equal(hourly.rows[1].rate,null);
+  assert.equal(hourly.rows[1].previousRate.rate,4);
+  const manual=convert([{number:44,cells:["VM","1","EUR"]}],{service:0,rate:1},
+    {header:["Service","Chosen Quote","Billing Currency Code"]});
+  assert.equal(manual.rows[0].rate,null);
+  assert.equal(manual.issues[0].number,44);
 });
 
 test("defaults only apply to unmapped quantity, missing labels, unit and allowance", () => {
@@ -151,7 +249,7 @@ test("worksheet records keep physical IDs and normalize explicit price provenanc
     { number: 87, cells: ["second", "", "manual"] },
     { number: 95, cells: ["third", "0.01", " Sample "] }
   ];
-  const { rows } = convert(records, { name: 0, rate: 1, source: 2 }, { onePerRow: true });
+  const { rows } = convert(records, { name: 0, rate: 1, source: 2 }, { onePerRow: true, service: "Virtual Machines" });
   assert.deepEqual(rows[0].previousRate, {rate:2,source:"lookup",reason:"imported"});
   assert.deepEqual(rows.map(row => [row.id, row.source, row.quantity]), [
     ["row-14", "missing", 1], ["row-87", "missing", 1], ["row-95", "sample", 1]

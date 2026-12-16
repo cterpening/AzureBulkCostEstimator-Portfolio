@@ -21,6 +21,16 @@ private inventories, credentials and price data outside the repository.
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
+- [x] Exercise all 135 starting meters and 104 optional charges in a
+  [10,000-row browser test](check_catalog.py). Synthetic inputs produced
+  the same $15,149.32 monthly total in CSV and Excel with every ID intact.
+- [x] Check mismatched currencies, usage units and billing quantities on
+  [file import](plan-import.test.js). Hold changed lookups on reopen or
+  [spreadsheet return](check_evidence.py). Preserve manual entry times.
+  Confirm usage on a unit change, including repeated imports.
+- [x] Warn when selected charges overlap existing meters. Preserve parent
+  services through renamed rows and require review before repeating usage
+  on matching generated charges in [bulk edits](check_overlap.py).
 - [ ] Extend related charges and quantity checks to every applicable guide.
   Test regional, tiered, shared and commitment pricing separately. Verify
   coverage per scenario before describing an estimate as complete.

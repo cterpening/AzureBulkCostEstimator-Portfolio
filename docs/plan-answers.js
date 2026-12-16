@@ -9,7 +9,10 @@
     quantity: "Quantity", unit: "Billing unit", usage: "Usage each", included: "Included units",
     rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID"
   };
-  const evidenceFields = { matchedMeter:"Matched meter ID",checkedAt:"Lookup checked UTC",validUntil:"Offer ends UTC" };
+  const evidenceFields = {
+    matchedMeter: "Matched meter ID", checkedAt: "Lookup checked UTC",
+    validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service"
+  };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
   const billing = new Set(["service", "region", "sku", "unit", "meterId"]);
   const normalize = cell => String(cell ?? "").trim().toLowerCase();
@@ -44,7 +47,7 @@
       }
       const text = raw.trim();
       if (!text) continue;
-      if (text === "#ERROR") throw new Error(`${headings[field]} contains a spreadsheet error.`);
+      if (text === "#ERROR") throw new Error(`${headings[field] || evidenceFields[field]} contains a spreadsheet error.`);
       if (Object.hasOwn(evidenceFields,field)) {
         evidence[field]=text;
       } else if (numbers.has(field)) {
@@ -67,16 +70,18 @@
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    return { values, source, evidence };
+    const { manualAt, parentService, ...lookupEvidence } = evidence;
+    return { values, source, parentService, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
   }
 
-  function replaceRate(row, rate, source) {
+  function replaceRate(row, rate, source, checkedAt) {
     row.rate = rate;
     row.source = source;
     delete row.previousRate;
     delete row.checkedAt;
     delete row.validUntil;
     delete row.matchedMeter;
+    if (checkedAt) row.checkedAt = checkedAt;
   }
 
   function review(currentRows, headerCells, records) {
@@ -84,13 +89,13 @@
     if (!records.length || records.length > 10000) throw new Error("Return between 1 and 10,000 input rows.");
     const current = new Map(currentRows.map(row => [row.id, model.validateRow(row)]));
     if (currentRows.length !== current.size) throw new Error("Duplicate row ID in the current plan.");
-    const locations = new Map(), sampleInputs = new Set();
+    const locations = new Map(), sampleInputs = new Set(), heldLookups = new Set();
     const updates = [], additions = [], unchanged = [], conflicts = [];
     const draft = { region: "", sku: "", unit: "", quantity: null, usage: null, included: 0, rate: null, source: "missing" };
 
     for (const { number, cells } of records) {
       try {
-        const { values, source, evidence } = answers(cells, mapping);
+        const { values, source, parentService, lookupEvidence, manualAt } = answers(cells, mapping);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
@@ -99,66 +104,71 @@
         // Validate proposed values together without pricing a different meter
         // at a withheld rate or attaching an old lookup date to a new price.
         let candidate = { ...(row || draft), ...values };
+        // Do not let a name edit or a blank cell remove overlap checks.
+        if (!row && parentService) candidate.parentService = parentService;
         const meterChanges = row ? [...billing].filter(field => row[field] !== candidate[field]) : [];
-        if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source);
+        // A copied lookup cannot become an active manual quote by clearing
+        // its source cell, editing its meter or accepting all conflicts.
+        const copiedLookup = values.rate !== undefined &&
+          (source === "lookup" || Object.keys(lookupEvidence).length > 0 ||
+            (!source && (row?.source === "lookup" || row?.previousRate?.source === "lookup")));
+        if (copiedLookup) {
+          if (row?.source !== "lookup" || row.rate !== values.rate || meterChanges.length) heldLookups.add(id);
+          replaceRate(candidate, null, "missing");
+          candidate.previousRate = { rate: values.rate, source: "lookup", reason: "imported", ...lookupEvidence };
+          delete values.rate;
+          delete values.source;
+        } else if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source, manualAt);
         else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
         const incoming = model.validateRow(candidate);
-        // Workbook evidence is editable. Only the original plan can
-        // retain a verified rate. A detached copy stays visible for review.
-        let changed = false;
-        const detached=source==="lookup" && values.rate!==undefined &&
-          (!row || (row.rate===null && !row.previousRate));
-        if (source==="lookup" && row?.previousRate?.reason==="imported" &&
-            row.previousRate.rate===values.rate && !meterChanges.length) {
-          delete values.rate;
-          delete values.source;
-        }
-        if (detached) {
-          const prior={rate:values.rate,source:"lookup",reason:"imported",...evidence};
-          if (!row) {
-            additions.push(model.validateRow({...incoming,rate:null,source:"missing",previousRate:prior}));
-            continue;
-          }
-          delete values.rate;
-          delete values.source;
-          if (!meterChanges.some(field=>row[field])) {
-            row.previousRate=model.validateRow({...row,previousRate:prior}).previousRate;
-            changed = true;
-          }
-        }
         if (!row) {
           additions.push(incoming);
           continue;
         }
+        let changed = false;
         const priorConflicts = conflicts.length;
         // A number supplied for a different SKU, unit, region or service
         // may be wrong for the retained meter, even if it fills a blank.
-        const differentMeter = meterChanges.some(field => !!row[field]);
-        const filledMeter = meterChanges.some(field => !row[field]);
+        // A truly blank draft can receive a unit and new readings in one
+        // pass. Existing readings in an unknown unit require confirmation.
+        const confirmUnit = !row.unit && meterChanges.includes("unit") &&
+          (row.usage !== null || row.included > 0);
+        const differentMeter = confirmUnit || meterChanges.some(field => !!row[field]);
+        const filledMeter = meterChanges.some(field => !row[field] && !(field === "unit" && confirmUnit));
+        const resetUsage = meterChanges.includes("service") || meterChanges.includes("unit");
         const hadPrice = row.rate !== null;
+        if (copiedLookup && !hadPrice && !row.previousRate && !differentMeter) {
+          row.previousRate = incoming.previousRate;
+          changed = true;
+        }
         for (const field of Object.keys(values)) {
           if (field === "source" || field === "id") continue;
           const before = row[field], after = incoming[field];
           // A blank source or an unchanged lookup label is not a request
           // to relabel the same quote as manual. A new meter needs consent
           // even when the returned sheet repeats the original price.
-          if (before === after) {
+          const reconfirm = resetUsage && (field === "usage" || (field === "included" && after > 0));
+          if (before === after && !reconfirm) {
             const sameSource = !source || source === row.source || incoming.source === row.source;
             if (field !== "rate" || (!meterChanges.length && sameSource)) continue;
           }
           const billingConflict = differentMeter && numbers.has(field);
           // Reimporting a sheet must not silently reinstate a held price.
           const pendingRate = field === "rate" && row.previousRate;
-          if (!billingConflict && !pendingRate && (before == null || before === "")) {
-            if (field === "rate") replaceRate(row, after, incoming.source);
+          const pendingUsage = field === "usage" && row.confirmUsage;
+          if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) &&
+              (before == null || before === "")) {
+            if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt);
             else row[field] = after;
             changed = true;
           } else {
             const conflict = { id, name: row.name, field, before, after };
             if (billingConflict) conflict.billingConflict = true;
+            if (pendingUsage) conflict.confirmUsage = true;
             if (field === "rate") {
               conflict.beforeSource = row.source;
               conflict.afterSource = incoming.source;
+              if (incoming.checkedAt) conflict.checkedAt = incoming.checkedAt;
               if (incoming.source === "sample") conflict.source = "sample";
             }
             conflicts.push(conflict);
@@ -176,7 +186,7 @@
     const absent = rows.filter(row => !locations.has(row.id));
     rows.push(...additions);
     model.calculate({ name: "Preview", budget: null, rows });
-    return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs };
+    return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs, heldLookups };
   }
 
   function apply(preview, selected) {
@@ -189,6 +199,13 @@
       if (choices.has(index)) {
         const row = model.holdPrice(byId.get(id), "meter");
         row[field] = after;
+        if (field === "unit" || field === "service") {
+          // Keep a declined reading from returning as an automatic fill on
+          // the next import, including after saving and reopening the plan.
+          if (row.usage !== null) row.confirmUsage = true;
+          row.usage = null;
+          row.included = 0;
+        }
         byId.set(id, row);
       } else {
         if (!skipped.has(id)) skipped.set(id, []);
@@ -196,14 +213,15 @@
       }
     }
     for (const index of choices) {
-      const { id, field, after, afterSource } = preview.conflicts[index];
+      const { id, field, after, afterSource, checkedAt } = preview.conflicts[index];
       if (billing.has(field)) continue;
       if (numbers.has(field) && skipped.has(id)) {
         throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck ${headings[field]}.`);
       }
       const row = byId.get(id);
-      if (field === "rate") replaceRate(row, after, afterSource);
+      if (field === "rate") replaceRate(row, after, afterSource, checkedAt);
       else row[field] = after;
+      if (field === "usage") delete row.confirmUsage;
     }
     // A mix of old and new answers can exceed the safe cost limits even
     // when both complete versions were individually valid.

@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter"]) {
+        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -41,8 +41,30 @@
     };
   }
 
+  // Detect edits to a saved lookup independently of row order, names and
+  // usage. This is a consistency check on a local file, not authentication.
+  function basis(row) {
+    return [row.service, row.region, row.sku, row.unit, row.meterId ?? null,
+      row.matchedMeter ?? null, row.rate, row.checkedAt ?? null, row.validUntil ?? null];
+  }
+
+  function consistentLookup(row, saved) {
+    if (!Array.isArray(saved) || row.rate <= 0 || !row.checkedAt) return false;
+    const values = basis(row);
+    if (values.length !== saved.length || values.some((v, i) => v !== saved[i])) return false;
+    const retail = globalThis.PlanRetail || require("./plan-retail.js");
+    try {
+      retail.request(row);
+      // Local compute.json files provide a size and region without a GUID.
+      if (row.matchedMeter) return true;
+      return !row.meterId && retail.linux(row) && row.rate <= 1000 && Math.round(row.rate * 1e6) / 1e6 === row.rate;
+    } catch { return false; }
+  }
+
   function save(project, baseline = null) {
     const data = { version: VERSION, project: inputs(project), baseline: baseline === null ? null : inputs(baseline) };
+    const lookups = data.project.rows.filter(row => row.source === "lookup");
+    if (lookups.length) data.lookupBasis = Object.fromEntries(lookups.map(row => [row.id, basis(row)]));
     return readText(JSON.stringify(data), "Plan");
   }
 
@@ -56,6 +78,11 @@
     }
     if (data?.version !== VERSION) throw new Error("Unsupported plan version. Expected version " + VERSION + ".");
     const project = model.reviewPrices(inputs(data.project), now);
+    project.rows = project.rows.map(row => {
+      if (row.source !== "lookup") return row;
+      const saved = data.lookupBasis && Object.hasOwn(data.lookupBasis, row.id) ? data.lookupBasis[row.id] : null;
+      return consistentLookup(row, saved) ? row : model.holdPrice(row, "unverified");
+    });
     if (data.baseline === null) return { project, baseline: null };
     try {
       return { project, baseline: inputs(data.baseline) };
@@ -192,6 +219,7 @@
     if (current.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt)) {
       columns.push("RetailMeterID","MatchedMeterID","PriceCheckedUTC","OfferEndsUTC");
     }
+    if (current.rows.some(r=>r.parentService) || comparison?.before.rows.some(r=>r.parentService)) columns.push("ParentService");
     const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
     if (comparison) {
       columns.push("CostChange");
@@ -207,11 +235,11 @@
 
     function item(plan, row, change, kind) {
       const monthly = change ? change.after : row.cost;
-      const missing = ["quantity", "usage", "rate"].filter(field => row[field] === null);
+      const missing = ["unit", "quantity", "usage", "rate"].filter(field => row[field] === null || row[field] === "");
       const record = {
         Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
         GrossUnits: row.gross, BilledUnits: row.billed,
-        RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
+        ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
         PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil,
         Status: missing.length ? "Missing " + missing.join(" and ") : "Priced",
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
@@ -265,9 +293,13 @@
       "Usage each", "Included units", "USD per unit", "Rate source", "Planner row ID"];
     const rows = inputs(project).rows;
     const evidence=includeRates === true && rows.some(row=>row.source==="lookup" && row.checkedAt);
+    const manualDate=includeRates === true && rows.some(row=>row.source==="manual" && row.checkedAt);
+    const related=rows.some(row=>row.parentService);
     const includeMeter = offerColumn || evidence || rows.some(row => row.meterId);
     if (includeMeter) headers.push("Retail meter ID");
     if (evidence) headers.push("Matched meter ID","Lookup checked UTC","Offer ends UTC");
+    if (manualDate) headers.push("Manual entry UTC");
+    if (related) headers.push("Parent service");
     const records = rows.map(row => {
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
@@ -276,6 +308,8 @@
       if (includeMeter) record.push(row.meterId || "");
       if (evidence) record.push(...(row.source==="lookup" ?
         [row.matchedMeter || "",row.checkedAt || "",row.validUntil || ""] : ["","",""]));
+      if (manualDate) record.push(row.source==="manual" ? row.checkedAt || "" : "");
+      if (related) record.push(row.parentService || "");
       return record;
     });
     return { headers, records };

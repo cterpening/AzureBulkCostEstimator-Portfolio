@@ -14,6 +14,56 @@ const row = parseOne(record)[0];
 const missing = { ...row, id: "unknown", rate: null, source: "missing" };
 const plan = { name: "Shop", budget: 5, rows: [row] };
 
+test("changing saved lookup dimensions, rate or evidence holds the offer but preserves the baseline", () => {
+  const checkedAt = "2026-05-01T12:00:00Z", now = Date.parse(checkedAt);
+  const matchedMeter = "00000000-0000-4000-8000-000000000001";
+  const offer = { ...row, service: "Virtual Machines", sku: "Standard_D2s_v5",
+    region: "eastus", unit: "hour", source: "lookup", rate: 0.1, id: "__proto__", checkedAt, matchedMeter };
+  const priced = { ...plan, rows: [offer, missing] };
+  const saved = files.save(priced, priced);
+  assert.deepEqual(files.open(saved, now), { project: priced, baseline: priced });
+  for (const patch of [{ sku: "Standard_D4s_v5" }, { region: "westus" }, { unit: "day" },
+    { service: "Batch" }, { rate: 0 }, { rate: 0.25 }, { id: "other" },
+    { matchedMeter: matchedMeter.slice(0,-1) + "2" }, { meterId: matchedMeter },
+    { checkedAt: new Date(now - 1000).toISOString() }, { validUntil: "2026-05-02T12:00:00Z" }, {}]) {
+    const data = JSON.parse(saved);
+    Object.assign(data.project.rows[0], patch);
+    if (!Object.keys(patch).length) delete data.lookupBasis;
+    const opened = files.open(JSON.stringify(data), now);
+    assert.equal(opened.project.rows[0].rate, null);
+    assert.equal(opened.project.rows[0].previousRate.reason, "unverified");
+    assert.deepEqual(opened.baseline, priced);
+    assert.deepEqual(files.open(files.save(opened.project), now).project, opened.project);
+  }
+  const reordered = JSON.parse(saved);
+  reordered.project.rows.reverse();
+  Object.assign(reordered.project.rows[1], { name: "Updated", usage: 20, quantity: 3 });
+  assert.deepEqual(files.open(JSON.stringify(reordered), now).project, reordered.project);
+  for (const invalid of [{ service: "Unsupported" }, { rate: 0 }, { region: "" }, { sku: "" }]) {
+    const data = files.save({ ...plan, rows: [{ ...offer, ...invalid }] });
+    assert.equal(model.calculate(files.open(data, now).project).total, null);
+  }
+});
+
+test("manual entry time is opt-in and separate from the checked date of a retail lookup", () => {
+  const checkedAt = "2025-01-03T01:02:03Z";
+  const manual = { ...row, checkedAt };
+  const lookup = { ...manual, id: "vm2", source: "lookup" };
+  const answers = require("./docs/plan-answers.js");
+  for (const rows of [[manual], [manual, lookup]]) {
+    const priced = { ...plan, rows };
+    assert.ok(!JSON.stringify(files.inventory(priced)).includes(checkedAt));
+    const sheet = files.inventory(priced, true);
+    assert.equal(sheet.headers.at(-1), "Manual entry UTC");
+    const returned = answers.review([], sheet.headers, sheet.records.map((cells,i) => ({ number: i + 2, cells })));
+    assert.deepEqual(returned.rows[0], manual);
+    if (rows.length > 1) {
+      assert.equal(returned.rows[1].rate, null);
+      assert.equal(returned.rows[1].previousRate.checkedAt, checkedAt);
+    }
+  }
+});
+
 test("source locations survive a private save without exposing them in input sheets", () => {
   for (const origin of ["List line 5", "Excel VM nodes row 64", "CSV row 2", "Clipboard row 8", "Returned row 6"]) {
     const project = { ...plan, rows: [{ ...row, origin }] };

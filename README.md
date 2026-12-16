@@ -32,7 +32,7 @@ New service | | Example SKU | 1K requests
 ```
 
 1. Use **Find a service** to append more lines. You can also paste unlisted names directly. For each line, the builder preserves the original text in Excel. Long labels up to 128 characters go in Resource name.
-2. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Split different rates or bands across multiple rows, and assign shared allowances only once.
+2. Open **Add related charges** to include, for example, memory and requests for Container Apps, or cached input and output tokens for OpenAI. Each choice adds a separate unpriced row per matching line. Skip existing charges. Split different rates or bands across multiple rows, and assign shared allowances only once. The builder flags overlapping meters. The Parent service column keeps the connection to each suggested charge, even when you rename it.
 3. Choose **Download Excel** even if names are unresolved. Check **Review** for the source line, suggested services and what to verify. For example, `Microsoft.Web/sites` can mean an app or a function. Two Cosmos DB accounts do not specify the number of 100 RU/s blocks. The count stays visible but the billing quantity is blank.
 4. Fill in **Inventory**, checking the unit and scale on the quote. Leave unknowns blank. A returned sheet can still be incomplete. Even a zero price requires a unit. **Import file** matches rows by ID. The workbook covers only the pasted list and selected related charges.
 5. To work in the browser, resolve unclear names and choose **Add to plan**. The same lines keep their workbook IDs while this dialog stays open. Reimport the original workbook to update those rows. Starting a new list creates new IDs.
@@ -73,7 +73,9 @@ An input sheet opened in an empty planner creates a new plan without the old bud
 
 Choose **Open questions** above the resource table. Search by resource, SKU or source location, then filter by unit, quantity, usage or price. Select a question to focus the field in the editor. **Download questions** creates a follow-up CSV with only the filtered questions, row IDs, source locations, units and collection guidance. Enter answers in the plan or the editable input sheet. A question list is for reference.
 
-When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Changing the service, SKU, region or unit puts the prior price on hold. Confirm a price for the updated meter. Prices labeled lookup in a separate file are held for review unless retained by the original plan. Unlabeled prices are manual. Verify example inputs before accepting redacted sample rows.
+When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Changing the service, SKU, region, unit or meter ID puts the prior price on hold. Changing the service or billing unit also clears unconfirmed usage and resets the allowance. Confirm each value that still applies or enter a new one. Reimporting the same sheet cannot restore cleared usage without confirmation.
+
+A returned price with lookup evidence stays on hold unless the original plan already has a valid matching price. To replace it with a new quote, set **Rate source** to **manual** and clear **Matched meter ID**, **Lookup checked UTC** and **Offer ends UTC**. Clear the prior **Manual entry UTC** if present. Keep **Retail meter ID** only when the quote is for that meter. Verify example inputs before accepting redacted sample rows.
 
 ## Bring an existing spreadsheet
 
@@ -93,7 +95,9 @@ When the returned SKU, unit, region or service disagrees with an existing value,
 
 Planner IDs identify rows in a particular plan. Full Azure resource IDs and historical billing exports need separate preparation. Use a short, unique resource label for each group and keep the original inventory. Check the meter behind each service label before pricing it.
 
-Use unencrypted workbooks without macros, external links or embedded content. Formulas are never executed. Paste their results as values before importing. Check inferred units, especially when your source uses a generic quantity or usage column.
+Use unencrypted workbooks without macros, external links or embedded content. Formulas are never executed. Paste their results as values before importing. Check inferred units, especially when your source uses a generic quantity or usage column. Use USD. The importer leaves conflicting currencies unpriced and flags hours mapped to non-hourly meters. For example, 730 monthly hours for a vault cannot establish the number of operations. An unfamiliar service needs an explicit billing unit. When a charge depends on capacity, check the actual number of billable units before applying a resource count.
+
+The planner checks for overlapping charges in the list and in bulk edits. If a VM and a Kubernetes cluster both send logs to one workspace, split that volume between the two charges or enter it on one row. Bulk edit asks for confirmation before applying the same positive usage to repeated matching charges that include a generated extra. Check other possible overlaps yourself, especially across regions, different SKUs and separate billing scopes.
 
 ## Calculation and review
 
@@ -143,8 +147,9 @@ Use **Load results** in the same plan to open `.price-cache/azure-results.json`.
 
 - The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, tiered schedules, incomplete responses, incompatible offers and rates that cannot be represented exactly. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
 - A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
-- A price expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
-- Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history.
+- A retail lookup expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
+- Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history. The planner compares saved lookups against their original meter details, rates and dates. Changed or missing details, including lookups saved before this check was added, require review. This check helps catch accidental edits. Use only trusted files.
+- Manual entry times record when you typed a price. An imported manual price with no date stays undated. Verify the quote period and update negotiated rates yourself.
 - The [service tracker](SERVICE-COVERAGE.md#retail-matching) distinguishes starting units, additional meters and remaining coverage gaps. No live rates or response files are in the repository.
 
 ## Local VM prices

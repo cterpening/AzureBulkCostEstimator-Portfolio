@@ -30,8 +30,11 @@ test('each guide is searchable by name and aliases and creates a valid unpriced 
   const {rows,matches}=roughList(labels.map(r=>r.label).join('\n'));
   const imported=convert(labels.map(({label},i)=>({number:i+2,cells:[label]})),{service:0});
   assert.ok(matches.every(m=>!m.unresolved));
+  assert.deepEqual(rows.map(r=>r.service),labels.map(r=>r.name));
+  // A storage account may be used for files, queues, tables or blobs.
+  assert.deepEqual(imported.rows.map(r=>r.service),labels.map(({label,name})=>
+    name==="Blob Storage" && !/blob/i.test(label) ? label : name));
   for (const list of [rows,imported.rows]) {
-    assert.deepEqual(list.map(r=>r.service),labels.map(r=>r.name));
     assert.ok(list.every(r=>r.quantity===null && r.usage===null && r.rate===null && !r.sku && r.source==='missing'));
     assert.equal(calculate({name:'All',budget:null,rows:list}).missing,list.length);
   }

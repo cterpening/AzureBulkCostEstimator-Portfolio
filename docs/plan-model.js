@@ -141,6 +141,8 @@
       rate: rate === 0 ? 0 : rate,
       source
     };
+    if (input.parentService) row.parentService = label(input.parentService, "Parent service", 64);
+    if (input.confirmUsage === true && usage === null) row.confirmUsage = true;
     if (input.meterId !== undefined && input.meterId !== "") row.meterId = meterId(input.meterId);
     if (input.matchedMeter !== undefined) {
       if (source !== "lookup" || !input.checkedAt) throw Error("A matched meter requires a dated lookup.");
@@ -158,7 +160,7 @@
     if (input.previousRate !== undefined) {
       const prior = input.previousRate;
       requireRecord(prior, "Previous price");
-      if (rate !== null || !["meter", "undated", "expired", "imported"].includes(prior.reason) ||
+      if (rate !== null || !["meter", "undated", "expired", "imported", "unverified"].includes(prior.reason) ||
           !["manual", "lookup", "sample"].includes(prior.source)) throw new Error("Invalid previous price.");
       fixed(prior.rate, "Previous price", 1_000_000, 9);
       row.previousRate = { rate: prior.rate, source: prior.source, reason: prior.reason };

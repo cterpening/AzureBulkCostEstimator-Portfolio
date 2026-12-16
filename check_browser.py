@@ -9,9 +9,10 @@ from pathlib import Path
 import openpyxl
 from playwright.sync_api import sync_playwright
 
-from check_catalog import run_catalog
-from check_evidence import run_evidence
+from check_catalog import run_catalog, run_mixed_inventory
+from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
+from check_overlap import run_overlap
 from check_retail import run_retail
 from check_sheet import run_sheet
 
@@ -55,7 +56,10 @@ with sync_playwright() as p:
         writer.writerows(rows)
         return buffer.getvalue().encode()
 
+    run_repricing(new, upload, download, submit)
+    run_overlap(new)
     run_catalog(new, upload, download, submit)
+    run_mixed_inventory(new, upload, download, submit)
     run_evidence(new, upload, download, submit)
     run_expiry(new, upload, download, submit)
     run_retail(new, upload, download, submit)

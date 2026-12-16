@@ -69,9 +69,47 @@
     });
     const resolved=i=>PlanSheet.resolve(draft,i,choices.get(draft.matches[i].number)?.service);
     const matchKey=i=>draft.matches[i].label.toLowerCase();
+    // Generated charges may not have a SKU or region yet. Compare the
+    // service and billing unit, but never merge rows on that evidence.
+    const existing=new Map();
+    const target=(service,unit)=>JSON.stringify([service,unit]);
+    const overlap=document.createElement('div');
+    overlap.id='extra-review';
+    overlap.className='issues';
+    overlap.setAttribute('role','status');
+    $('extras').after(overlap);
     function sizePreview() {
       let extra=0;
-      for (const [service,count] of groups) extra+=(selected.get(service)?.size||0)*count;
+      const additions=new Map();
+      for(const [parent,count] of groups) {
+        const choices=selected.get(parent);
+        if (!choices?.size) continue;
+        for(const meter of PlanComponents[parent]) {
+          if (!choices.has(meter.label)) continue;
+          const service=meter.service||parent;
+          const key=target(service,meter.unit);
+          if (!additions.has(key)) additions.set(key,{service,unit:meter.unit,count:0,parents:[]});
+          const charge=additions.get(key);
+          charge.count+=count;
+          charge.parents.push(`${qty(count)} from ${parent}`);
+          extra+=count;
+        }
+      }
+      const warnings=[];
+      for(const [key,charge] of additions) {
+        const seen=existing.get(key);
+        if (!seen && charge.count===1) continue;
+        const parts=charge.parents;
+        if (seen?.pasted) parts.push(qty(seen.pasted)+' already in the list');
+        if (seen?.planned) parts.push(qty(seen.planned)+' already in the plan');
+        warnings.push(`<p><strong>${esc(charge.service)} · ${esc(charge.unit)}</strong> — ${esc(parts.join(', '))}.
+          ${seen?.included?'The plan already deducts included units. Check the allowance before applying it again.':''}</p>`);
+      }
+      overlap.hidden=!warnings.length;
+      overlap.innerHTML=warnings.length?`<strong>Check for double counting</strong>
+        <p>Keep separate rows for distinct usage. Remove any charges already covered by another row.</p>
+        ${warnings.slice(0,3).join('')}
+        ${warnings.length>3?`<details><summary>${qty(warnings.length-3)} more to review</summary>${warnings.slice(3).join('')}</details>`:''}`:'';
       const total=draft.rows.length+extra;
       const tooMany=total>10000;
       const combined=current().rows.length+total>10000;
@@ -83,11 +121,19 @@
       error(combined?'A plan supports 10,000 rows including extra charges. Split the list or remove charges.':'');
     }
     function showExtras() {
-      const present=new Set(current().rows.map(r=>r.service));
+      existing.clear();
+      function remember(row,source) {
+        const key=target(row.service,row.unit);
+        if (!existing.has(key)) existing.set(key,{pasted:0,planned:0,included:false});
+        const seen=existing.get(key);
+        seen[source]++;
+        if (row.included>0) seen.included=true;
+      }
+      for (const row of current().rows) remember(row,'planned');
       groups.clear();
       for(let i=0;i<draft.rows.length;i++) {
         const {row,standard}=resolved(i);
-        present.add(row.service);
+        remember(row,'pasted');
         if(standard && Object.hasOwn(PlanComponents,row.service)) groups.set(row.service,1+(groups.get(row.service)||0));
       }
       for(const key of selected.keys()) if(!groups.has(key)) selected.delete(key);
@@ -96,11 +142,12 @@
       $('meter-options').innerHTML=Array.from(groups,([service,count])=>
         `<fieldset><legend>${esc(service)} · ${qty(count)} ${count===1?'line':'lines'}</legend>`+
         PlanComponents[service].map((meter,index)=>{
-          const collision=meter.service && present.has(meter.service);
+          const billed=meter.service||service;
+          const collision=existing.has(target(billed,meter.unit));
           return `<label class="inline"><input type="checkbox" data-parent="${esc(service)}" data-meter="${index}"
               ${selected.get(service)?.has(meter.label)?'checked':''}>
             <span>${esc(meter.label)} · ${esc(meter.unit)}
-            ${collision?`<strong>Check for overlap with ${esc(meter.service)} in your list or plan.</strong>`:''}
+            ${collision?`<strong>Check for overlap with ${esc(billed)} in your list or plan.</strong>`:''}
             <small>${esc(meter.hint)}</small></span></label>`;
         }).join('')+'</fieldset>').join('');
       sizePreview();
@@ -302,6 +349,7 @@
         const {project,baseline}=PlanFiles.open(content);
         const estimate=PlanModel.calculate(project);
         dialog('Open saved plan',`<p>${esc(project.name)} · ${qty(project.rows.length)} rows · ${qty(estimate.missing)} incomplete${baseline?' · Includes baseline':''}</p>
+          ${project.rows.some(row=>row.previousRate?.reason==='unverified')?'<p class="issues">Some saved lookup details are missing or changed. Check these prices again before using the estimate.</p>':''}
           ${active()?'<p>This will replace the current plan. Save it first if needed.</p>':''}`,'Open plan',()=>setPlan(project,baseline,true,false));
         return;
       }
@@ -335,7 +383,7 @@
     dialog('Review returned answers',`<p>Matched by planner row ID. Blank cells keep your answers, and absent rows stay in the plan. Clear an answer in the row editor. Your baseline stays in place.</p>
       <div class="return-summary">${Object.entries(groups).map(([k,label])=>
         `<button type="button" data-group="${k}" ${result[k].length?'':'disabled'}>${esc(label)}<strong>${qty(result[k].length)}</strong></button>`).join('')}</div>
-      <div id="return-rule" class="issues" hidden>Choose which values to replace. Unchecked fields keep their current answers. A row can also have new answers to blank fields.</div>
+      <div id="return-rule" class="issues" hidden>Choose which values to replace. Changes to a service or billing unit clear unconfirmed usage and reset the allowance to zero. Select the usage and included units only if they apply to the new meter.</div>
       <div id="return-list"></div>
       <div class="bar table-end" id="return-pages">
         <span id="return-range"></span><div class="row">
@@ -343,8 +391,8 @@
           <button type="button" id="return-next" aria-label="Next results">›</button>
         </div>
       </div>
-      ${result.rows.some(r=>r.previousRate?.reason==='imported')?'<p class="issues">Imported lookup prices are on hold. Use Find retail rates or enter a current quote. Reopen your saved plan to keep its verified prices.</p>':''}
-      <small>Changing a service, region, SKU, unit or meter ID puts the old price on hold. Confirm the returned price for that meter or enter a new one in the plan.</small>
+      ${result.heldLookups.size?'<p class="issues">Copied lookup prices are on hold. Check the meter in Find retail rates or enter a current quote. Reopen the saved plan to retain its matching verified prices.</p>':''}
+      <small>Changing a service, region, SKU, unit or meter ID puts the old price on hold. For a new quote, clear the lookup details and set Rate source to manual, or enter the price in the plan.</small>
       ${result.sampleInputs.size?`<label class="inline issues"><input type="checkbox" id="confirm-samples">I verified the example inputs in ${qty(result.sampleInputs.size)} sample rows. Blank prices remove the sample label on new rows.</label>`:''}
       <div class="preview-box" id="apply-summary" role="status"></div>`,
       'Apply answers',()=>{
@@ -352,8 +400,6 @@
         const rows=PlanAnswers.apply(result,selected);
         for(const row of rows) {
           const old=before.get(row.id);
-          if(row.source==='manual' && (!old || old.source!==row.source || old.rate!==row.rate || old.checkedAt && !row.checkedAt))
-            row.checkedAt=new Date().toISOString();
           if(old?.origin) row.origin=old.origin;
           else if(!old) row.origin='Returned row '+result.locations.get(row.id);
         }
@@ -382,7 +428,7 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} → <strong>${value(row.after)} ${esc(row.afterSource)}</strong>${row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} → <strong>${value(row.after)} ${esc(row.afterSource)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+
@@ -425,7 +471,7 @@
         if (!pending) return;
         const append=$('mode')?.value==='append';
         const project=append?current():{name:'Imported inventory',budget:null,rows:[]};
-        const rows=project.rows.concat(pending.rows.map((r,i)=>({...r,id:id(),origin:pending.origins[i],checkedAt:r.source==='manual'?new Date().toISOString():undefined})));
+        const rows=project.rows.concat(pending.rows.map((r,i)=>({...r,id:id(),origin:pending.origins[i]})));
         setPlan({...project,rows},append?undefined:null,true);
         toast(`Imported ${qty(pending.rows.length)} ${pending.rows.length===1?'row':'rows'} from ${sheet}`);
       },true);
@@ -473,7 +519,7 @@
           const report=header[0]==='Project' && header[1]==='Record' && header[2]==='ID' && header.includes('KnownMonthlyUSD');
           let data=records.slice(offset+1);
           if(report) data=data.filter(r=>r.cells[1]==='Item');
-          const parsed=PlanImport.convert(data,mapping,{service:$('fallback').value,onePerRow:$('single').checked});
+          const parsed=PlanImport.convert(data,mapping,{header,service:$('fallback').value,onePerRow:$('single').checked});
           const append=$('mode')?.value==='append';
           if (append && parsed.rows.length+current().rows.length>10000) throw Error('The combined plan would exceed 10,000 rows. Replace the plan or split the file.');
           const summary=PlanModel.calculate({name:'Import',budget:null,rows:parsed.rows});
@@ -482,9 +528,9 @@
           const held=parsed.rows.filter(r=>r.previousRate).length;
           $('import-review').innerHTML=`
             <div class="preview-box">${qty(summary.rows.length)} rows · ${qty(summary.missing)} incomplete · ${money(summary.known)} priced subtotal</div>
-            ${held?`<p class="issues">${qty(held)} imported lookup prices on hold. Use Find retail rates or enter verified quotes.</p>`:''}
+            ${held?`<p class="issues">${qty(held)} imported prices on hold. Use Find retail rates or enter verified quotes.</p>`:''}
             ${report?'<small>Only current item rows from this cost report will be imported.</small>':''}
-            ${problems.length?`<div class="issues"><strong>${qty(problems.length)} invalid values will be left blank.</strong>
+            ${problems.length?`<div class="issues"><strong>${qty(problems.length)} inputs need review.</strong>
             ${problems.slice(0,3).map(i=>`<small>Row ${i.number} · ${esc(i.message)}</small>`).join('')}
             <button type="button" class="text-button" id="issue-list">Download all issues</button></div>`:''}
             <div class="scroll"><table><thead><tr><th>First ${list.length} rows</th><th>Qty</th><th>Usage each</th><th>USD/unit</th></tr></thead>

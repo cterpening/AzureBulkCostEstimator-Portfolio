@@ -114,9 +114,32 @@
     meterId: ["retailmeterid", "meterid"]
   };
 
+  // Keep the headings alongside automated guesses without making them
+  // selectable data fields. A manually remapped sheet supplies options.header.
+  const guessedHeaders = new WeakMap();
+  const heading = value => String(value ?? "").trim().toLowerCase().replace(/[ _./()-]/g, "");
+  const currencyColumns = new Set(["currency","currencycode","billingcurrency","billingcurrencycode",
+    "pricingcurrency","pricingcurrencycode","pricecurrency","pricecurrencycode","ratecurrency"]);
+  const currencies = new Set(Intl.supportedValuesOf?.("currency") || ["USD","EUR","GBP","CAD","JPY","AUD","INR","CNY"]);
+
+  function rateHeader(value) {
+    const raw = String(value ?? "").toUpperCase().replace(/\b(US|CA|AU|NZ|HK|SG)\$/g, "$1D");
+    const text = heading(raw.replace(/\bIN\b/g, "")).replace(/\p{Sc}/gu, "");
+    // Recognize "Price EUR", "cadRate" and "(GBP) per unit", even when
+    // someone explicitly maps such a column to USD unit price.
+    const first = text.slice(0,3).toUpperCase(), last = text.slice(-3).toUpperCase();
+    const code = currencies.has(first) ? first : currencies.has(last) ? last : "";
+    const label = !code ? text : code === first ? text.slice(3) : text.slice(0,-3);
+    const foreign = !!(code && code !== "USD") || /\p{Sc}/u.test(raw.replaceAll("$","")) ||
+      (raw.match(/\b[A-Z]{3}\b/g) || []).some(token => token !== "USD" && currencies.has(token));
+    const recognized = /^(?:unitprice|unitrate|retailprice|hourlyrate|hourlyprice|(?:price|rate)(?:per(?:hour|unit))?)$/.test(label)
+      || (!!code || /\p{Sc}/u.test(raw)) && /^(?:perunit|perhour|unit|hour|hr)$/.test(label);
+    return {foreign, recognized, hourly: /hourly|perhour/.test(text) || /^(?:hour|hr)$/.test(label)};
+  }
+
   function guess(cells) {
     if (!Array.isArray(cells) || cells.length > maxColumns) throw new Error("Choose a header of up to 150 columns.");
-    const names = cells.map(cell => (cell ?? "").trim().toLowerCase().replace(/[ _./()-]/g, ""));
+    const names = cells.map(heading);
     const mapping = {};
     for (const [key, choices] of Object.entries(headers)) {
       const match = choices.find(choice => names.includes(choice));
@@ -124,6 +147,11 @@
       // Duplicated headers need the user's choice of column.
       mapping[key] = index === names.lastIndexOf(match) ? index : -1;
     }
+    if (mapping.rate < 0) {
+      const prices = cells.map((c,i) => rateHeader(c).recognized ? i : -1).filter(i => i >= 0);
+      if (prices.length === 1) mapping.rate = prices[0];
+    }
+    guessedHeaders.set(mapping, cells.slice());
     return mapping;
   }
 
@@ -146,10 +174,25 @@
   }
 
   function convert(records, mapping, options = {}) {
+    return convertRows(records, mapping, options, false);
+  }
+
+  function convertRows(records, mapping, options, list) {
     if (!Array.isArray(records) || !records.length || records.length > maxRows) {
       throw new RangeError("Import between 1 and 10000 data rows.");
     }
     const selected = columns(mapping);
+    const head = options.header ?? guessedHeaders.get(mapping) ?? [];
+    if (!Array.isArray(head) || head.length > maxColumns) throw new Error("Choose a header of up to 150 columns.");
+    const names = head.map(heading);
+    const currenciesAt = names.flatMap((name,i) => currencyColumns.has(name) ? [i] : []);
+    const price = rateHeader(head[mapping.rate]);
+    const hours = ["monthlyhours","hourspermonth","hours"].includes(names[mapping.usage]);
+    const countsResources = ["instancecount","resourcecount","vmcount","count","instances"].includes(names[mapping.quantity]);
+    // Components load after this file in the browser. A rough list has
+    // its own match and count review in PlanSheet before any rows are added.
+    if (!list && !globalThis.PlanCountChecks && typeof require === "function") require("./plan-components.js");
+    const countChecks = globalThis.PlanCountChecks;
     const onePerRow = options.onePerRow === true && (mapping.quantity ?? -1) === -1;
     const fallbackService = options.service || "Custom meter";
     if (typeof fallbackService !== "string") throw new TypeError("Choose a default service name.");
@@ -193,23 +236,56 @@
       }
 
       const label = values.service || fallbackService;
-      const service = match(label) || label;
-      const unit = values.unit || (Object.hasOwn(services, service) ? services[service][0] : "unit");
-      const quantity = onePerRow ? 1 : numeric("quantity", 1_000_000);
-      const usage = numeric("usage", 1_000_000_000);
+      const guide = match(label);
+      const account = !list && guide === "Blob Storage" && !/blob/i.test(label);
+      const service = account ? label : guide || label;
+      const defaultUnit = !account && guide && guide !== "Custom meter" ? services[guide][0] : "";
+      const unit = values.unit || defaultUnit || (list ? "unit" : "");
+      let quantity = onePerRow ? 1 : numeric("quantity", 1_000_000);
+      let usage = numeric("usage", 1_000_000_000);
       const included = numeric("included", 1_000_000_000);
       const rate = numeric("rate", 1_000_000);
       const source = values.source?.toLowerCase() || "manual";
       if (!["manual", "sample", "lookup", "missing"].includes(source) || (source === "missing" && rate !== null)) {
         throw new Error(`Row ${number}. Rate source must be manual, sample or lookup for a price, or missing for a blank price.`);
       }
+      const issue = (field, message) => issues.push({number, field, message});
+      const notUSD = rate !== null && (price.foreign ||
+        currenciesAt.some(i => String(cells[i] ?? "").trim().toUpperCase() !== "USD"));
+      // A foreign amount must never reappear in a USD previous-price field.
+      if (notUSD) issue("rate", "Price omitted. Confirm a USD price in the source file and use USD in every currency column.");
+      if (account && !unit) {
+        issue("unit", "A storage account can have several meters. Choose a service and confirm the billing unit.");
+      } else if (!unit && (rate !== null || usage !== null || included)) {
+        issue("unit", "Confirm the billing unit on the quote. No service guide identified this meter.");
+      }
+      const hourly = /(?:^|[- ])(?:hours?|hrs?|h)$/i.test(unit);
+      const wrongUsage = hours && usage !== null && !hourly;
+      if (wrongUsage) {
+        issue("usage", "The source value of " + usage + " hours does not match the billing unit. Enter usage in the quoted unit.");
+        usage = null;
+      }
+      const hourlyMismatch = price.hourly && !hourly;
+      if (!notUSD && rate !== null && hourlyMismatch) {
+        issue("rate", "An hourly price requires an hourly billing unit. Check the quoted rate.");
+      }
+      if (!list && quantity !== null && countChecks && Object.hasOwn(countChecks, service)
+          && unit.toLowerCase() === defaultUnit.toLowerCase() && (onePerRow || countsResources || !values.unit)) {
+        const origin = onePerRow ? "One per row may not apply." : "Review source count " + quantity + ".";
+        issue("quantity", origin + " " + countChecks[service]);
+        quantity = null;
+      }
       try {
-        let row = model.validateRow({
+        let row = {
           id: "row-" + number, name: values.name || "Resource",
           service, region: values.region || "", sku: values.sku || "", unit,
-          meterId: values.meterId, quantity, usage, included, rate, source: rate === null ? "missing" : source
-        });
-        if (row.source === "lookup") row=model.holdPrice(row,"imported");
+          meterId: values.meterId, quantity, usage, included, rate: notUSD ? null : rate,
+          source: notUSD || rate === null ? "missing" : source
+        };
+        if (row.source === "lookup" || !unit || hourlyMismatch || (wrongUsage && !values.unit)) {
+          row = model.holdPrice(row, "imported");
+        }
+        row = model.validateRow(row);
         // Derive names only after validation so a bad service is identified
         // by its original field, even when no name column was supplied.
         rows.push(values.name ? row : model.validateRow({ ...row, name: row.service + " " + number }));
@@ -244,7 +320,7 @@
       const long = service.length > 64;
       records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit, meterId] });
     }
-    const { rows, issues } = convert(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6 });
+    const { rows, issues } = convertRows(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6 }, {}, true);
     // Check the canonical services after alias matching. Keep preview metadata
     // separate so only validated plan fields make it into a saved row.
     const matches = records.map(({ number }, i) => ({

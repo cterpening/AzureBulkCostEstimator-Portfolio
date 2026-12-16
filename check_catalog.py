@@ -1,10 +1,102 @@
 """Exercise the full catalog through the local planner's editable Excel workflow."""
 
+import csv
 import json
 from decimal import ROUND_HALF_UP, Decimal
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import openpyxl
+
+
+def run_mixed_inventory(new, upload, download, submit):
+    """One maximum-size inventory covering every guide and optional charge."""
+    pg = new()
+    meters = pg.evaluate("""() => [
+      ...Object.values(PlanServices.profiles).map(p => [p.name,p.unit,'']),
+      ...Object.entries(PlanComponents).flatMap(([parent, charges]) =>
+        charges.map(c => [c.service || parent,c.unit,parent]))
+    ]""")
+    assert len(meters) == 135 + 104
+    data = StringIO()
+    writer = csv.writer(data)
+    writer.writerow(
+        [
+            "Planner row ID",
+            "Resource name",
+            "Service",
+            "Region",
+            "SKU",
+            "Quantity",
+            "Billing unit",
+            "Usage each",
+            "Included units",
+            "USD per unit",
+            "Rate source",
+            "Manual entry UTC",
+            "Parent service",
+        ]
+    )
+    expected, total = {}, 0
+    stamp = "2026-01-01T12:00:00Z"
+    for i in range(10000):
+        service, unit, parent = meters[i % len(meters)]
+        key = f"charge-{i:05d}"
+        quantity, cents = i % 3 + 1, i % 100 + 1
+        total += (quantity * 2 - 1) * cents
+        writer.writerow(
+            [
+                key,
+                f"Fictional {i}",
+                service,
+                "eastus",
+                f"{i:05d}",
+                quantity,
+                unit,
+                2,
+                1,
+                f"{cents / 100:.2f}",
+                "manual",
+                stamp,
+                parent,
+            ]
+        )
+        expected[key] = (service, unit, parent, f"{i:05d}", quantity, cents / 100)
+
+    def verify():
+        pg.wait_for_selector("#return-list", timeout=45000)
+        assert pg.inner_text('[data-group="additions"] strong') == "10,000"
+        submit(pg)
+        assert pg.inner_text("#monthly") == f"${total / 100:,.2f}"
+        rows = json.loads(download(pg, "#save"))["project"]["rows"]
+        assert len(rows) == len(expected)
+        assert all(r["checkedAt"] == stamp and r["source"] == "manual" for r in rows)
+        assert all(r["usage"] == 2 and r["included"] == 1 for r in rows)
+        actual = {
+            r["id"]: (
+                r["service"],
+                r["unit"],
+                r.get("parentService", ""),
+                r["sku"],
+                r["quantity"],
+                r["rate"],
+            )
+            for r in rows
+        }
+        assert actual == expected
+
+    upload(pg, "fictional.csv", data.getvalue().encode())
+    verify()
+    pg.click("#input-sheet")
+    pg.check("#share-rates")
+    book = download(pg, "#submit")
+    pg.close()
+    pg = new()
+    upload(pg, "mixed.xlsx", book)
+    verify()
+    pg.close()
+    print(
+        f"10,000 mixed rows across {len(meters)} meters retained IDs, inputs and ${total / 100:,.2f} in CSV and Excel."
+    )
 
 
 def _complete_inputs(workbook, drafts):
@@ -24,7 +116,9 @@ def _complete_inputs(workbook, drafts):
         draft = drafts[key]
         assert row["Service"].value == draft["service"]
         assert row["Billing unit"].value == draft["unit"]
-        assert all(row[k].value is None for k in ("Quantity", "Usage each", "USD per unit"))
+        assert all(
+            row[k].value is None for k in ("Quantity", "Usage each", "USD per unit")
+        )
 
         # Fictional prices in 64ths exercise six decimal places and half-cent ties.
         quantity = 1 + i % 5
@@ -75,7 +169,12 @@ def _check_charges(workbook, expected):
         charge = dict(zip(headers, values))
         wanted = remaining.pop(charge["Charge ID"])
         for field, value in wanted.items():
-            assert charge[field] == value, (charge["Service"], field, charge[field], value)
+            assert charge[field] == value, (
+                charge["Service"],
+                field,
+                charge[field],
+                value,
+            )
     assert not remaining, remaining.keys()
     report.close()
 
@@ -96,10 +195,14 @@ def run_catalog(new, upload, download, submit):
     assert pg.inner_text("#monthly") == "—"
 
     pg.click("#input-sheet")
-    answers, expected, total, replacements = _complete_inputs(download(pg, "#submit"), drafts)
+    answers, expected, total, replacements = _complete_inputs(
+        download(pg, "#submit"), drafts
+    )
     for updates in (count, 0):
         upload(pg, "catalog.xlsx", answers, "#import")
-        pg.wait_for_selector('#return-list, #dialog-title:text("Check the returned sheet")')
+        pg.wait_for_selector(
+            '#return-list, #dialog-title:text("Check the returned sheet")'
+        )
         assert pg.is_visible("#return-list"), pg.inner_text("#body")
         assert pg.inner_text('[data-group="updates"] strong') == str(updates)
         assert pg.inner_text('[data-group="unchanged"] strong') == str(count - updates)
@@ -125,4 +228,6 @@ def run_catalog(new, upload, download, submit):
         pg.click("#export")
         _check_charges(download(pg, "#submit"), expected)
     pg.close()
-    print("All 135 guides and custom meter passed reordered Excel returns and per-ID costs twice.")
+    print(
+        "All 135 guides and custom meter passed reordered Excel returns and per-ID costs twice."
+    )

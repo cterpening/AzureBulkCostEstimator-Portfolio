@@ -7,6 +7,97 @@ from io import BytesIO, StringIO
 import openpyxl
 
 
+def run_repricing(new, upload, download, submit):
+    pg = new(390)
+    pg.click("#first-add")
+    pg.select_option("#service", "Bandwidth")
+    assert pg.input_value("#unit") == "GB"
+    pg.fill("#quantity", "1")
+    pg.fill("#usage", "1024")
+    pg.fill("#included", "100")
+    pg.fill("#rate", "0.10")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$92.40"
+    entered = json.loads(download(pg, "#save"))["project"]["rows"][0]["checkedAt"]
+    pg.click("#input-sheet")
+    pg.check("#share-rates")
+    data = download(pg, "#submit")
+    book = openpyxl.load_workbook(BytesIO(data))
+    sheet = book["Inventory"]
+    assert sheet["N5"].value == "Manual entry UTC" and sheet["N6"].value == entered
+    sheet["G6"], sheet["J6"], sheet["N6"] = "TB", 100, None
+    stream = BytesIO()
+    book.save(stream)
+    book.close()
+    pg.click("#lines button[data-do=edit]")
+    pg.fill("#unit", "TB")
+    assert pg.is_visible("#unit-note") and pg.input_value("#included") == "0"
+    assert pg.input_value("#usage") == pg.input_value("#rate") == ""
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    pg.click("#cancel")
+    upload(pg, "changed.xlsx", stream.getvalue(), "#import")
+    pg.wait_for_selector("#return-rule")
+    for label in ("Billing unit", "USD unit price"):
+        pg.locator("#return-list label").filter(has_text=label).locator("input").check()
+    submit(pg)
+    assert pg.inner_text("#monthly") == "—"
+    updated = json.loads(download(pg, "#save"))["project"]["rows"][0]
+    assert (
+        updated["confirmUsage"]
+        and updated["usage"] is None
+        and updated["included"] == 0
+    )
+    assert (
+        updated["unit"] == "TB"
+        and updated["rate"] == 100
+        and "checkedAt" not in updated
+    )
+    upload(pg, "changed.xlsx", stream.getvalue(), "#import")
+    pg.wait_for_selector("#return-rule")
+    assert "new billing unit" in pg.inner_text("#return-list")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "—"
+    pg.close()
+
+    pg = new()
+    upload(pg, "manual.xlsx", data)
+    pg.wait_for_selector("#return-list")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$92.40"
+    assert (
+        json.loads(download(pg, "#save"))["project"]["rows"][0]["checkedAt"] == entered
+    )
+    pg.close()
+
+    pg = new()
+    upload(
+        pg,
+        "mismatch.csv",
+        b"Service,Quantity,Monthly hours,Price,Currency\n"
+        b"Microsoft.KeyVault/vaults,1,730,0.1,USD\n"
+        b"Virtual Machines,1,100,2,EUR\n"
+        b"Unlisted,3,100,2,USD\n"
+        b"Virtual Machines,1,100,2,USD\n",
+    )
+    pg.wait_for_selector("#submit:enabled")
+    assert "3 incomplete" in pg.inner_text("#import-review")
+    issues = download(pg, "#issue-list").decode("utf-8-sig")
+    assert "USD" in issues and "hours" in issues
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$200.00" and "pending" in pg.inner_text(
+        "#daily"
+    )
+    rows = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert rows[0]["usage"] is None and rows[0]["rate"] is None
+    assert rows[1]["rate"] is None and "previousRate" not in rows[1]
+    assert rows[2]["unit"] == "" and rows[2]["rate"] is None
+    assert rows[3]["source"] == "manual" and "checkedAt" not in rows[3]
+    pg.close()
+    print(
+        "Billing unit changes, repeated returns, manual entry dates and mismatched currencies passed."
+    )
+
+
 def run_evidence(new, upload, download, submit):
     pg = new()
     rules = pg.evaluate("PlanRetail.rules")
@@ -45,7 +136,7 @@ def run_evidence(new, upload, download, submit):
     upload(
         pg,
         "example.json",
-        json.dumps({"version": 1, "project": plan, "baseline": None}).encode(),
+        pg.evaluate("plan => PlanFiles.save(plan)", plan).encode(),
         "#open",
     )
     pg.locator("#dialog-title", has_text="Open saved plan").wait_for()
@@ -61,7 +152,8 @@ def run_evidence(new, upload, download, submit):
             workbook = openpyxl.load_workbook(BytesIO(data))
             sheet = workbook["Inventory"]
             assert (
-                sheet["M5"].value == "Retail meter ID" and sheet["N5"].value == "Matched meter ID"
+                sheet["M5"].value == "Retail meter ID"
+                and sheet["N5"].value == "Matched meter ID"
             )
             assert sheet["M" + str(len(rows) + 5)].value == extra["meterId"]
             assert sheet["J6"].value == 1e-9
@@ -91,7 +183,9 @@ def run_evidence(new, upload, download, submit):
     assert pg.inner_text("#monthly") == "—"
     held = json.loads(download(pg, "#save"))["project"]["rows"]
     assert all(r["rate"] is None for r in held)
-    assert [r["previousRate"]["matchedMeter"] for r in held] == [r["matchedMeter"] for r in rows]
+    assert [r["previousRate"]["matchedMeter"] for r in held] == [
+        r["matchedMeter"] for r in rows
+    ]
     assert all(r["previousRate"]["checkedAt"] == checked for r in held)
     pg.close()
     print(

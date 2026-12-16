@@ -39,7 +39,7 @@ def run_expiry(new, upload, download, submit):
         row("manual", 0.25),
     ]
     plan = {"name": "Fictional deadlines", "budget": None, "rows": rows}
-    saved = json.dumps({"version": 1, "project": plan, "baseline": plan}).encode()
+    saved = pg.evaluate("plan => PlanFiles.save(plan, plan)", plan).encode()
     upload(pg, "deadlines.json", saved, "#open")
     pg.locator("#dialog-title", has_text="Open saved plan").wait_for()
     submit(pg)

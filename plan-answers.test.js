@@ -103,7 +103,13 @@ test("name and usage edits preserve a dated lookup but replacement prices lose i
     assert.deepEqual(apply(preview, choose(preview, "usage", "name")), [{ ...dated, name: "New label", usage: 176 }]);
   }
   cells[8] = 0;
-  for (const source of ["lookup", "manual", "sample"]) {
+  // A copied lookup price has no manual replacement option. An actual
+  // replacement must be identified as a new manual or sample rate.
+  cells[9] = "lookup";
+  const copied = review([dated], headers, [record(cells)]);
+  assert.deepEqual(copied.heldLookups, new Set([dated.id]));
+  assert.equal(apply(copied, copied.conflicts.keys())[0].rate, dated.rate);
+  for (const source of ["manual", "sample"]) {
     cells[9] = source;
     const preview = review([dated], headers, [record(cells)]);
     assert.deepEqual(apply(preview, choose(preview, "rate")),
@@ -116,14 +122,16 @@ test("name and usage edits preserve a dated lookup but replacement prices lose i
 });
 
 test("partial meter choices withhold the old lookup and block numbers from the other meter", () => {
-  const cells = ["Other", "Custom", "westus", "Other", 1, "GB", 1, 2, 0, "lookup", vm.id];
+  const cells = ["Other", "Custom", "westus", "Other", 1, "GB", 1, 2, 0, "manual", vm.id];
   const preview = review([dated], headers, [record(cells, 17)]);
   const meter = ["service", "region", "sku", "unit"];
   const held = { ...vm, sku: dated.sku, rate: null, source: "missing",
     previousRate: { rate: vm.rate, source: "lookup", reason: "meter", checkedAt: dated.checkedAt, validUntil: dated.validUntil } };
   for (const field of meter) {
     const { after } = preview.conflicts.find(c => c.field === field);
-    assert.deepEqual(apply(preview, choose(preview, field)), [{ ...held, [field]: after }]);
+    const usage = field === "unit" || field === "service" ? null : vm.usage;
+    const confirmation = usage === null ? { confirmUsage: true } : {};
+    assert.deepEqual(apply(preview, choose(preview, field)), [{ ...held, [field]: after, usage, ...confirmation }]);
   }
   for (const field of ["quantity", "usage", "included", "rate"]) {
     assert.throws(() => apply(preview, choose(preview, field, "service", "region", "sku")),
@@ -132,7 +140,8 @@ test("partial meter choices withhold the old lookup and block numbers from the o
       /Row 17.*Service.*Region.*SKU/);
   }
   assert.deepEqual(apply(preview, choose(preview, "rate", ...meter)),
-    [{ ...vm, service: "Custom", region: "westus", sku: "Other", unit: "GB", rate: 0, source: "manual" }]);
+    [{ ...vm, service: "Custom", region: "westus", sku: "Other", unit: "GB", usage: null, confirmUsage: true,
+      rate: 0, source: "manual" }]);
   assert.deepEqual(preview.rows, [dated]);
 });
 
@@ -149,9 +158,10 @@ test("meter changes with a blank price hold zero and fictional rates without inv
   }
 });
 
-test("an identical returned price needs confirmation after a SKU edit, including on reimport", () => {
+test("an explicitly manual price needs confirmation after a SKU edit, including on reimport", () => {
   const [cells] = inventory([dated], true).records;
   cells[3] = "Standard_D16s_v5";
+  cells[9] = "manual";
   const preview = review([dated], headers, [record(cells)]);
   assert.throws(() => apply(preview, choose(preview, "rate")), /Select.*SKU.*uncheck USD per unit/);
   const held = apply(preview, choose(preview, "sku"));
@@ -174,7 +184,7 @@ test("filling a blank SKU preserves the earlier price for review even when the s
     previousRate: { rate: 0, source: "manual", reason: "meter", checkedAt: dated.checkedAt } };
   assert.deepEqual(preview.updates, [held]);
   assert.deepEqual(apply(preview), [held]);
-  assert.deepEqual(apply(preview, preview.conflicts.keys()), [{ ...vm, sku: "New size", rate: 0, source: "manual" }]);
+  assert.deepEqual(apply(preview, preview.conflicts.keys()), [{ ...row, sku: "New size" }]);
 });
 
 test("a name edit preserves an expired quote for review, and accepting a new price clears it", () => {
@@ -183,6 +193,7 @@ test("a name edit preserves an expired quote for review, and accepting a new pri
   const cells = original.slice();
   cells[0] = "Renamed";
   cells[8] = 0.25;
+  cells[9] = "manual";
   const preview = review([row], headers, [record(cells)]);
   assert.deepEqual(apply(preview, choose(preview, "name")), [{ ...row, name: "Renamed" }]);
   assert.deepEqual(apply(preview, choose(preview, "rate")), [{ ...vm, rate: 0.25, source: "manual" }]);
@@ -229,7 +240,7 @@ test("reject duplicate and missing IDs or headings and malformed answers before 
     [10, "", /Missing Planner row ID/], [10, "bad id", /ID/], [0, "=formula", /formula/],
     [1, "＋bad", /formula/], [2, "#ERROR", /spreadsheet error/], [3, "a\nb", /control/],
     [4, "0", /Quantity/], [4, "1.5", /Quantity/], [6, "1e3", /Usage/], [6, "0.0000001", /Usage/],
-    [7, "-1", /Included/], [8, "=1", /USD per unit/], [8, "1000001", /Rate/], [9, "other", /Rate source/]
+    [7, "-1", /Included/], [8, "=1", /USD per unit/], [8, "1000001", /Previous price/], [9, "other", /Rate source/]
   ]) {
     const cells = original.slice();
     cells[column] = value;
@@ -259,8 +270,145 @@ test('shared rates return to their original plan and stay on hold in a detached 
   assert.ok(!JSON.stringify(hidden).includes(original.checkedAt));
 });
 
+test("detached worksheet evidence cannot become a manual quote by changing or erasing Rate source", () => {
+  const original = { ...dated, usage: 100, rate: 1, matchedMeter: "00000000-0000-4000-8000-123456789abc" };
+  for (const supplied of ["", "manual", "lookup"]) {
+    const file = inventory([original], true);
+    file.records[0][9] = supplied;
+    const [header, ...records] = importer.csv(files.csvTable(file.headers, file.records));
+    const preview = review([], header.cells, records);
+    assert.deepEqual(preview.heldLookups, new Set([original.id]));
+    const detached = apply(preview, preview.conflicts.keys());
+    assert.equal(detached[0].rate, null);
+    assert.equal(detached[0].previousRate.matchedMeter, original.matchedMeter);
+    assert.equal(detached[0].previousRate.checkedAt, original.checkedAt);
+    assert.equal(detached[0].previousRate.validUntil, original.validUntil);
+    assert.equal(detached[0].previousRate.rate, 1);
+    const again = review(detached, header.cells, records);
+    assert.deepEqual(apply(again, again.conflicts.keys()), detached);
+    const active = review([original], header.cells, records);
+    assert.equal(active.heldLookups.size, 0);
+    assert.deepEqual(apply(active, active.conflicts.keys()), [original]);
+  }
+});
+
+test("an expired or changed lookup never appears as an activatable replacement, even on repeat import", () => {
+  const model = require("./docs/plan-model.js");
+  const row = { ...dated, rate: 1, usage: 100, quantity: 1 };
+  const expired = model.holdPrice(row, "expired");
+  const file = inventory([row], true);
+  const [cells] = file.records;
+  let result = review([expired], file.headers, [record(cells)]);
+  assert.equal(result.conflicts.length, 0);
+  assert.deepEqual(apply(result, result.conflicts.keys()), [expired]);
+  cells[3] = "Standard_D8s_v5";
+  result = review([row], file.headers, [record(cells)]);
+  assert.deepEqual(result.conflicts.map(c => c.field), ["sku"]);
+  const changed = apply(result, result.conflicts.keys());
+  assert.equal(changed[0].rate, null);
+  assert.equal(changed[0].previousRate.reason, "meter");
+  assert.equal(model.calculate({ name: "Change", budget: null, rows: changed }).total, null);
+  const again = review(changed, file.headers, [record(cells)]);
+  assert.equal(again.conflicts.length, 0);
+  assert.deepEqual(apply(again, again.conflicts.keys()), changed);
+});
+
+test("service and unit changes cannot reuse prior consumption or allowances without confirmation", () => {
+  const row = { ...vm, service: "Custom", unit: "GB", usage: 1024, included: 100, rate: 1, source: "manual" };
+  for (const [field, after] of [["service", "Different product"], ["unit", "TB"]]) {
+    const updated = { ...row, [field]: after };
+    const [cells] = inventory([updated], true).records;
+    const preview = review([row], headers, [record(cells)]);
+    assert.deepEqual(preview.conflicts.map(c => c.field), [field, "usage", "included", "rate"]);
+    assert.deepEqual(apply(preview), [row]);
+    for (const number of ["usage", "included", "rate"]) {
+      assert.throws(() => apply(preview, choose(preview, number)), /Select the matching/);
+    }
+    const [cleared] = apply(preview, choose(preview, field));
+    assert.equal(cleared.usage, null);
+    assert.equal(cleared.included, 0);
+    assert.equal(cleared.rate, null);
+    assert.equal(cleared.confirmUsage, true);
+    const [partial] = apply(preview, choose(preview, "rate", field));
+    assert.equal(partial.rate, 1);
+    assert.equal(partial.usage, null);
+    assert.equal(partial.included, 0);
+    assert.equal(partial.confirmUsage, true);
+    assert.deepEqual(apply(preview, choose(preview, "rate", "included", "usage", field)), [updated]);
+    cells[6] = "";
+    cells[7] = "";
+    cells[8] = "";
+    const blank = review([row], headers, [record(cells)]);
+    assert.deepEqual(apply(blank, choose(blank, field)), [cleared]);
+    assert.deepEqual(preview.rows, [row]);
+  }
+});
+
+test("a rejected usage remains pending through save, reopen and repeat imports until explicitly accepted", () => {
+  const old = { ...vm, service: "Custom", unit: "GB", usage: 1024, included: 100, rate: 1, source: "manual" };
+  const changed = { ...old, unit: "TB", rate: 2 };
+  const file = inventory([changed], true);
+  const [header, ...records] = importer.csv(files.csvTable(file.headers, file.records));
+  const preview = review([old], header.cells, records);
+  const partial = apply(preview, choose(preview, "unit", "rate"));
+  const reopened = files.open(files.save({ name: "Pending usage", budget: null, rows: partial })).project;
+  assert.equal(reopened.rows[0].confirmUsage, true);
+  const repeat = review(reopened.rows, header.cells, records);
+  assert.deepEqual(repeat.conflicts.map(c => c.field), ["usage", "included"]);
+  assert.equal(repeat.conflicts[0].confirmUsage, true);
+  assert.deepEqual(apply(repeat), partial);
+  const accepted = apply(repeat, choose(repeat, "included", "usage"));
+  assert.deepEqual(accepted, [changed]);
+  assert.equal(Object.hasOwn(accepted[0], "confirmUsage"), false);
+  assert.deepEqual(review(accepted, header.cells, records).unchanged, accepted);
+});
+
+test("missing units protect previous readings but a fresh empty draft accepts new usage immediately", () => {
+  const draft = { ...vm, unit: "", usage: null, rate: null, source: "missing" };
+  const priced = { ...draft, unit: "GB", usage: 1024, rate: 1, source: "manual" };
+  const [cells] = inventory([priced], true).records;
+  const fresh = review([draft], headers, [record(cells)]);
+  assert.equal(fresh.conflicts.length, 0);
+  assert.deepEqual(apply(fresh), [priced]);
+  for (const readings of [{ usage: 1024 }, { usage: 0 }, { included: 12 }]) {
+    const prior = { ...draft, ...readings };
+    const preview = review([prior], headers, [record(cells)]);
+    assert.deepEqual(apply(preview), [prior]);
+    assert.throws(() => apply(preview, choose(preview, "rate")), /Billing unit/);
+    const [cleared] = apply(preview, choose(preview, "unit"));
+    assert.equal(cleared.usage, null);
+    assert.equal(cleared.included, 0);
+    assert.equal(cleared.rate, null);
+    assert.deepEqual(apply(preview, preview.conflicts.keys()), [priced]);
+  }
+});
+
+test("manual entry dates survive explicit quotes without assigning a new date to an unchanged plan", () => {
+  const earlier = "2026-01-01T00:00:00Z";
+  const previous = { ...vm, source: "manual", checkedAt: earlier };
+  const newer = { ...previous, checkedAt: dated.checkedAt };
+  const headings = [...headers, "Manual entry UTC"];
+  const cells = [...original, dated.checkedAt];
+  cells[9] = "manual";
+  const view = rows => review(rows, headings, [record(cells)]);
+  assert.deepEqual(apply(view([])), [newer]);
+  assert.deepEqual(apply(view([previous])), [previous]);
+  assert.deepEqual(apply(view([{ ...vm, rate: null, source: "missing" }])), [newer]);
+  cells[8] = 0;
+  const changed = view([previous]);
+  assert.deepEqual(apply(changed, choose(changed, "rate")), [{ ...newer, rate: 0 }]);
+  cells[9] = "";
+  assert.equal(apply(view([]))[0].checkedAt, undefined);
+  cells[9] = "manual";
+  cells[11] = "not a date";
+  assert.throws(() => view([]), /UTC/);
+  cells[8] = "";
+  assert.equal(apply(view([]))[0].checkedAt, undefined);
+  assert.deepEqual(apply(view([previous])), [previous]);
+});
+
 test("validate the cost of a mixed selection and enforce the combined plan limit", () => {
-  const costly = { ...vm, quantity: 1, usage: 1, rate: 1_000_000 };
+  const costly = { ...vm, quantity: 1, usage: 1, rate: 1_000_000, source: "manual" };
   const alternative = { ...costly, usage: 1_000_000_000, rate: 0 };
   const preview = review([costly], headers, [record(inventory([alternative], true).records[0])]);
   assert.throws(() => apply(preview, new Set([0])), /safe range/);

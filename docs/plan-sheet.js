@@ -149,7 +149,7 @@
         const service=meter.service || row.service;
         add(m,{
           name:`${meter.label} · ${row.service} · line ${m.number}`,service,
-          region:meter.service?'':row.region,sku:'',unit:meter.unit,quantity:null,
+          parentService:row.service,region:meter.service?'':row.region,sku:'',unit:meter.unit,quantity:null,
           usage:null,included:0,rate:null,source:'missing'
         },meter.label,meter.hint);
       }
