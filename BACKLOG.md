@@ -37,7 +37,7 @@ private inventories, credentials and price data outside the repository.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
-- [x] Match 1,114 SKU and unit combinations for 118 guides plus Linux VM
+- [x] Match 1,120 SKU and unit combinations for 118 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
@@ -59,8 +59,23 @@ private inventories, credentials and price data outside the repository.
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
   requests. [Check quoting instructions](check_quote_help.py) for the 27
-  starting units without a built-in match. Verify 1,114 offers and one
+  starting units without a built-in match. Verify 1,120 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
+- [x] [Filter price groups on mobile](check_price_search.py) by region,
+  service, SKU or individual row. Download only matching queries and
+  apply 5,000 selected prices out of a 10,000-row synthetic inventory.
+  Show selections outside the search and filter held or expired prices.
+- [x] Check separate counts and execution time for Functions Consumption
+  and Flex On Demand. Verify all four offers, Container Apps requests and
+  Container Instances Windows software with live primary responses through
+  cost calculation. [Test grant boundaries and conversion](retail-allowances.test.js).
+- [x] Keep hourly Container Instances, Logic Apps Standard and NetApp Files
+  charges separate from the default checks. [Test mixed-unit selection](check_alternate_units.py)
+  on mobile and repeated Excel returns. [Reconcile 5,000 container groups](alternate-components.test.js)
+  with separate hourly memory across 10,000 priced rows.
+- [x] Preserve manual quote references and UTC expiries, require review for
+  changed terms and hold expired rates. Check [individual and bulk edits](check_quote_editor.py),
+  [10,000 quoted rows](check_quote_inventory.py) and [mixed currencies](currency-returns.test.js).
 - [ ] Expand coverage for the 11 guides without built-in offers and the
   16 that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes

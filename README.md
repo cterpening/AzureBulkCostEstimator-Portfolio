@@ -20,7 +20,7 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 124 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
@@ -92,12 +92,18 @@ The dashboard keeps priced subtotals separate from the review count. While check
 ## Complete a sheet with a teammate
 
 1. **Save plan** downloads the original JSON file with your budget and baseline. Keep it private and reopen it before importing answers if you close the tab.
-2. Choose **Download input sheet**. Preview the whole plan, including rows hidden by a filter. Unit prices stay blank unless you opt in. Sample prices are always omitted and those rows are labeled **sample**. Check names, SKUs and usage for sensitive data before sharing. **Related decisions** contains linked IDs and user-entered reasons even when rates are hidden. Leave this column unchanged. Use **Review charges** to change decisions.
+2. Choose **Download input sheet**. Preview the whole plan, including rows hidden by a filter. Unit prices, quote references and deadlines stay blank unless you opt in. Sample prices are always omitted and those rows are labeled **sample**. Check names, SKUs and usage for sensitive data before sharing. **Related decisions** contains linked IDs and user-entered reasons even when rates are hidden. Leave this column unchanged. Use **Review charges** to change decisions.
 3. In Excel, fill in the amber cells on **Inventory**. **Guidance** explains the fields and relevant services. The CSV has the same editable columns. Use values only. Leave unknowns blank. For the example, enter 2 for SQL Database quantity.
 4. Keep **Planner row ID** unchanged, including when you sort. Give each new resource a unique ID of 1–64 letters, digits, underscores or hyphens. Keep the header. When working in a spreadsheet editor, use XLSX to preserve text such as a SKU with leading zeroes.
 5. Choose **Import file** in the original plan. Review new answers, additions, absent rows and conflicting fields. Check only the replacements you accept. Blank cells preserve existing answers, and absent rows stay in the plan. Use the row editor to clear a value. Apply the answers. The example updates one row the first time and none the second time.
 
 An input sheet opened in an empty planner creates a new plan without the old budget, baseline or withheld prices. Cost reports are separate snapshots. Use **Export** for those.
+
+### Record a manual quote
+
+In the editor or **Bulk edit**, enter a USD price and expand **Manual quote details**. Use a short, non-sensitive reference and an optional expiry. On the editable sheet, use **Quote reference** and **Quote expires UTC**. Enter the exact UTC instant as text, for example `2030-06-01T00:00:00Z`. Verify the time zone and the last valid instant with the issuer.
+
+At that instant the current plan excludes the price. Use the **Expired prices** filter to find rows that need renewal. Recheck the terms and enter a current quote. A blank returned cell keeps the previous terms. Use the row editor to clear them. Check the reference and deadline when accepting even a same-price change. Rows sharing one pricing group must use matching terms and tiers. Saved plans preserve held evidence. A price-inclusive sheet contains only active prices. Historical baselines and downloaded reports remain snapshots.
 
 ## Track unanswered questions
 
@@ -185,7 +191,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,114 SKU and unit combinations for 118 guides plus six Linux VM compute guides. Of the 135 guides, 108 have a lookup for the starting unit. Another 16 support another unit or a separate charge. For the other 11, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,120 SKU and unit combinations for 118 guides plus six Linux VM compute guides. Of the 135 guides, 108 have a lookup for the starting unit. Another 16 support another unit or a separate charge. For the other 11, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a Managed Redis quote should cover the selected availability mode and node count. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
@@ -223,6 +229,9 @@ Enter 400 minutes on each row with zero included units. With [the eligible Autom
 - [API Management](https://azure.microsoft.com/en-us/pricing/details/api-management/) counts operations in packs of 10,000. Consumption has a monthly subscription grant. Basic v2 and Standard v2 require the gateway charge plus a separate group for operations on each service.
 - [Event Grid](https://azure.microsoft.com/en-us/pricing/details/event-grid/) Basic uses millions of operations. The first 0.1 million is included. For Standard, enter namespace throughput and group MQTT and event operations separately.
 - [Logic Apps](https://azure.microsoft.com/en-us/pricing/details/logic-apps/) Consumption uses the published 4,000 built-in actions per subscription each month. The planner pairs that grant with one paid API meter. Connector calls and retention have separate prices.
+- [Functions](https://azure.microsoft.com/en-us/pricing/details/functions/) uses two separate monthly groups for eligible apps in one paid subscription. On **Consumption** (Global), enter gross millions of executions and gross GB-seconds. The grants are 1 million executions and 400,000 GB-seconds. **Flex On Demand** uses regional meters and grants of 0.25 million executions and 100,000 GB-seconds. Flex Always Ready has no free grant. Account for baseline memory separately.
+- [Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/) Consumption requests exclude jobs. Use one group for the first 2 million eligible requests per subscription per month. With multiple billing regions, verify how the allowance is allocated and use separately confirmed net usage and rates to avoid restarting the grant. Check active and idle CPU and memory separately.
+- For [Container Instances](https://azure.microsoft.com/en-us/pricing/details/container-instances/) Standard, enter regional vCPU-hours and GB-hours. For Windows add the separate **Global** software meter in licensed vCPU-hours when applicable. The lookup converts the per-second price to an hourly price.
 - For [Analytics Logs](https://learn.microsoft.com/en-us/azure/azure-monitor/app/data-retention-privacy), confirm the billing account and eligible PAYG offer. Include workspace-based Application Insights data once. Use the Global meter only if it matches the bill.
 
 ### Estimate OpenAI tokens
@@ -241,13 +250,15 @@ For the approved [Private Link](https://azure.microsoft.com/en-us/pricing/detail
 
 ### Many queries on your computer
 
-Choose **Download requests**. Extract the [repository archive](https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/archive/refs/heads/main.zip) and put `azure-requests.json` beside `lookup-prices.js`. Review the file. It contains public offer dimensions and region or an exact meter ID and region. It omits names of individual resources, row IDs, counts, usage and rates. With Node.js 22 or newer, run this from that directory.
+When the list spans multiple pages, **Filter price groups** searches by service, SKU, region, unit, resource name or ID. For example, search for `westus2 P10` to narrow a large disk inventory. Matching a single row includes **every row sharing that query**. Clear the search to see the whole list. Switching views resets the search.
+
+Choose **Download requests** for all queries or download just the matching queries while filtered. Extract the [repository archive](https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/archive/refs/heads/main.zip) and put `azure-requests.json` beside `lookup-prices.js`. Review the file. It contains public offer dimensions and region or an exact meter ID and region. It omits names of individual resources, row IDs, counts, usage and rates. With Node.js 22 or newer, run this from that directory.
 
 ```sh
 node lookup-prices.js azure-requests.json
 ```
 
-Use **Load results** in the same plan to open `.price-cache/azure-results.json`. The helper requests each distinct URL once per run, waits five seconds between calls and stops on HTTP 429. Partial results are usable. Apply only the successful offers you recognize. For throttling, wait the indicated time and download a new request for the rows still unpriced. Keep the generated files private. Starting another run replaces the prior results.
+Use **Load results** in the same plan to open `.price-cache/azure-results.json`. The helper requests each distinct URL once per run, waits five seconds between calls and stops on HTTP 429. Partial results are usable. Apply only the successful offers you recognize. Select all matching groups across pages or check them individually. Selections survive a search change. Review the selected row count, including rows outside the filter, or use **Clear all selections** to start again. For throttling, wait the indicated time and download a new request for the rows still unpriced. Keep the generated files private. Starting another run replaces the prior results.
 
 ### Price checks and limits
 
@@ -255,7 +266,7 @@ Use **Load results** in the same plan to open `.price-cache/azure-results.json`.
 - A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
 - A retail lookup expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
 - Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history. The planner compares saved lookups against their original meter details, rates and dates. Changed or missing details, including lookups saved before this check was added, require review. This check helps catch accidental edits. Use only trusted files.
-- Manual entry times record when you typed a price. An imported manual price with no date stays undated. Verify the quote period and update negotiated rates yourself.
+- Manual entry times record when you typed a price. An imported manual price with no date stays undated. Only an explicit [quote expiry](#record-a-manual-quote) sets a deadline for a manual rate. Verify the quote period and update negotiated rates yourself.
 - The [service tracker](SERVICE-COVERAGE.md#retail-matching) distinguishes starting units, additional meters and remaining coverage gaps. No live rates or response files are in the repository.
 
 ## Local VM prices

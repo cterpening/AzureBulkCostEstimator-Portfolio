@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
+        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -257,6 +257,8 @@
     if (current.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt)) {
       columns.push("RetailMeterID","MatchedMeterID","PriceCheckedUTC","OfferEndsUTC");
     }
+    const quoted = r => r.quoteRef || r.quoteUntil;
+    if (current.rows.some(quoted) || comparison?.before.rows.some(quoted)) columns.push("QuoteReference","QuoteExpiresUTC");
     if (current.rows.some(r=>r.parentService) || comparison?.before.rows.some(r=>r.parentService)) columns.push("ParentService");
     if (current.rows.some(r=>r.scope) || comparison?.before.rows.some(r=>r.scope)) columns.push("PricingGroup","AdditionalTiers");
     if (current.rows.some(r=>r.usageBasis) || comparison?.before.rows.some(r=>r.usageBasis)) columns.push("UsageBasis");
@@ -286,8 +288,8 @@
         UsageBasis: row.usageBasis || "each", GrossUnits: row.gross, BilledUnits: row.billed,
         PricingGroup: row.scope, AdditionalTiers: row.bands,
         ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
-        PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil,
-        Status: row.scopeIssue || (missing.length ? "Missing " + missing.join(" and ") : row.scope ? "Group share" : "Priced"),
+        PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil, QuoteReference:row.quoteRef, QuoteExpiresUTC:row.quoteUntil,
+        Status: row.previousRate ? "Price held ("+row.previousRate.reason+")" : row.scopeIssue || (missing.length ? "Missing " + missing.join(" and ") : row.scope ? "Group share" : "Priced"),
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
       };
       for (const column of COLUMNS) record[column] = row[INPUTS[column]];
@@ -346,6 +348,7 @@
     const rows = inputs(project).rows;
     const evidence=includeRates === true && rows.some(row=>row.source==="lookup" && row.checkedAt);
     const manualDate=includeRates === true && rows.some(row=>row.source==="manual" && row.checkedAt);
+    const quoteColumns=offerColumn || includeRates===true && rows.some(row=>row.quoteRef || row.quoteUntil);
     const related=rows.some(row=>row.parentService);
     const scoped=offerColumn || rows.some(row=>row.scope);
     const includeMeter = offerColumn || evidence || rows.some(row => row.meterId);
@@ -354,6 +357,7 @@
     if (manualDate) headers.push("Manual entry UTC");
     if (related) headers.push("Parent service");
     if (scoped) headers.push("Pricing group","Additional tiers");
+    if (quoteColumns) headers.push("Quote reference","Quote expires UTC");
     const withBasis = offerColumn || rows.some(row => row.usageBasis);
     if (withBasis) {
       headers[6] = "Monthly usage";
@@ -372,6 +376,8 @@
       if (manualDate) record.push(row.source==="manual" ? row.checkedAt || "" : "");
       if (related) record.push(row.parentService || "");
       if (scoped) record.push(row.scope || "",rate !== null ? row.bands || "" : "");
+      if (quoteColumns) record.push(...(rate!==null && row.source==="manual" ?
+        [row.quoteRef || "",row.quoteUntil || ""] : ["",""]));
       if (withBasis) record.push(row.usageBasis || "each");
       if (withDecisions) record.push(row.checks?.length ? JSON.stringify(row.checks) : "");
       return record;

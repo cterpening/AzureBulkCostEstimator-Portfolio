@@ -39,7 +39,7 @@
       <label class="inline"><input id="offer-confirm" type="checkbox" required>I checked that this offer fits every selected row.</label>
       <button class="text-button" type="button" id="offer-back">Back to requests</button>
       </div>`,'Set SKU',()=>{
-        const next=api.assignOffer(current().rows,[...selected],$('offer-choice').value,$('offer-group').hidden?'':$('offer-scope').value.trim());
+        const next=api.assignOffer(current().rows,[...selected],$('offer-choice').value,$('offer-scope').disabled?'':$('offer-scope').value.trim());
         commitRows(next);
         openRetail();
         toast(`Set SKU for ${qty(selected.size)} rows. Review the price lookup next.`);
@@ -48,11 +48,13 @@
       const rule=choices.find(c=>c.sku===$('offer-choice').value);
       text('offer-detail',rule?`${rule.product} · ${rule.meter} · ${rule.apiUnit}${rule.multiplier?' × '+qty(rule.multiplier):''} per ${rule.unit}`:'');
       const scoped=!!rule?.thresholds;
-      $('offer-group').hidden=!scoped;
+      const noGrant=rule?.service==='Functions' && rule.apiSku==='Always Ready';
+      $('offer-group').hidden=!scoped && !noGrant;
+      $('offer-scope').closest('label').hidden=!scoped;
       $('offer-scope').required=scoped;
       $('offer-scope').disabled=!scoped;
-      text('offer-allowance',api.allowance(rule) || 'Enter gross usage and leave included units at zero for graduated prices.');
-      const conflict=scoped && [...selected].some(row=>row.included>0);
+      text('offer-allowance',noGrant?'Always Ready has no free grant. Use zero included units.':api.allowance(rule) || 'Enter gross usage and leave included units at zero for graduated prices.');
+      const conflict=(scoped || noGrant) && [...selected].some(row=>row.included>0);
       $('offer-exclude').hidden=!conflict;
       text('offer-preview',conflict?'Some rows already deduct included units. Check their usage and exclude them before sharing a price.':
         `${rule?rule.sku+' · ':''}${qty(selected.size)} of ${qty(group.rows.length)} rows selected. Prices stay blank until you verify a match.`);
@@ -132,21 +134,44 @@
     const total=ready.reduce((n,g)=>n+g.rows.length,0);
     let offset=0, results, tab=ready.length?'ready':'missing';
     const selected=new Set(), limit=6;
-    dialog('Find retail rates',`<p>Match unpriced rows across the whole plan. Use primary USD consumption prices. For graduated rates, name the pricing group in the editor or Bulk edit. Check discounts, free grants and extra charges separately.</p>
+    const index=new WeakMap(), pasted=new Map();
+    let visible=[], selectionSummary='';
+    function searchText(group) {
+      if (!index.has(group)) {
+        const labels=group.rows.map(row=>[name(row),row.id,row.name,row.scope,row.meterId].join(' '));
+        const {item,reason}=group;
+        labels.push(PlanRegions.find(group.rows[0].region)?.name,item?.productName,item?.meterName,item?.meterId,reason);
+        index.set(group,labels.join(' ').toLowerCase());
+      }
+      return index.get(group);
+    }
+    dialog('Find retail rates',`<p class="retail-intro">Primary USD consumption prices for unpriced rows across the plan.</p>
       <div class="retail-stats">
         <span><strong>${qty(ready.length)}</strong> ${ready.length===1?'query':'queries'} for ${qty(total)} ${total===1?'row':'rows'}</span>
         <span><strong>${qty(plan.rows.length-total-priced)}</strong> missing details or quote</span>
         <span><strong>${qty(priced)}</strong> priced rows skipped</span>
       </div>
       <button id="retail-missing" type="button" class="text-button">Review missing details and choose offers in bulk →</button>
+      <div class="bar review-bar">
+        <label>Show<select id="retail-tab"></select></label>
+        <button id="retail-reset" type="button" class="text-button" hidden>Back to requests</button>
+      </div>
+      <div id="retail-filters" hidden>
+        <label>Filter price groups<input type="search" id="retail-search" autocomplete="off" maxlength="160"
+          placeholder="Service, region, SKU, unit, name or ID" aria-controls="retail-list" aria-describedby="retail-count"></label>
+        <div class="bar review-bar"><small id="retail-count" role="status"></small>
+          <button id="retail-clear" type="button" class="text-button">Clear search</button></div>
+        <small id="retail-hint" hidden>Each match includes every row sharing the query.</small>
+      </div>
       <div id="retail-start" ${ready.length?'':'hidden'}>
-        <p>For one query, open Microsoft below and paste its complete response. For many, use the local helper.</p>
         <div class="row">
           <button type="button" id="retail-requests" class="btn sheet-action">Download requests ↓</button>
           <button type="button" id="retail-load" class="btn">Load results</button>
           <input type="file" id="retail-file" accept=".json,application/json" hidden>
         </div>
-        <details><summary>How to run the bulk lookup</summary>
+        <details><summary>How to look up one price or a batch</summary>
+          <p>For one query, expand a group below, open Microsoft and paste the complete response. For a batch, use the local helper.</p>
+          <p>For graduated rates, name the pricing group in the editor or Bulk edit. Check discounts, free grants and extra charges separately.</p>
           <ol>
             <li>Download your requests and the <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer">estimator code</a>. Extract it, then put the requests file next to <code>lookup-prices.js</code>.</li>
             <li>In that folder with Node.js 22 or later, run <code>node lookup-prices.js azure-requests.json</code>.</li>
@@ -155,11 +180,8 @@
           <small>Requests contain region and offer identifiers. Resource names, planner IDs, usage, quantities and prices stay out of the request. Only the query link or local helper contacts Microsoft. Keep your files private.</small>
         </details>
       </div>
-      <div class="bar review-bar">
-        <label>Show<select id="retail-tab"></select></label>
-        <button id="retail-reset" type="button" class="text-button" hidden>Back to requests</button>
-      </div>
-      <label class="inline" id="retail-all-wrap" hidden><input type="checkbox" id="retail-all">Select all matched prices across pages, including Linux VM offers</label>
+      <label class="inline" id="retail-all-wrap" hidden><input type="checkbox" id="retail-all">Select all matching prices across pages, including Linux VM offers</label>
+      <button class="text-button" type="button" id="retail-none" hidden>Clear all selections</button>
       <div id="retail-list"></div>
       <div id="retail-pages" class="bar table-end">
         <span id="retail-range"></span><div class="row">
@@ -174,10 +196,17 @@
         commitRows(rows);
         toast(`Applied retail prices to ${qty(count)} rows`);
       },true,summary);
-    function summary() {
-      $('submit').disabled=!selected.size;
-      $('retail-all').checked=!!selected.size && selected.size===results?.matched.length;
-      $('retail-all').indeterminate=!!selected.size && !$('retail-all').checked;
+    function summary(recalculate=true) {
+      const matches=tab==='matched'?visible.filter(g=>selected.has(g)):[];
+      $('retail-all').disabled=!visible.length;
+      $('retail-all').checked=!!visible.length && matches.length===visible.length;
+      $('retail-all').indeterminate=!!matches.length && !$('retail-all').checked;
+      $('retail-none').hidden=!selected.size;
+      if (recalculate) {
+        $('submit').disabled=!selected.size;
+        const count=[...selected].reduce((n,g)=>n+g.rows.length,0);
+        text('submit',count?`Apply to ${qty(count)} ${count===1?'row':'rows'}`:'Apply rates');
+      }
       if (!results) {
         text('retail-summary',ready.length?'Lookup results are valid for up to 24 hours. Open only fresh responses.':'Choose an offer for matching rows, edit a charge or enter a quote. No prices will be added without review.');
         return;
@@ -186,19 +215,37 @@
         text('retail-summary',results.matched.length?'Select the exact offers you verified. Other rows stay unchanged.':'No verified matches. Review the messages above.');
         return;
       }
-      try {
-        const rows=api.apply(current().rows,[...selected]);
-        const next=PlanModel.calculate({...current(),rows});
-        const count=[...selected].reduce((n,g)=>n+g.rows.length,0);
-        text('retail-summary',`${qty(count)} rows selected · ${money(next.known)} priced subtotal · ${qty(next.missing)} incomplete`);
-      } catch(e) {
-        $('submit').disabled=true;
-        text('retail-summary',e.message);
+      // Searching and paging change visibility only. Reprice on a selection
+      // or clock change and always validate again before applying.
+      if (recalculate) {
+        try {
+          const rows=api.apply(current().rows,[...selected]);
+          const next=PlanModel.calculate({...current(),rows});
+          const count=[...selected].reduce((n,g)=>n+g.rows.length,0);
+          selectionSummary=`${qty(count)} rows selected · ${money(next.known)} priced subtotal · ${qty(next.missing)} incomplete`;
+        } catch(e) {
+          $('submit').disabled=true;
+          selectionSummary=e.message;
+        }
       }
+      const shown=new Set(matches);
+      const outside=[...selected].reduce((n,g)=>shown.has(g)?n:n+g.rows.length,0);
+      const hidden=outside?`${qty(outside)} selected ${outside===1?'row':'rows'} outside this filter`:'';
+      text('retail-summary',selectionSummary+(hidden?' · '+hidden:''));
+      text('retail-none',(hidden?hidden+' · ':'')+'Clear all selections');
     }
     const list=()=>({ready,missing:unsupported,matched:results?.matched,failed:results?.failures})[tab]||[];
-    function render() {
-      const items=list();
+    function render(recalculate=true) {
+      const groups=list(), terms=$('retail-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const items=visible=terms.length?groups.filter(g=>terms.every(term=>searchText(g).includes(term))):groups;
+      const count=items.reduce((n,g)=>n+g.rows.length,0);
+      $('retail-filters').hidden=groups.length<=limit;
+      $('retail-hint').hidden=!terms.length;
+      $('retail-clear').disabled=!$('retail-search').value;
+      text('retail-count',`${qty(items.length)} of ${qty(groups.length)} groups · ${qty(count)} rows`);
+      $('retail-start').hidden=tab!=='ready' || !ready.length;
+      $('retail-requests').disabled=!items.length;
+      text('retail-requests',terms.length?`Download ${qty(items.length)} ${items.length===1?'query':'queries'} ↓`:'Download requests ↓');
       $('retail-missing').hidden=!!results || !unsupported.length || tab==='missing';
       $('retail-all-wrap').hidden=tab!=='matched';
       $('retail-pages').hidden=items.length<=limit;
@@ -225,7 +272,7 @@
         if(!results) return `<details class="retail-group"><summary>${title}</summary>${notice}
           <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
           <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>
-          <textarea aria-label="Price response for group ${pos+1}" id="retail-answer-${pos}" placeholder="Paste a fresh JSON response"></textarea>
+          <textarea aria-label="Price response for group ${pos+1}" id="retail-answer-${pos}" data-answer="${pos}" maxlength="262144" placeholder="Paste a fresh JSON response"></textarea>
           <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
         const {quote,item}=group;
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
@@ -234,18 +281,21 @@
           <small>${vm?'Linux on demand · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;
       }).join('')||'<p>No groups in this view.</p>';
-      summary();
+      for(const box of $('retail-list').querySelectorAll('[data-answer]')) {
+        box.value=pasted.get(items[Number(box.dataset.answer)])||'';
+      }
+      summary(recalculate);
     }
     function update(data) {
       results=data;
       selected.clear();
+      $('retail-search').value='';
       offset=0;
       const tabs=results?[['matched','Matched',results.matched],['failed','Needs review',results.failures]]:[['ready','Ready for lookup',ready]];
       tabs.push(['missing','Missing details or quote',unsupported]);
       tab=tabs.find(t=>t[2].length)?.[0]||'missing';
       $('retail-tab').innerHTML=tabs.map(([key,title,items])=>`<option value="${key}">${title} (${qty(items.length)})</option>`).join('');
       $('retail-tab').value=tab;
-      $('retail-start').hidden=!!results || !ready.length;
       $('retail-reset').hidden=!results;
       $('submit').hidden=!results?.matched.length;
       text('cancel',$('submit').hidden?'Close':'Cancel');
@@ -253,7 +303,9 @@
       render();
     }
     click('retail-requests',()=>{
-      download('azure-requests.json',JSON.stringify(api.makeRequests(current().rows),null,2),'application/json');
+      if (tab!=='ready' || !visible.length) return;
+      const scoped=visible.flatMap(group=>group.rows);
+      download('azure-requests.json',JSON.stringify(api.makeRequests(scoped),null,2),'application/json');
       text('retail-summary','Run the local helper, then load azure-results.json. See the steps above.');
     });
     click('retail-load',()=>$('retail-file').click());
@@ -269,38 +321,56 @@
         if(field===$('retail-file')) error(err instanceof SyntaxError?'Use the JSON result file from the helper.':err.message);
       } finally {field.value='';}
     };
+    $('retail-list').oninput=e=>{
+      if (e.target.dataset.answer===undefined) return;
+      const group=visible[Number(e.target.dataset.answer)];
+      if (e.target.value) pasted.set(group,e.target.value); else pasted.delete(group);
+    };
     $('retail-list').onclick=e=>{
       const {fix,read,choose}=e.target.dataset;
-      if(choose!==undefined) return chooseOffer(list()[Number(choose)]);
-      if(fix!==undefined) return PlanEntry.show(list()[Number(fix)].rows[0].id);
+      if(choose!==undefined) return chooseOffer(visible[Number(choose)]);
+      if(fix!==undefined) return PlanEntry.show(visible[Number(fix)].rows[0].id);
       if(read===undefined) return;
       try {
         const text=$('retail-answer-'+read).value;
         if(!text || text.length>262144) throw Error('Paste a complete Microsoft price response up to 256 KiB.');
-        const result=api.select(ready[Number(read)].req,JSON.parse(text),new Date().toISOString());
+        const result=api.select(visible[Number(read)].req,JSON.parse(text),new Date().toISOString());
         update(api.preview(current().rows,{kind:api.resultsKind,results:[result]}));
       } catch(err) {error(err instanceof SyntaxError?'Paste the complete JSON from the Microsoft query.':err.message);}
     };
     $('retail-list').onchange=e=>{
       const i=e.target.dataset.price;
       if(i===undefined) return;
-      const group=results.matched[Number(i)];
+      const group=visible[Number(i)];
       if(e.target.checked) selected.add(group); else selected.delete(group);
       summary();
     };
     $('retail-all').onchange=e=>{
-      selected.clear();
-      if(e.target.checked) for(const group of results.matched) selected.add(group);
+      if (tab!=='matched') return;
+      for(const group of visible) {
+        if(e.target.checked) selected.add(group); else selected.delete(group);
+      }
       render();
     };
-    $('retail-tab').onchange=e=>{tab=e.target.value;offset=0;render();};
-    click('retail-prev',()=>{offset-=limit;render();$('retail-tab').focus();});
-    click('retail-next',()=>{offset+=limit;render();$('retail-tab').focus();});
+    click('retail-none',()=>{selected.clear();render();});
+    const search=$('retail-search');
+    function filter() {offset=0;error();render(false);}
+    function clear() {search.value='';filter();search.focus();}
+    search.oninput=filter;
+    search.onkeydown=e=>{
+      if (e.isComposing) return;
+      if (e.key==='Escape' && search.value) {e.preventDefault();clear();}
+      if (e.key==='Enter') e.preventDefault();
+    };
+    click('retail-clear',clear);
+    $('retail-tab').onchange=e=>{tab=e.target.value;search.value='';filter();};
+    click('retail-prev',()=>{offset-=limit;render(false);$('retail-tab').focus();});
+    click('retail-next',()=>{offset+=limit;render(false);$('retail-tab').focus();});
     click('retail-reset',()=>update(null));
     click('retail-missing',()=>{
       $('retail-tab').value=tab='missing';
-      offset=0;
-      render();
+      search.value='';
+      filter();
       $('retail-tab').focus();
     });
     update(null);

@@ -30,7 +30,7 @@ test("standalone browser scripts and CommonJS expose the same mapping API", () =
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;
-  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "fields", "guess", "resolveMatch", "roughList", "workspaceChoices"]);
+  assert.deepEqual(Object.keys(api).sort(), ["convert", "csv", "evidenceField", "fields", "guess", "priceColumns", "resolveMatch", "roughList", "workspaceChoices"]);
   const [header, ...records] = api.csv(files.template());
   const imported = api.convert(records, api.guess(header.cells));
   assert.equal(JSON.stringify(imported), JSON.stringify(read(files.template())));
@@ -83,7 +83,7 @@ test("header matching favors explicit ARM dimensions and ignores totals", () => 
   const names = ["Resource", "Resource_Name", "Type", "Location", "Region", "armRegionName", "Size",
     "skuName", "armSkuName", "Qty", "Billing Unit", "Monthly Hours", "Included", "price", "RateUSD", "source"];
   assert.deepEqual(guess(names), {
-    name: 1, service: 2, region: 5, sku: 8, quantity: 9, unit: 10, usage: 11, usageBasis: -1, included: 12, rate: 14, source: 15, meterId: -1, scope: -1, bands: -1
+    name: 1, service: 2, region: 5, sku: 8, quantity: 9, unit: 10, usage: 11, usageBasis: -1, included: 12, rate: 14, source: 15, meterId: -1, scope: -1, bands: -1, quoteRef:-1, quoteUntil:-1, manualAt:-1
   });
   const unrelated = guess(["Resource Group", "Total", "MonthlyUSD", "Cost", "Currency", "Capacity", "SKU", "sku"]);
   assert.ok(Object.values(unrelated).every(index => index === -1));
@@ -100,7 +100,7 @@ test("the workbook Charges tab maps inputs without reusing derived totals", () =
     "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit",
     "Status", "Charge ID"];
   assert.deepEqual(guess(labels), {
-    name: 0, service: 1, region: 2, sku: 3, source: 4, unit: 7, quantity: 8, usage: 9, usageBasis: -1, included: 11, rate: 13, meterId: -1, scope: -1, bands: -1
+    name: 0, service: 1, region: 2, sku: 3, source: 4, unit: 7, quantity: 8, usage: 9, usageBasis: -1, included: 11, rate: 13, meterId: -1, scope: -1, bands: -1, quoteRef:-1, quoteUntil:-1, manualAt:-1
   });
 });
 

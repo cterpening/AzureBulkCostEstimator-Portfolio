@@ -10,6 +10,7 @@ import openpyxl
 from playwright.sync_api import sync_playwright
 
 from check_allowances import run_allowances
+from check_alternate_units import run_alternate_units
 from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
 from check_capacity_offers import run_capacity_offers
@@ -20,7 +21,10 @@ from check_expiry import run_expiry
 from check_groups import run_groups
 from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
+from check_price_search import run_price_search
+from check_quote_editor import run_quote_editor
 from check_quote_help import run_quote_help
+from check_quote_inventory import run_quote_inventory
 from check_retail import run_retail
 from check_reviews import run_reviews
 from check_sheet import run_sheet
@@ -76,6 +80,9 @@ with sync_playwright() as p:
     run_offer_search(new, upload, download, submit)
     run_file_shares(new, upload, download, submit)
     run_quote_help(new, upload, download, submit)
+    run_quote_editor(new, upload, download, submit)
+    run_quote_inventory(new, upload, download, submit)
+    run_alternate_units(new, upload, download, submit)
     run_companions(new, upload, download, submit)
     run_overlap(new)
     run_catalog(new, upload, download, submit)
@@ -83,6 +90,7 @@ with sync_playwright() as p:
     run_evidence(new, upload, download, submit)
     run_expiry(new, upload, download, submit)
     run_retail(new, upload, download, submit)
+    run_price_search(new, upload, download, submit)
     run_bulk_offers(new, upload, download, submit)
     run_sheet(new, upload, download, submit)
     pg = new(390)
@@ -296,6 +304,8 @@ with sync_playwright() as p:
     ws["B6"] = "web"
     ws["F6"] = 4
     assert ws["N5"].value == "Usage basis"
+    assert ws["P5"].value == "Quote expires UTC"
+    assert any(str(rule.sqref).startswith("N6:N") for rule in ws.data_validations.dataValidation)
     assert ws["N6"].value == "each"
     ws["N6"] = "combined"
     ws["H6"] = 480

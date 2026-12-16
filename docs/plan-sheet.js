@@ -151,12 +151,14 @@
         'Confirm the billable service and unit on the offer. Some resources have no separate charge.';
       const owner=add(m,row,'',[check,hint].filter(Boolean).join(' '),needsUnit);
       if (!standard) continue;
+      const picked=selected.get(reviewApi.variantKey(row));
+      if (!picked?.size) continue;
       for (const meter of reviewApi.choices(row)) {
-        if (!selected.get(row.service)?.has(meter.label)) continue;
+        if (!picked.has(meter.label)) continue;
         const service=meter.service || row.service;
         const target=add(m,{
           name:`${meter.label} · ${row.service} · line ${m.number}`,service,
-          parentService:row.service,region:meter.service?'':row.region,sku:reviewApi.companionSku(row,meter.unit),unit:meter.unit,quantity:null,
+          parentService:row.service,...reviewApi.companionDefaults(row,meter),unit:meter.unit,quantity:null,
           usage:null,included:0,rate:null,source:'missing'
         },meter.label,meter.hint);
         links.push({id:owner,label:meter.label,link:target});

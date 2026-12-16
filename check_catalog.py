@@ -7,6 +7,8 @@ from io import BytesIO, StringIO
 
 import openpyxl
 
+from check_retail import EXPIRES, _page
+
 
 def run_mixed_inventory(new, upload, download, submit):
     """One maximum-size inventory covering every guide and optional charge."""
@@ -141,6 +143,9 @@ def _complete_inputs(workbook, drafts):
         row["Monthly usage"].value = reading
         row["Included units"].value = included
         row["USD per unit"].value = rate
+        reference = f"Fictional quote {i:03d}"
+        row["Quote reference"].value = reference
+        row["Quote expires UTC"].value = EXPIRES
         gross = quantity * usage
         billed = max(0, gross - included)
         monthly = (billed * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -154,6 +159,8 @@ def _complete_inputs(workbook, drafts):
             "Included units": included,
             "USD per unit": float(rate),
             "Rate source": "manual",
+            "Quote reference": reference,
+            "Quote expires UTC": EXPIRES,
             "Gross units": gross,
             "Billed units": billed,
             "Monthly USD": float(monthly),
@@ -191,7 +198,7 @@ def _check_charges(workbook, expected):
 
 
 def run_catalog(new, upload, download, submit):
-    pg = new()
+    pg = _page(new, 1280)
     pg.click("#browse")
     guides = set(pg.locator("#catalog-items strong").all_text_contents())
     assert len(guides) == 135
@@ -238,7 +245,15 @@ def run_catalog(new, upload, download, submit):
         assert pg.inner_text("#annual") == f"${total * 12:,.2f} per year"
         pg.click("#export")
         _check_charges(download(pg, "#submit"), expected)
+    pg.clock.fast_forward(60_000)
+    assert pg.inner_text("#monthly") == "—"
+    held = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert {r["id"] for r in held} == drafts.keys()
+    for row in held:
+        prior = row["previousRate"]
+        original = expected[row["id"]]
+        assert row["rate"] is None and prior["reason"] == "expired"
+        assert prior["source"] == "manual" and prior["rate"] == original["USD per unit"]
+        assert prior["quoteRef"] == original["Quote reference"] and prior["quoteUntil"] == EXPIRES
     pg.close()
-    print(
-        "All 135 guides and custom meter passed reordered Excel returns and per-ID costs twice."
-    )
+    print("All 135 guides and custom meter passed two reordered Excel returns, per-ID costs and quote expiry.")

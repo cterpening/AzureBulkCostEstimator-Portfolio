@@ -14,7 +14,8 @@
     name: "Resource name", service: "Service", region: "Region", sku: "SKU / tier",
     quantity: "Quantity", unit: "Billing unit", usage: "Monthly usage", usageBasis: "Usage basis",
     included: "Included units", rate: "USD unit price", source: "Rate source", meterId: "Retail meter ID",
-    scope: "Pricing group", bands: "Additional tiers"
+    scope: "Pricing group", bands: "Additional tiers", quoteRef: "Quote reference",
+    quoteUntil: "Quote expires UTC", manualAt: "Manual entry UTC"
   });
 
   // Inspect the first record containing separators, ignoring quoted delimiters.
@@ -117,15 +118,25 @@
     rate: ["usdunitprice", "unitpriceusd", "usdperunit", "rateusd", "usdprice", "priceusd", "unitprice",
       "unitrate", "retailprice", "hourlyrate", "rate", "price"],
     source: ["ratesource", "pricesource", "source"],
-    meterId: ["retailmeterid", "meterid"], scope: ["pricinggroup"], bands: ["additionaltiers"]
+    meterId: ["retailmeterid", "meterid"], scope: ["pricinggroup"], bands: ["additionaltiers"],
+    quoteRef: ["quotereference","quoteref","quoteid"], quoteUntil: ["quoteexpiresutc","quoteuntilutc","quoteexpiryutc","offerendsutc"],
+    manualAt: ["manualentryutc","pricecheckedutc"]
   };
 
   // Keep the headings alongside automated guesses without making them
   // selectable data fields. A manually remapped sheet supplies options.header.
   const guessedHeaders = new WeakMap();
   const heading = value => String(value ?? "").trim().toLowerCase().replace(/[ _./()-]/g, "");
+  // Editable inventory keeps the lookup deadline separate from manual
+  // quotes. Reuse the mapped importer’s spelling variants for both.
+  function evidenceField(label) {
+    const key=heading(label);
+    if (key==="offerendsutc") return "validUntil";
+    return ["quoteRef","quoteUntil","manualAt"].find(field=>headers[field].includes(key));
+  }
   const currencyColumns = new Set(["currency","currencycode","billingcurrency","billingcurrencycode",
-    "pricingcurrency","pricingcurrencycode","pricecurrency","pricecurrencycode","ratecurrency"]);
+    "pricingcurrency","pricingcurrencycode","pricecurrency","pricecurrencycode","ratecurrency","ratecurrencycode",
+    "unitpricecurrency","unitpricecurrencycode","quotecurrency","quotecurrencycode"]);
   const currencies = new Set(Intl.supportedValuesOf?.("currency") || ["USD","EUR","GBP","CAD","JPY","AUD","INR","CNY"]);
 
   function rateHeader(value) {
@@ -141,6 +152,15 @@
     const recognized = /^(?:unitprice|unitrate|retailprice|hourlyrate|hourlyprice|(?:price|rate)(?:per(?:hour|unit))?)$/.test(label)
       || (!!code || /\p{Sc}/u.test(raw)) && /^(?:perunit|perhour|unit|hour|hr)$/.test(label);
     return {foreign, recognized, hourly: /hourly|perhour/.test(text) || /^(?:hour|hr)$/.test(label)};
+  }
+
+  // A USD price heading alone cannot override a conflicting currency on
+  // the same row. Check every currency column, including repeated headings.
+  function priceColumns(header, rateIndex) {
+    const indices = header.flatMap((name,i) => currencyColumns.has(heading(name)) ? [i] : []);
+    const { foreign, hourly } = rateHeader(header[rateIndex]);
+    const usd = cells => !foreign && indices.every(i => String(cells[i] ?? "").trim().toUpperCase() === "USD");
+    return { hourly, usd };
   }
 
   function guess(cells) {
@@ -191,8 +211,11 @@
     const head = options.header ?? guessedHeaders.get(mapping) ?? [];
     if (!Array.isArray(head) || head.length > maxColumns) throw new Error("Choose a header of up to 150 columns.");
     const names = head.map(heading);
-    const currenciesAt = names.flatMap((name,i) => currencyColumns.has(name) ? [i] : []);
-    const price = rateHeader(head[mapping.rate]);
+    const price = priceColumns(head, mapping.rate);
+    const evidence = ["quoteUntil","manualAt","quoteRef","bands"].flatMap(field=>
+      names.flatMap((name,i)=>headers[field].includes(name) && i!==mapping[field] ? [{field,i}] : []));
+    const lookupOnly = names.flatMap((name,i) => ["matchedmeterid","lookupcheckedutc"].includes(name) ? [i] : []);
+    const now = Date.now();
     const usageHeading = names[mapping.usage];
     const explicitBasis = eachHeaders.includes(usageHeading) ? "each" :
       combinedHeaders.includes(usageHeading) ? "combined" : "";
@@ -262,8 +285,7 @@
         throw new Error(`Row ${number}. Rate source must be manual, sample or lookup for a price, or missing for a blank price.`);
       }
       const issue = (field, message) => issues.push({number, field, message});
-      const notUSD = rate !== null && (price.foreign ||
-        currenciesAt.some(i => String(cells[i] ?? "").trim().toUpperCase() !== "USD"));
+      const notUSD = rate !== null && !price.usd(cells);
       // A foreign amount must never reappear in a USD previous-price field.
       if (notUSD) issue("rate", "Price omitted. Confirm a USD price in the source file and use USD in every currency column.");
       if (account && !unit) {
@@ -311,10 +333,36 @@
           meterId: values.meterId, scope: values.scope || undefined, bands: !notUSD && values.bands || undefined, quantity, usage, included, rate: notUSD ? null : rate,
           source: notUSD || rate === null ? "missing" : source
         };
+        // A conflicting, duplicated or unmapped deadline must never silently
+        // turn a dated quote into a perpetual rate. A manually mapped column
+        // can still use a vendor-specific heading.
+        if (row.source === "manual") {
+          if (values.quoteRef) row.quoteRef = values.quoteRef;
+          if (values.quoteUntil) row.quoteUntil = values.quoteUntil;
+          if (values.manualAt) row.checkedAt = values.manualAt;
+          for (const {field,i} of evidence) {
+            const extra=String(cells[i] ?? "").trim();
+            if (extra && extra !== values[field]) {
+              if (field==="quoteUntil") throw Error("Check the mapped quote expiry and remove conflicting deadlines.");
+              throw Error("Check the mapped "+fields[field]+" and remove conflicting quote columns.");
+            }
+          }
+          if (lookupOnly.some(i => String(cells[i] ?? "").trim())) {
+            throw Error("Clear the copied lookup evidence before supplying a manual quote.");
+          }
+        } else if (row.rate !== null && (values.quoteRef ||
+            (values.quoteUntil && names[mapping.quoteUntil] !== "offerendsutc"))) {
+          throw Error("Only manual rates can include quote terms.");
+        }
         if (row.source === "lookup" || !unit || hourlyMismatch || (wrongUsage && !values.unit)) {
           row = model.holdPrice(row, "imported");
         }
         row = model.validateRow(row);
+        if (row.source === "manual") {
+          row = model.reviewPrices({rows:[row]}, now).rows[0];
+          if (row.previousRate) issue("rate", row.previousRate.reason === "expired"
+            ? "Quote expired. Verify a replacement rate and deadline." : "Manual entry time is in the future. Check this quote.");
+        }
         // Derive names only after validation so a bad service is identified
         // by its original field, even when no name column was supplied.
         rows.push(values.name ? row : model.validateRow({ ...row, name: row.service + " " + number }));
@@ -369,6 +417,6 @@
     return model.validateRow({ ...row, service, unit: services[service][0] });
   }
 
-  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList, resolveMatch, workspaceChoices });
+  globalThis.PlanImport = Object.freeze({ csv, guess, convert, fields, roughList, resolveMatch, workspaceChoices, priceColumns, evidenceField });
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.PlanImport;
 })();

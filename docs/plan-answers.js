@@ -12,7 +12,7 @@
   const evidenceFields = {
     matchedMeter: "Matched meter ID", checkedAt: "Lookup checked UTC",
     validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers",
-    checks: "Related decisions"
+    quoteRef:"Quote reference", quoteUntil:"Quote expires UTC", checks: "Related decisions"
   };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
   const billing = new Set(["service", "region", "sku", "unit", "meterId", "scope"]);
@@ -41,7 +41,8 @@
   }
 
   function columns(headerCells) {
-    const names = headerCells.map(normalize);
+    const importer = globalThis.PlanImport || require("./plan-import.js");
+    const names = headerCells.map(cell=>normalize(evidenceFields[importer.evidenceField(cell)] || cell));
     const monthly = names.includes(normalize(monthlyUsage)) || names.includes(normalize(usageBasis));
     if (monthly && names.includes(normalize(headings.usage))) {
       throw new Error("Use either “Usage each” alone or “Monthly usage” with “Usage basis”.");
@@ -59,7 +60,7 @@
 
   // No service aliases or quantity defaults here. A returned blank supplies
   // no answer, even when the original value was omitted from the download.
-  function answers(cells, mapping) {
+  function answers(cells, mapping, price) {
     const values = {}, evidence = {};
     let basis;
     for (const [field, index, heading] of mapping) {
@@ -95,12 +96,19 @@
     }
     if (values.rate === undefined) delete values.source;
     else {
+      // Reject before comparing a copied lookup or recording its price
+      // as previous USD evidence. Empty prices can still return usage.
+      if (!price.usd(cells)) throw new Error("Confirm USD in every currency column or leave the price and additional tiers blank.");
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    const { manualAt, parentService, bands, checks, ...lookupEvidence } = evidence;
+    const { manualAt, parentService, bands, checks, quoteRef, quoteUntil, ...lookupEvidence } = evidence;
+    if ((quoteRef || quoteUntil) && (values.rate === undefined || values.source !== "manual" ||
+        source === "lookup" || Object.keys(lookupEvidence).length)) {
+      throw Error("Quote terms need a manual USD rate with no copied lookup details.");
+    }
     if (bands && values.rate === undefined) throw Error("Include the first USD rate with additional tiers.");
-    return { values, basis, source, parentService, checks, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
+    return { values, basis, source, parentService, checks, quoteRef, quoteUntil, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" || quoteRef || quoteUntil ? manualAt : undefined };
   }
 
   function decisions(text) {
@@ -128,7 +136,7 @@
     });
   }
 
-  function replaceRate(row, rate, source, checkedAt, bands) {
+  function replaceRate(row, rate, source, checkedAt, bands, quoteRef, quoteUntil) {
     row.rate = rate;
     row.source = source;
     delete row.previousRate;
@@ -136,22 +144,28 @@
     delete row.validUntil;
     delete row.matchedMeter;
     delete row.bands;
+    delete row.quoteRef;
+    delete row.quoteUntil;
+    if (quoteRef) row.quoteRef = quoteRef;
+    if (quoteUntil) row.quoteUntil = quoteUntil;
     if (bands) row.bands = bands;
     if (checkedAt) row.checkedAt = checkedAt;
   }
 
-  function review(currentRows, headerCells, records) {
+  function review(currentRows, headerCells, records, now = Date.now()) {
     const mapping = columns(headerCells);
+    const importer = globalThis.PlanImport || require("./plan-import.js");
+    const price = importer.priceColumns(headerCells, mapping.find(([field]) => field === "rate")[1]);
     if (!records.length || records.length > 10000) throw new Error("Return between 1 and 10,000 input rows.");
     const current = new Map(currentRows.map(row => [row.id, model.validateRow(row)]));
     if (currentRows.length !== current.size) throw new Error("Duplicate row ID in the current plan.");
-    const locations = new Map(), sampleInputs = new Set(), heldLookups = new Set();
+    const locations = new Map(), sampleInputs = new Set(), heldLookups = new Set(), heldQuotes = new Set();
     const updates = [], additions = [], unchanged = [], conflicts = [];
     const draft = { region: "", sku: "", unit: "", quantity: null, usage: null, included: 0, rate: null, source: "missing" };
 
     for (const { number, cells } of records) {
       try {
-        const { values, basis, source, parentService, checks, bands, lookupEvidence, manualAt } = answers(cells, mapping);
+        const { values, basis, source, parentService, checks, bands, lookupEvidence, manualAt, quoteRef, quoteUntil } = answers(cells, mapping, price);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
@@ -176,14 +190,37 @@
           (source === "lookup" || Object.keys(lookupEvidence).length > 0 ||
             (!source && (row?.source === "lookup" || row?.previousRate?.source === "lookup")));
         if (copiedLookup) {
+          if (quoteRef || quoteUntil) throw Error("Set Rate source to manual for a new quote.");
           if (row?.source !== "lookup" || row.rate !== values.rate || row.bands !== bands || meterChanges.length) heldLookups.add(id);
           replaceRate(candidate, null, "missing");
           candidate.previousRate = { rate: values.rate, source: "lookup", reason: "imported", ...(bands ? { bands } : {}), ...lookupEvidence };
           delete values.rate;
           delete values.source;
-        } else if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source, manualAt, bands || (meterChanges.length || row?.source!=="manual" ? undefined : row?.bands));
-        else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
-        const incoming = model.validateRow(candidate);
+        } else if (values.rate !== undefined) {
+          // A blank cell preserves terms, even if an older sheet comes
+          // back after expiry. Clearing terms requires the row editor.
+          const prior = values.source !== "manual" ? undefined :
+            row?.source === "manual" ? row : row?.previousRate?.source === "manual" ? row.previousRate : undefined;
+          // An expired schedule still has paid tiers. A blank return cell
+          // cannot turn a zero first tier into an unlimited free quote.
+          const sameMeter = !meterChanges.length && (!prior?.reason || prior.reason==="expired");
+          const schedule = bands || (sameMeter ? prior?.bands : undefined);
+          const reference = quoteRef || prior?.quoteRef, end = quoteUntil || prior?.quoteUntil;
+          const changed = prior && (prior.rate !== values.rate || schedule !== prior.bands ||
+            reference !== prior.quoteRef || end !== prior.quoteUntil);
+          // Do not carry an old entry timestamp onto an edited quote.
+          const stamp = changed && manualAt === prior.checkedAt ? undefined : manualAt;
+          replaceRate(candidate, values.rate, values.source, stamp, schedule, reference, end);
+        } else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
+        let incoming = model.validateRow(candidate);
+        if (incoming.source === "manual" && values.rate !== undefined) {
+          incoming = model.reviewPrices({rows:[incoming]},now).rows[0];
+          if (incoming.previousRate) {
+            heldQuotes.add(id);
+            delete values.rate;
+            delete values.source;
+          }
+        }
         if (row && checks !== undefined && !sameDecisions(row.checks, incoming.checks)) {
           throw new Error("Related decisions differ from the plan. Leave this cell blank to keep the current decisions and review related charges in the app.");
         }
@@ -209,7 +246,7 @@
           !(field === "scope" && confirmScope));
         const resetUsage = meterChanges.includes("service") || meterChanges.includes("unit");
         const hadPrice = row.rate !== null;
-        if (copiedLookup && !hadPrice && !row.previousRate && !differentMeter) {
+        if ((copiedLookup || heldQuotes.has(id)) && !hadPrice && !row.previousRate && !differentMeter) {
           row.previousRate = incoming.previousRate;
           changed = true;
         }
@@ -224,7 +261,8 @@
             (resetUsage && field === "included" && after > 0);
           if (before === after && !reconfirm) {
             const sameSource = !source || source === row.source || incoming.source === row.source;
-            if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands)) continue;
+            if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands &&
+                incoming.quoteRef === row.quoteRef && incoming.quoteUntil === row.quoteUntil)) continue;
           }
           const billingConflict = differentMeter && numbers.has(field);
           // Reimporting a sheet must not silently reinstate a held price.
@@ -232,7 +270,7 @@
           const pendingUsage = field === "usage" && row.confirmUsage;
           if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) && !(field === "scope" && confirmScope) &&
               (before == null || before === "")) {
-            if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt, incoming.bands);
+            if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt, incoming.bands, incoming.quoteRef, incoming.quoteUntil);
             else if (field === "usage") replaceUsage(row, after, basisOf(incoming));
             else row[field] = after;
             changed = true;
@@ -250,6 +288,11 @@
               conflict.beforeSource = row.source;
               conflict.afterSource = incoming.source;
               if (incoming.checkedAt) conflict.checkedAt = incoming.checkedAt;
+              const prior = row.previousRate || row;
+              if (prior.quoteRef) conflict.beforeQuoteRef = prior.quoteRef;
+              if (prior.quoteUntil) conflict.beforeQuoteUntil = prior.quoteUntil;
+              if (incoming.quoteRef) conflict.quoteRef = incoming.quoteRef;
+              if (incoming.quoteUntil) conflict.quoteUntil = incoming.quoteUntil;
               if (incoming.source === "sample") conflict.source = "sample";
             }
             conflicts.push(conflict);
@@ -267,10 +310,10 @@
     const absent = rows.filter(row => !locations.has(row.id));
     rows.push(...additions);
     model.calculate({ name: "Preview", budget: null, rows });
-    return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs, heldLookups };
+    return { updates, additions, absent, conflicts, unchanged, rows, locations, sampleInputs, heldLookups, heldQuotes };
   }
 
-  function apply(preview, selected) {
+  function apply(preview, selected, now = Date.now()) {
     const byId = new Map(preview.rows.map(row => [row.id, { ...row }]));
     // Process meter choices first, independent of checkbox order.
     const choices = new Set(selected);
@@ -295,20 +338,31 @@
       }
     }
     for (const index of choices) {
-      const { id, field, after, afterSource, checkedAt, afterBands, afterBasis } = preview.conflicts[index];
+      const { id, field, after, afterSource, checkedAt, afterBands, afterBasis, quoteRef, quoteUntil } = preview.conflicts[index];
       if (billing.has(field)) continue;
       if (numbers.has(field) && skipped.has(id)) {
         const label = field === "usage" ? "usage" : headings[field];
         throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck ${label}.`);
       }
       const row = byId.get(id);
-      if (field === "rate") replaceRate(row, after, afterSource, checkedAt, afterBands);
+      if (field === "rate") replaceRate(row, after, afterSource, checkedAt, afterBands, quoteRef, quoteUntil);
       else if (field === "usage") replaceUsage(row, after, afterBasis);
       else row[field] = after;
     }
     // A mix of old and new answers can exceed the safe cost limits even
     // when both complete versions were individually valid.
-    const rows = [...byId.values()];
+    // A new deduction can invalidate a previously verified offer. Only
+    // manual prices can enter directly from this sheet. The plan owner
+    // checks the age of inherited retail lookups when committing the plan.
+    const rows = [...byId.values()].map(row => {
+      if (row.source === "manual") return model.reviewPrices({rows:[row]},now).rows[0];
+      if (row.source === "lookup" && row.included) {
+        const retail = globalThis.PlanRetail || require("./plan-retail.js");
+        try { retail.checkScope(row); }
+        catch { return model.holdPrice(row,"unverified"); }
+      }
+      return row;
+    });
     model.calculate({ name: "Import", budget: null, rows });
     return rows;
   }

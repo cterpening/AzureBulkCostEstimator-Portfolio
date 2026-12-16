@@ -108,7 +108,7 @@
     const first = entries[0].row;
     const summary = {scope:first.scope, count:entries.length, cost:null, tiers:[]};
     const basis = r => JSON.stringify([r.service, r.region, r.sku, r.unit, r.meterId]);
-    const quote = r => JSON.stringify([r.rate, r.bands, r.source, r.matchedMeter]);
+    const quote = r => JSON.stringify([r.rate, r.bands, r.source, r.matchedMeter, r.quoteRef, r.quoteUntil]);
     const meter = basis(first), schedule = quote(first);
     let problem;
     if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
@@ -174,10 +174,21 @@
     return value;
   }
 
+  // Optional manual terms travel with the price, never the resource.
+  // A reference is local text. Only an explicit expiry limits a quote.
+  function quoteTerms(input, target) {
+    if (input.quoteRef !== undefined) target.quoteRef = label(input.quoteRef, "Quote reference", 128);
+    if (input.quoteUntil !== undefined) target.quoteUntil = utc(input.quoteUntil);
+    if ((target.quoteRef || target.quoteUntil) && target.source !== "manual") {
+      throw Error("Quote details require a manual price.");
+    }
+  }
+
   function holdPrice(row, reason) {
     if (row.rate === null) return row;
-    const {rate, source, checkedAt, validUntil, matchedMeter, bands, ...rest} = row;
+    const {rate, source, checkedAt, validUntil, matchedMeter, bands, quoteRef, quoteUntil, ...rest} = row;
     const previousRate = {rate, source, reason};
+    quoteTerms({quoteRef, quoteUntil}, previousRate);
     if (bands) previousRate.bands = bands;
     if (checkedAt) previousRate.checkedAt = checkedAt;
     if (matchedMeter) previousRate.matchedMeter = matchedMeter;
@@ -186,6 +197,7 @@
   }
 
   function expiry(row) {
+    if (row.source === "manual" && row.quoteUntil) return Date.parse(row.quoteUntil);
     if (row.source !== "lookup") return Infinity;
     if (!row.checkedAt) return 0;
     const end = Date.parse(row.checkedAt) + 86400000;
@@ -196,10 +208,18 @@
   function reviewPrices(project, now = Date.now()) {
     let changed = false;
     const rows = project.rows.map(row => {
-      if (row.source !== "lookup") return row;
-      if (row.checkedAt && Date.parse(row.checkedAt) <= now && expiry(row) > now) return row;
+      const manual = row.source === "manual";
+      if (!manual && row.source !== "lookup") return row;
+      // Functions grants belong to the monthly schedule. An old lookup
+      // with a per-row deduction must be rechecked, including after edits.
+      if (!manual && !row.meterId && row.service === "Functions" && row.included) {
+        changed = true;
+        return holdPrice(row, "unverified");
+      }
+      const started = row.checkedAt ? Date.parse(row.checkedAt) <= now : manual;
+      if (started && expiry(row) > now) return row;
       changed = true;
-      return holdPrice(row, row.checkedAt ? "expired" : "undated");
+      return holdPrice(row, !started && manual ? "unverified" : manual || row.checkedAt ? "expired" : "undated");
     });
     return changed ? {...project, rows} : project;
   }
@@ -264,6 +284,7 @@
       if (source !== "lookup" || !row.checkedAt) throw new Error("An offer expiry requires a dated lookup.");
       row.validUntil = utc(input.validUntil);
     }
+    quoteTerms(input, row);
     if (input.previousRate !== undefined) {
       const prior = input.previousRate;
       requireRecord(prior, "Previous price");
@@ -271,6 +292,7 @@
           !["manual", "lookup", "sample"].includes(prior.source)) throw new Error("Invalid previous price.");
       fixed(prior.rate, "Previous price", 1_000_000, 9);
       row.previousRate = { rate: prior.rate, source: prior.source, reason: prior.reason };
+      quoteTerms(prior, row.previousRate);
       if (prior.bands !== undefined) row.previousRate.bands = tierText(prior.bands);
       if (prior.checkedAt !== undefined) row.previousRate.checkedAt = utc(prior.checkedAt);
       if (prior.validUntil !== undefined) row.previousRate.validUntil = utc(prior.validUntil);

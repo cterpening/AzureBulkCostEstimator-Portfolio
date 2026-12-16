@@ -10,6 +10,7 @@ const render=()=>{
   const countChecks=globalThis.PlanCountChecks;
   const review=require('./docs/plan-review.js');
   const extraCount=Object.values(components).flat().length;
+  const alternateCount=Object.values(review.allComponents).flat().length-extraCount;
   const retail=require('./docs/plan-retail.js');
   const byService=name=>retail.options(name);
   const staticServices=new Set(retail.rules.map(r=>r.service));
@@ -38,7 +39,7 @@ const render=()=>{
     '',
     `[Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) accepts new names and explicit billing units. Search covers ${typeCount.toLocaleString('en-US')} distinct Azure resource types in the [pinned name index](docs/NOTICE.txt). The index supplies possible services. It cannot tell whether a resource incurs a bill or which offer applies.`,
     '',
-    `There are **${total} starting meters** with guidance, plus ${extraCount} optional charges across ${Object.keys(components).length} guides. For the dedicated capacity units, API Management and Event Grid each have two further checks. For ${Object.keys(countChecks).length} guides, resource counts need review before use as billing quantities. The original count stays in the workbook. Other products need a confirmed meter and quote. Full automatic pricing remains open.`,
+    `There are **${total} starting meters** with guidance, plus ${extraCount} optional charges across ${Object.keys(components).length} guides. Five alternative billing scenarios add ${alternateCount} distinct checks. The table separates those checklists from the starting units. For ${Object.keys(countChecks).length} guides, resource counts need review before use as billing quantities. The original count stays in the workbook. Other products need a confirmed meter and quote. Full automatic pricing remains open.`,
     '',
     '## Retail matching',
     '',
@@ -46,23 +47,27 @@ const render=()=>{
     '',
     'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. A built-in offer must match the exact billing region on the returned primary meter. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
     '',
-    'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. Verified schedules include Private Link, Traffic Manager, DNS, selected AI meters and monthly grants. The Logic Apps built-in actions grant comes from the pricing guide and a flat paid API meter. Other automatic grants require the API to return both the zero and paid tiers. Each group restarts its bands, so avoid splitting one allowance over multiple groups. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
+    'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. The distinct Global and Zone 1 filters require literal matches. Pricing groups support monthly graduated schedules and shared allowances. Verified schedules include Private Link, Traffic Manager, DNS, selected AI meters and monthly grants. Grants for Logic Apps built-in actions and Container Apps requests use published allowances with flat paid API meters. Other automatic grants require the API to return both the zero and paid tiers. Each group restarts its bands, so avoid splitting one allowance over multiple groups. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
     '',
     '## What the checks establish',
     '',
     `- The [calculation and CSV tests](catalog-costs.test.js) cover all ${total} starting meters with fictional rates, incomplete inputs, saved plans and reordered returns.`,
-    `- The [browser workbook check](check_catalog.py) covers all ${total} starting meters in one editable Excel file. A second 10,000-row CSV and Excel test combines every guide and optional charge. It verifies row IDs, units, SKUs, quantities, per-resource and combined usage, allowances, parent services and manual rates against a separately calculated fictional total.`,
+    `- The [browser workbook check](check_catalog.py) covers all ${total} starting meters in one editable Excel file. It checks each charge and quote reference by ID through two reordered returns and verifies all prices go on hold at expiry. A second 10,000-row CSV and Excel test combines every guide and optional charge. It verifies row IDs, units, SKUs, quantities, per-resource and combined usage, allowances, parent services and manual rates against a separately calculated fictional total.`,
     '- [Usage checks](check_usage.py) exercise individual entry and mixed bulk edits. [Return tests](usage-answers.test.js) check that the reading and its basis stay together after a change of unit or a reordered spreadsheet.',
     '- [List checks](plan-sheet.test.js) cover the full name index, unlisted products, every related charge, capacity checks and incomplete imports. The [mobile browser check](check_sheet.py) prices a mixed seven-row workbook and returns it twice to both a blank and an existing plan.',
     '- [Selector tests](plan-retail.test.js) use fictional responses for every mapping and check identity, meter dimensions, scale, currency, date, uniqueness and the 10,000-row path. [Browser tests](check_retail.py) exercise selection. [Excel and CSV checks](check_evidence.py) return every offer twice and hold detached lookups for review.',
     '- [Bulk SKU selection](check_bulk_offers.py) groups 9,940 matching SQL database rows into a single query in a mixed 10,000-row plan. Confirming an offer changes only the selected SKUs and any explicitly entered pricing group. Existing prices, held prices and other regions stay separate.',
+    '- [Price search](check_price_search.py) exercises mobile filtering by name, row ID, SKU and region. In a 10,000-row inventory, it verifies request privacy and applies 5,000 prices by ID after a reordered result file and selection changes across pages.',
     `- [Coverage decisions](plan-review.test.js) exercise all ${extraCount} related charges. [Browser tests](check_reviews.py) verify links, exclusions, drafts and editable returns. Pending checks keep the displayed amount scoped to entered rows. One check can reference one existing row. Review split SKUs manually.`,
     '- The [location audit](check_regions.py) checks 71 names and codes. [Region tests](plan-regions.test.js) exercise synthetic price matching by region, filtered moves and price holds. [Browser tests](check_bulk_regions.py) reconcile all 71 Excel subtotals against a 10,000-row fictional inventory. Access and live SKU availability require separate verification.',
     '- [Repricing checks](check_evidence.py) cover mismatched currencies, units and manual dates. [Bulk checks](check_overlap.py) flag overlapping charges, including after a rename. Billing scope and shared allowance allocation still need user confirmation.',
     '- [Individual entry](check_companions.py) checks every starting service and related charge, including renamed or reordered workbook rows. [Group tests](tier-pricing.test.js) and [browser coverage](check_groups.py) check tier boundaries, allocation, mixed or missing rates, privacy, review and expiry.',
     '- [Database](retail-databases.test.js), [analytics](retail-analytics.test.js), [integration](retail-integration.test.js) and [operations](retail-operations.test.js) tests cover 420 additional mappings. Their product, SKU, meter and unit identifiers were checked against East US or Global primary consumption records. Several sizes can share one per-core meter. Check licenses separately.',
     '- Live retail lookup and calculation checks passed for East US SQL Database General Purpose Gen5 (2 vCores, compute only), PostgreSQL Flexible Server General Purpose D2ds v6, Synapse serverless SQL and App Configuration Developer excess requests, plus Global Bastion Basic and Event Hubs Standard throughput. Unverified combinations still require a fresh match or quote.',
-    '- [Monthly grants](retail-allowances.test.js) cover Automation, API Management, Event Grid, Analytics Logs and Logic Apps. [Browser checks](check_allowances.py) exercise a zero first tier and [capacity checks](check_capacity_offers.py) separate dedicated gateways and namespaces from the starting meters.',
+    '- [Monthly grants](retail-allowances.test.js) cover Automation, API Management, Event Grid, Analytics Logs, Logic Apps, Functions and Container Apps. [Browser checks](check_allowances.py) exercise a zero first tier and [capacity checks](check_capacity_offers.py) separate dedicated gateways and namespaces from the starting meters.',
+    '- Fresh API price and calculation checks passed for Functions Consumption (Global) and Flex On Demand (East US), each with separate execution count and GB-second meters. East US Container Apps Consumption requests and Global Container Instances Standard Windows software also passed. Check grant eligibility, subscription scope and software coverage before using these offers.',
+    '- [Alternative units](alternate-components.test.js) and [sorted workbook returns](check_alternate_units.py) exercise separate hourly checklists for Container Instances, Logic Apps Standard and NetApp Files alongside their starting units. Linked rows are priced only once.',
+    '- [Manual quotes](manual-quotes.test.js) and [browser tests](check_quote_editor.py) exercise references, expiry, replacement and privacy. A [10,000-row check](check_quote_inventory.py) repeats an Excel return with dated quotes and removes all expired prices from the current subtotal. Users establish the validity of manual prices and supply the deadlines.',
     '- [AI pricing](retail-intelligence.test.js) includes 31 sets of OpenAI input, cache read and output identifiers. [Linked model tests](model-links.test.js) reject mismatched model and region combinations. Check model retirement, context class and any separately billed cache writes. [Platform pricing](retail-platform.test.js) checks IoT, DevOps and management offers.',
     '- [Offer search](check_offer_search.py) filters long SKU lists on mobile and keeps excluded rows out of updates. In a second mobile test, 2,000 Azure Files rows and 8,000 linked charges need five distinct price queries. [Quote help](check_quote_help.py) verifies editor and workbook guidance for every starting unit without a curated match. Manual entry dates cannot establish quote validity.',
     '- [Infrastructure](retail-infrastructure.test.js) checks Azure Files on a 730-hour basis, host and license meters, Grafana, Entra External ID and Load Testing. Confirm each load test minimum first. [Specialty services](retail-specialty.test.js) check Site Recovery, Cassandra disks and backups, and hourly NetApp capacity. Cassandra compute needs a separate price.',
@@ -95,11 +100,14 @@ const render=()=>{
       '| --- | --- | --- | --- | --- | --- |');
     for(const name of names) {
       const {url,sku,unit,check}=profiles[name];
-      const alt=review.capacityGuides[name];
-      const extras=(alt?'Only for '+md(alt.unit)+' · ':'')+
-        ((review.allComponents[name]||[]).map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ')||'Single starting offer. Confirm exclusions.');
+      const alt=review.capacityGuides[name]||review.unitGuides[name];
+      const list=items=>items.map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ');
+      const extras=[
+        components[name]?.length && ((alt?'**Starting unit** · ':'')+list(components[name])),
+        alt && ('**For '+md(alt.unit)+'** · '+list(alt.extras))
+      ].filter(Boolean).join('<br>')||'Single starting offer. Confirm exclusions.';
       const quote=retail.quoteAdvice({service:name,unit});
-      const notes=[countChecks[name],globalThis.PlanChargeGuides[name]?.scope||check,alt?.hint,quote].filter(Boolean).join(' ');
+      const notes=[countChecks[name],globalThis.PlanChargeGuides[name]?.scope||check,alt?.hint,alt?.caution,quote].filter(Boolean).join(' ');
       lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${pricing(name)} | ${extras} | ${md(notes)} |`);
     }
     lines.push('');

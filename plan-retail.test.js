@@ -25,7 +25,8 @@ const globalOnly = retail.rules.find(r => r.global === true && !r.thresholds);
 const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
   region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
-  unit: r.unit, quantity: 2, usage: r.thresholds ? 3 : 3.25, included: r.thresholds ? 0 : 0.5,
+  unit: r.unit, quantity: 2, usage: r.thresholds || r.service==="Functions" ? 3 : 3.25,
+  included: r.thresholds || r.service==="Functions" ? 0 : 0.5,
   ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
 

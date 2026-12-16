@@ -94,12 +94,12 @@
     function sizePreview() {
       let extra=0;
       const additions=new Map();
-      for(const [parent,count] of groups) {
+      for(const [parent,{count,row,meters}] of groups) {
         const choices=selected.get(parent);
         if (!choices?.size) continue;
-        for(const meter of PlanReview.allComponents[parent]) {
+        for(const meter of meters) {
           if (!choices.has(meter.label)) continue;
-          const service=meter.service||parent;
+          const service=meter.service||row.service;
           const key=target(service,meter.unit);
           if (!additions.has(key)) additions.set(key,{service,unit:meter.unit,count:0,parents:[]});
           const charge=additions.get(key);
@@ -147,16 +147,21 @@
       for(let i=0;i<draft.rows.length;i++) {
         const {row,standard}=resolved(i);
         remember(row,'pasted');
-        if(standard && PlanReview.choices(row).length) groups.set(row.service,1+(groups.get(row.service)||0));
+        if (!standard) continue;
+        const group=PlanReview.variantKey(row), meters=PlanReview.choices(row);
+        if (!meters.length) continue;
+        if (!groups.has(group)) groups.set(group,{row,meters,count:0,hint:PlanReview.alternative(row)?.hint||PlanChargeGuides[row.service]?.scope});
+        groups.get(group).count++;
       }
       for(const key of selected.keys()) if(!groups.has(key)) selected.delete(key);
       $('extras').hidden=!groups.size;
-      text('extras-summary',`Add related charges · ${groups.size} ${groups.size===1?'service':'services'}`);
-      $('meter-options').innerHTML=Array.from(groups,([service,count])=>
+      const serviceCount=new Set([...groups.values()].map(g=>g.row.service)).size;
+      text('extras-summary',`Add related charges · ${serviceCount} ${serviceCount===1?'service':'services'}`);
+      $('meter-options').innerHTML=Array.from(groups,([service,{count,row,meters,hint}])=>
         `<fieldset><legend>${esc(service)} · ${qty(count)} ${count===1?'line':'lines'}</legend>`+
-        (PlanChargeGuides[service]?'<small>'+esc(PlanReview.capacityGuides[service]?.hint||PlanChargeGuides[service].scope)+'</small>':'')+
-        PlanReview.allComponents[service].map((meter,index)=>{
-          const billed=meter.service||service;
+        (hint?'<small>'+esc(hint)+'</small>':'')+
+        meters.map((meter,index)=>{
+          const billed=meter.service||row.service;
           const collision=existing.has(target(billed,meter.unit));
           return `<label class="inline"><input type="checkbox" data-parent="${esc(service)}" data-meter="${index}"
               ${selected.get(service)?.has(meter.label)?'checked':''}>
@@ -168,7 +173,7 @@
     }
     $('meter-options').onchange=e=>{
       const input=e.target, service=input.dataset.parent;
-      const {label}=PlanReview.allComponents[service][input.dataset.meter];
+      const {label}=groups.get(service).meters[input.dataset.meter];
       if (!selected.has(service)) selected.set(service,new Set());
       const list=selected.get(service);
       if (input.checked) list.add(label);
@@ -364,7 +369,7 @@
         const {project,baseline}=PlanFiles.open(content);
         const estimate=PlanModel.calculate(project);
         dialog('Open saved plan',`<p>${esc(project.name)} · ${qty(project.rows.length)} rows · ${qty(estimate.missing)} incomplete${baseline?' · Includes baseline':''}</p>
-          ${project.rows.some(row=>row.previousRate?.reason==='unverified')?'<p class="issues">Some saved lookup details are missing or changed. Check these prices again before using the estimate.</p>':''}
+          ${project.rows.some(row=>row.previousRate?.reason==='unverified')?'<p class="issues">Some saved price details are missing, changed or dated in the future. Check these prices again before using the estimate.</p>':''}
           ${active()?'<p>This will replace the current plan. Save it first if needed.</p>':''}`,'Open plan',()=>setPlan(project,baseline,true,false));
         return;
       }
@@ -407,6 +412,7 @@
           <button type="button" id="return-next" aria-label="Next results">›</button>
         </div>
       </div>
+      ${result.heldQuotes.size?`<p class="issues">${qty(result.heldQuotes.size)} manual quotes have expired or have a future entry date. These returned prices will stay on hold. Check the deadline and source before replacing a price.</p>`:''}
       ${result.heldLookups.size?'<p class="issues">Copied lookup prices are on hold. Check the meter in Find retail rates or enter a current quote. Reopen the saved plan to retain its matching verified prices.</p>':''}
       <small>Changing a service, region, SKU, unit, pricing group or meter ID puts the old price on hold. For a new quote, clear the lookup details and set Rate source to manual, or enter the price in the plan.</small>
       ${result.sampleInputs.size?`<label class="inline issues"><input type="checkbox" id="confirm-samples">I verified the example inputs in ${qty(result.sampleInputs.size)} sample rows. Blank prices remove the sample label on new rows.</label>`:''}
@@ -433,6 +439,7 @@
     const value=v=>v==null||v===''?'Blank':typeof v==='number'?qty(v):esc(v);
     const reading=(field,v,basis)=>value(v)+(field==='usage' && v!=null?' '+basisLabel(basis):'');
     const label=k=>esc(PlanImport.fields[k]||k);
+    const terms=(ref,end)=>[ref && 'Quote '+esc(ref),end && 'Expires '+esc(end)].filter(Boolean).map(t=>'<small>'+t+'</small>').join('');
     const groupButtons=document.querySelectorAll('.return-summary button');
     let group=first;
     function render() {
@@ -445,7 +452,7 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis)} ${esc(row.beforeSource)} ${esc(row.beforeBands)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis)} ${esc(row.beforeSource)} ${esc(row.beforeBands)}${terms(row.beforeQuoteRef,row.beforeQuoteUntil)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}${terms(row.quoteRef,row.quoteUntil)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+
@@ -453,7 +460,7 @@
             `${label(k)} · ${basisLabel(old[k])} → ${basisLabel(row[k])}`:
             `${label(k)} · ${reading(k,old[k],old.usageBasis)} → ${reading(k,row[k],row.usageBasis)}`).join('<br>'):
           `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${basisLabel(row.usageBasis)} · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
-        return `<div class="answer-line">${name}<div>${detail}</div></div>`;
+        return `<div class="answer-line">${name}<div>${detail}${terms(row.quoteRef,row.quoteUntil)}${row.previousRate?.source==='manual'?'<small>Manual price held for review</small>':''}</div></div>`;
       }).join('');
       $('return-pages').hidden=items.length<=size;
       $('return-prev').disabled=offset===0;

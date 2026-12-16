@@ -119,9 +119,13 @@ test("a subscription with two Entra rows gets a single 50,000 user grant, add-on
 test("alternate billing durations preserve review questions without converting usage",()=>{
   for (const [service,unit] of [["Integration Accounts","account-month"],["Azure Local","physical core-day"],
     ["NetApp Files","GiB-hour"],["Firewall Manager","policy-hour"],["ExpressRoute Gateway","scale unit-hour"]]) {
-    const rows=paste(service+" | | | "+unit,[service]);
+    const key=service==="NetApp Files" ? "NetApp Files · GiB-hour" : service;
+    const charges=service==="NetApp Files" ? review.alternative({service,unit}).extras : parts[service];
+    let n=0;
+    const rows=sheet.build(sheet.prepare(service+" | | | "+unit),new Map(),
+      new Map([[key,new Set(charges.map(c=>c.label))]]),()=>"row-"+(++n)).rows;
     assert.equal(rows[0].unit,unit);
-    assert.equal(review.inspect(rows).linked,parts[service].length);
+    assert.equal(review.inspect(rows).linked,service==="NetApp Files"?6:parts[service].length);
     assert.ok(rows.every(r=>r.rate===null && r.usage===null));
   }
 });

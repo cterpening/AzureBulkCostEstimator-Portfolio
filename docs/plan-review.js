@@ -36,9 +36,6 @@
   }
   const otherUnits = Object.freeze({
     __proto__:null,
-    "NetApp Files":alternate("GiB-hour","Capacity pools","Provisioned GiB-hours per pool",
-      "Sum provisioned GiB for each hour. Remove separately billed cool capacity for the same hours.",
-      "Price cool storage separately. For Flexible pools check throughput above 128 MiB/s per pool. Review backup, restores and replication."),
     "Stream Analytics":alternate("cluster SU-hour","Dedicated clusters","V2 SU-hours per cluster",
       "Sum peak provisioned streaming units in each billed hour, with at least 12 SUs per cluster.",
       "Dedicated capacity covers its jobs. Exclude these jobs from Standard V2. Group monthly tier usage separately."),
@@ -55,9 +52,55 @@
       "Count each account once across all workflows. For part of a month verify the billed fraction before pricing.",
       "Review linked workflow charges and any customer-managed storage for Premium.")
   });
+  // Alternative starting units with distinct checklists. Share unchanged
+  // definitions so the same meter retains its name and instructions.
+  const extra = (label,unit,hint) => Object.freeze({label,unit,hint});
+  const unitGuides = Object.freeze({
+    __proto__:null,
+    // https://azure.microsoft.com/en-us/pricing/details/container-instances/
+    "Container Instances":Object.freeze({
+      unit:"vCPU-hour", quantity:"Container groups", usage:"Billed vCPU-hours per group",
+      hint:"Round up requested vCPUs per group to a whole number. Multiply by running seconds including image pull, then divide by 3,600. Price memory separately.",
+      caution:"Round requested memory up to 0.1 GB per group. Add any Windows software charge separately.",
+      extras:Object.freeze([
+        extra("Hourly container memory","GB-hour","Round up requested GB per container group to the next tenth before multiplying by billed seconds. Divide by 3,600 for GB-hours. Use the CPU offer’s tier and region."),
+        extra("Windows software","licensed vCPU-hour","For Windows groups only, check the Global software surcharge. Use the same billed vCPU-hours as compute and exclude any bundled license."),
+        ...parts["Container Instances"].filter(m=>m.service==="Log Analytics")
+      ])
+    }),
+    // https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-pricing
+    // https://azure.microsoft.com/en-us/pricing/details/storage/queues/
+    "Logic Apps":Object.freeze({
+      unit:"vCPU-hour", quantity:"Standard plans", usage:"Provisioned vCPU-hours per plan",
+      hint:"For a Workflow Service Plan, sum allocated vCPUs times hours across instances, including idle time. Count a shared plan once and add its memory separately.",
+      caution:"Standard includes built-in operations. Check managed connector calls and storage. Exclude any plan already billed under App Service Environment.",
+      extras:Object.freeze([
+        ...parts["Logic Apps"].filter(m=>["GiB-hour","standard connector call","enterprise connector call"].includes(m.unit)),
+        extra("Workflow storage","GB-month of workflow storage","Use average GB of separately billed state and history. Split queues, blobs and tables by tier. Exclude existing storage rows."),
+        extra("Storage operations","10K storage operations","Group requests by storage service and operation class. For prices per 10,000, divide billed operations by 10,000. Avoid overlapping storage charges."),
+        Object.freeze({label:"Integration account",service:"Integration Accounts",unit:"account-hour",
+          hint:"Only for a separately provisioned account. Count account hours once across linked workflows and check the account tier."})
+      ])
+    }),
+    // https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-cost-model
+    "NetApp Files":Object.freeze({
+      unit:"GiB-hour", quantity:"Capacity pools", usage:"Provisioned GiB-hours per pool",
+      hint:"Sum provisioned GiB for each hour. Remove separately billed cool capacity for the same hours.",
+      caution:"Price cool storage separately. For Flexible pools check throughput above 128 MiB/s per pool. Review backup, restores and replication.",
+      extras:Object.freeze([
+        extra("Hourly cool capacity","GiB-hour of cool storage","Sum hourly cool GiB separately from hot capacity. Subtract that volume once from the provisioned pool and keep unused space at the hot rate."),
+        ...parts["NetApp Files"].filter(m=>m.unit!=="GiB-month of cool storage"),
+        extra("Flexible throughput","MiB/s-hour above baseline","Only for Flexible pools. Sum provisioned MiB/s above 128 for each pool each hour. Apply the baseline before combining pools.")
+      ])
+    })
+  });
+  // Keep selections distinct for a paste containing both the starting
+  // and alternative units, even where both lists contain a shared check.
+  function variantKey({service,unit}) {
+    return unitGuides[service] && unitGuides[service].unit===unit ? service+" · "+unit : service;
+  }
   // These guides have no companions for their consumption-only starting
   // units. Dedicated capacity has its own checks and separate usage meters.
-  const extra = (label,unit,hint) => Object.freeze({label,unit,hint});
   const capacityGuides = Object.freeze({
     __proto__:null,
     "API Management": Object.freeze({
@@ -80,15 +123,24 @@
     })
   });
   const allComponents = Object.freeze({__proto__:null,...parts,...Object.fromEntries(
-    Object.entries(capacityGuides).map(([service,alt])=>[service,alt.extras]))});
+    Object.entries({...capacityGuides,...unitGuides}).map(([service,alt])=>[
+      service,Object.freeze([...new Set([...(parts[service]||[]),...alt.extras])])
+    ]))});
   const alternative = ({service,unit}) =>
+    unitGuides[service] && unit===unitGuides[service].unit ? unitGuides[service] :
     capacityGuides[service] && unit===capacityGuides[service].unit ? capacityGuides[service] :
     otherUnits[service] && unit===otherUnits[service].unit ? otherUnits[service] :
     service==="Cosmos DB" && unit==="million RUs" ? serverless :
     service==="IoT Central" && unit==="device-hour" ? hourlyDevices :
     service==="Relay" && unit==="listener-hour" ? hourlyRelay : null;
-  const choices = row => alternative(row)?.extras || (Object.hasOwn(parts,row.service) &&
-    (services[row.service][0]===row.unit || alternative(row)) ? parts[row.service] : []);
+  function choices(row) {
+    // A Standard CPU draft generated alongside the original Logic Apps
+    // checks already has its memory and connectors reviewed by that parent.
+    if (row.service==="Logic Apps" && row.parentService===row.service && row.unit==="vCPU-hour") return [];
+    const alt=alternative(row);
+    if (alt?.extras) return alt.extras;
+    return Object.hasOwn(parts,row.service) && (services[row.service][0]===row.unit || alt) ? parts[row.service] : [];
+  }
 
   // Compact change detector for a local review, not proof of authenticity.
   // Prices, readings and display names can change without changing coverage.
@@ -127,17 +179,25 @@
 
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
-  const sameTier = new Set(["Azure Files","SignalR Service","Front Door","Managed Grafana"]);
+  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files"]);
+  const sameTier = new Set([...sameRegion,"SignalR Service","Front Door","Managed Grafana","Logic Apps"]);
   function tierLinked(row) {
     return sameTier.has(row.service) || capacityGuides[row.service]?.unit===row.unit;
   }
   function companionSku(row,unit) {
-    if (row.meterId || !row.sku) return "";
+    if (row.meterId || !row.sku || unit==="licensed vCPU-hour") return "";
     if (tierLinked(row)) {
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       const offers=retail.options(row.service);
       const parent=offers.find(r=>r.sku===row.sku && r.unit===row.unit);
-      const targets=parent && offers.filter(r=>r.apiSku===parent.apiSku && r.unit===unit);
+      // Standard cool access has a separate API SKU. Do not infer its
+      // eligibility for other service levels or encryption modes.
+      const cool=row.service==="NetApp Files" && parent?.apiSku==="Standard" &&
+        ["GiB-hour of cool storage","GiB moved between tiers"].includes(unit);
+      // Active and idle container replicas share an API SKU but consume
+      // different CPU and memory meters. Keep the same state for both.
+      const targets=parent && offers.filter(r=>r.apiSku===(cool?"Standard Storage with Cool Access":parent.apiSku) &&
+        r.unit===unit && (row.service!=="Container Apps" || r.meter===parent.meter.replace("vCPU","Memory")));
       return targets?.length===1 ? targets[0].sku : "";
     }
     if (row.service!=="OpenAI") return "";
@@ -145,11 +205,23 @@
     return retail.options("OpenAI").some(r=>r.sku===row.sku && r.unit===row.unit) ? row.sku : "";
   }
 
+  // A cross-service offer or a Standard hosting plan needs its own
+  // location. Global Consumption usage says nothing about the host.
+  function companionDefaults(row,meter) {
+    if (meter.service || (row.service==="Container Instances" && meter.unit==="licensed vCPU-hour")) {
+      return {region:"",sku:""};
+    }
+    const separateHost=row.service==="Logic Apps" && row.region==="Global" &&
+      ["vCPU-hour","GiB-hour"].includes(meter.unit);
+    return {region:separateHost?"":row.region,sku:companionSku(row,meter.unit)};
+  }
+
   function matches(item, row) {
     if (!row || item.retired || item.row.id===row.id || item.service!==row.service || item.unit!==row.unit) return false;
     if (tierLinked(item.row) && item.row.service===row.service) {
       const expected=companionSku(item.row,item.unit);
-      if (expected && item.row.service==="Azure Files" && row.region!==item.row.region) return false;
+      if (expected && (sameRegion.has(item.row.service) || item.unit==="GiB-hour" && item.row.service==="Logic Apps")
+          && row.region!==item.row.region) return false;
       if (expected && row.sku && row.sku!==expected) {
         const retail=globalThis.PlanRetail || require("./plan-retail.js");
         if (retail.options(row.service).some(r=>r.unit===row.unit && r.sku===row.sku)) return false;
@@ -236,7 +308,7 @@
             if (!validId(add) || ids.has(add)) throw Error("Choose a new row ID for the draft.");
             ids.add(add);
             target=model.validateRow({id:add,name:(label+" · "+row.name).slice(0,128).replace(/[\uD800-\uDBFF]$/u,""),
-              service, unit, parentService:row.service, region:meter.service?"":row.region, sku:companionSku(row,unit),
+              service, unit, parentService:row.service, ...companionDefaults(row,meter),
               quantity:null,usage:null,included:0,rate:null,source:"missing"});
             added.push(target);
           }
@@ -256,6 +328,6 @@
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,choices,alternative,companionSku,allComponents,capacityGuides});
+  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();

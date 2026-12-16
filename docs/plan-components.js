@@ -67,16 +67,17 @@
         "Sum node hours for each pool and VM size, including scale changes. Exclude nodes already listed as VMs or scale sets.", "Virtual Machines"),
       disks, balancing, address, logs, egress
     ],
+    // https://azure.microsoft.com/en-us/pricing/details/container-apps/
     "Container Apps": [
       meter("Memory", "GiB-second",
-        "Multiply allocated GiB by each replica’s billed seconds on Consumption. Split active and idle time by rate."),
+        "Multiply GiB by billed seconds for each replica. Separate active and idle rows. Across both states, apply eligible monthly grants of 180,000 vCPU-seconds and 360,000 GiB-seconds only once per subscription."),
       meter("Requests", "million requests",
-        "Use billable requests to Consumption apps in millions. Apply the shared grant once and exclude jobs."),
+        "Exclude jobs. Count requests to Consumption apps in millions and apply the eligible 2 million monthly grant once per subscription."),
       logs
     ],
     "Container Instances": [
       meter("Container group memory", "GB-second",
-        "Multiply each group’s billed GB by its running seconds. Check allocation rounding before summing across groups."),
+        "Round each group’s requested GB up to the next tenth and multiply by its running seconds. Check any Windows software surcharge."),
       logs
     ],
     "Container Registry": [
@@ -89,7 +90,7 @@
     "App Service": [egress, logs],
     "Functions": [
       meter("Execution time", "GB-second",
-        "Sum billed memory times duration for each execution. Split plan types and apply the shared execution grant once."),
+        "Sum billed memory times duration for each execution. Split plan types. Apply an eligible on-demand grant once. Flex Always Ready has no free grant."),
       logs, egress
     ],
     "OpenAI": [

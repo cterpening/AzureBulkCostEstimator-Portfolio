@@ -108,6 +108,7 @@ dialog input[type=checkbox] {width:16px;height:16px;flex:none}
 #paste-help {font-size:14px}
 #price-note,#lookup-status,#offer-wrap,#retail-list,.retail-group {min-width:0;overflow-wrap:anywhere}
 #offer-wrap small {font-weight:400}
+dialog p.retail-intro {font-size:14px;margin:0 0 12px}
 .retail-stats {display:flex;gap:8px;flex-wrap:wrap}
 .retail-stats span {flex:1 0 128px;font-size:13px;background:#eef4ff;padding:10px 12px;border-radius:9px}
 .retail-stats strong {display:block;font-size:22px;color:#2044a8}
@@ -121,6 +122,14 @@ dialog input[type=checkbox] {width:16px;height:16px;flex:none}
 .retail-group p,#lookup-status {font-size:14px;margin:6px 0}
 .retail-group textarea {margin:10px 0}
 #retail-pages {padding:12px 0}
+#retail-filters {margin:6px 0 12px}
+dialog #retail-filters label {margin:0 0 4px}
+#retail-start .btn {font-size:13px;padding:9px 12px}
+#retail-start details {margin:2px 0 0;border:0}
+#retail-search {width:100%}
+#retail-filters .bar {margin-top:4px}
+#retail-hint {display:block;margin-top:4px}
+#retail-none {font-size:13px}
 #retail-summary {font-size:14px}
 #type-results {padding-bottom:6px}
 #more-types {margin-top:7px}

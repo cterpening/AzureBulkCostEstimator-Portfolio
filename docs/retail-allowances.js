@@ -63,6 +63,32 @@
   logic("Consumption enterprise connectors","enterprise connector call","Enterprise Connector Actions","1");
   logic("Consumption data retention","GB-month retained","Data Retention","1 GB/Month");
 
+  // https://azure.microsoft.com/en-us/pricing/details/functions/
+  // Execution counts are billed in API packs of ten. Gross resource
+  // consumption has a separate grant, measured in GB-seconds.
+  for (const [sku,product,apiSku,count,duration,location] of [
+    ["Consumption","Functions","Standard",1,400000,global],
+    ["Flex On Demand","Flex Consumption","On Demand",0.25,100000,{}]
+  ]) {
+    const scope = "eligible "+sku+" apps in one paid subscription";
+    offer("Functions",sku,"million executions","Functions",product,apiSku,apiSku+" Total Executions","10",
+      grant(count,scope,{...location,multiplier:100000}));
+    offer("Functions",sku,"GB-second","Functions",product,apiSku,apiSku+" Execution Time","1 GB Second",
+      grant(duration,scope,location));
+  }
+
+  // https://azure.microsoft.com/en-us/pricing/details/container-apps/
+  // The published request grant is absent from this single flat API price.
+  // Never apply it to jobs or repeat it in each region.
+  offer("Container Apps","Consumption requests (exclude jobs)","million requests",
+    "Azure Container Apps","Azure Container Apps","Standard","Standard Requests","1M",
+    grant(2,"eligible requests across one subscription",{publishedGrant:true}));
+
+  // https://azure.microsoft.com/en-us/pricing/details/container-instances/
+  // Windows software is additional to the regional CPU and memory rates.
+  offer("Container Instances","Standard Windows software","licensed vCPU-hour","Container Instances",
+    "Container Instances","Standard","Standard Windows Software Duration","1 Second",{global:true,multiplier:3600});
+
   globalThis.RetailAllowances = Object.freeze(rules);
   if (typeof module!=="undefined" && module.exports) module.exports = globalThis.RetailAllowances;
 })();

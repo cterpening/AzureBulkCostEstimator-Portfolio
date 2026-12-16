@@ -132,6 +132,9 @@
   }
   function checkScope(row) {
     const rule=!row.meterId && byKey.get(signature(row));
+    if (rule?.service==='Functions' && rule.apiSku==='Always Ready' && row.included) {
+      throw Error('Flex Always Ready has no free grant. Set included units to zero.');
+    }
     if (rule?.thresholds && (!row.scope?.trim() || row.included)) {
       throw Error('Name the monthly pricing group and leave included units at zero for this graduated offer. '+allowance(rule));
     }
@@ -227,7 +230,7 @@
   // Convert API packs and per-vCore compute to the selected offer exactly,
   // rejecting unrepresentable rates instead of rounding them to zero.
   function scale(rate,multiplier=1) {
-    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,730,1000,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
+    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,730,1000,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
     const [whole,fraction='']=model.decimalText(rate).split('.');
     const digits=BigInt(whole+fraction)*BigInt(multiplier);
     const units=10n**BigInt(fraction.length);
@@ -276,8 +279,8 @@
     const thresholds = rule?.thresholds;
     const first = validateItem(req,item,checkedAt,now);
     if (rule?.publishedGrant) {
-      // The Consumption actions API reports a single paid rate. Its published
-      // monthly allowance is a planning rule, never a fabricated API item.
+      // Some APIs report a single paid rate. The documented monthly
+      // allowance is a planning rule, never a fabricated API item.
       if (tiers!==undefined) throw Error('The offer now has tiers. Recheck the published allowance.');
       first.bands=model.tierText(thresholds[0]+'='+model.decimalText(first.rate));
       first.rate=0;

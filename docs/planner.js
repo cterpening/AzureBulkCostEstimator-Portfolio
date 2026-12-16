@@ -21,6 +21,8 @@
   const blank = () => ({name:'My estimate',budget:null,rows:[]});
   const fields = ['unit','quantity','usage','rate'];
   const blankField = (row,key) => row[key] == null || row[key]==='';
+  const onHold = row => !!row.previousRate;
+  const expiredPrice = row => row.previousRate?.reason==='expired';
   const issues = row => {
     const missing=fields.filter(key=>blankField(row,key));
     if (row.scopeIssue && !missing.length) missing.push('scope');
@@ -81,10 +83,16 @@
     $('filter').value='all';
     $('search').value='';
   }
+  function showAllMatching(filter) {
+    clearSearch();
+    $('filter').value=filter;
+    table();
+    $('filter').focus();
+  }
   function scheduleReview() {
     clearTimeout(priceTimer);
     const deadline=project.rows.reduce((end,row)=>Math.min(end,PlanModel.expiry(row)),Infinity);
-    priceTimer=Number.isFinite(deadline)?setTimeout(checkPrices,Math.max(1,deadline-Date.now())):null;
+    priceTimer=Number.isFinite(deadline)?setTimeout(checkPrices,Math.min(2147483647,Math.max(1,deadline-Date.now()))):null;
   }
   function updateEstimate(next,prior) {
     const priced=PlanModel.calculate(next);
@@ -164,15 +172,19 @@
     $('warning').hidden=!missing;
     if (missing) {
       const gaps=fields.map(k=>[k,rows.reduce((n,r)=>n+Number(blankField(r,k)),0)]).filter(([,n])=>n);
-      const held=rows.filter(r=>r.previousRate).length;
+      const held=rows.filter(onHold).length;
+      const expired=rows.filter(expiredPrice).length;
       const blocked=rows.filter(r=>r.scopeIssue && !fields.some(k=>blankField(r,k))).length;
       if(blocked) gaps.push(['group review',blocked]);
       $('warning').innerHTML=`<div><strong>${qty(missing)} ${missing===1?'row needs':'rows need'} input</strong>
         <span>${gaps.map(([k,n])=>qty(n)+' missing '+k).join(' · ')}</span>
-        ${held?`<span>${qty(held)} ${held===1?'price':'prices'} held for review</span>`:''}</div>
+        ${held?`<span><button class="text-button" id="show-held" aria-controls="resources" title="Show all prices on hold">${qty(held)} ${held===1?'price':'prices'} held for review</button>
+          ${expired?` · <button class="text-button" id="show-expired" aria-controls="resources" title="Show all expired prices">${qty(expired)} expired</button>`:''}</span>`:''}</div>
         <button class="text-button" id="show-gaps">Filter incomplete</button>
         <button class="text-button" id="questions">Open questions (${qty(gaps.reduce((sum,[,n])=>sum+n,0))})</button><button id="fix-next" class="btn">Review next →</button>`;
-      click('show-gaps',()=>{clearSearch();$('filter').value='missing';table();});
+      click('show-gaps',()=>showAllMatching('missing'));
+      if (held) click('show-held',()=>showAllMatching('held'));
+      if (expired) click('show-expired',()=>showAllMatching('expired'));
       click('questions',showQuestions);
       click('fix-next',()=>{
         const row=rows.find(r=>r.cost===null);
@@ -209,9 +221,11 @@
     matched=result.rows.filter(r=>{
       if (regionFilter!==null && regionFilter!==r.region) return false;
       if (filter==='missing' && r.cost!==null) return false;
+      if (filter==='held' && !onHold(r)) return false;
+      if (filter==='expired' && !expiredPrice(r)) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||''].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||'',r.quoteRef||'',r.previousRate?.quoteRef||''].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
@@ -234,7 +248,7 @@
         <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}</div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
         <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${r.usageBasis==='combined'?qty(r.usage)+' combined for '+qty(r.quantity):qty(r.quantity)+' × '+qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
-        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?'on hold':esc(r.source)}${r.bands?' · first tier':''}</small>${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
+        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?(r.previousRate.reason==='expired'?'expired · on hold':'on hold'):esc(r.source)}${r.bands?' · first tier':''}</small>${r.quoteRef?'<small>'+esc(r.quoteRef)+'</small>':''}${r.quoteUntil?'<small>Until '+esc(r.quoteUntil)+'</small>':''}${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
         <td>${r.cost===null?`<button data-do="edit" class="incomplete">${issues(r)[0]==='scope'?'Review group':'Add '+issues(r).join(', ')}</button>${r.scopeIssue?'<small>'+esc(r.scopeIssue)+'</small>':''}`:`<b>${money(r.cost)}</b>${r.scope?'<small>Share of '+money(r.scopeCost)+'</small>':''}`}</td>
         <td><div class="table-actions">${action('edit','Edit')+action('copy','Duplicate')+action('remove','Remove')}</div></td>
       </tr>`;
@@ -419,7 +433,7 @@
       <div class="bar table-end" id="input-pages"><span id="input-range"></span><div class="row">
         <button type="button" id="input-prev" aria-label="Previous input rows">‹</button>
         <button type="button" id="input-next" aria-label="Next input rows">›</button></div></div>
-      <p class="small-note">Scroll across to review all columns. A dash marks a blank cell. Share only with authorized people. Save your plan separately to keep the budget and baseline.</p>`,
+      <p class="small-note">Scroll across to review all columns. A dash marks a blank cell. Including prices also shares quote references and expiry dates. Share only with authorized people. Save your plan separately to keep the budget and baseline.</p>`,
       'Download',()=>{
         if ($('input-format').value==='xlsx') {
           const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides,PlanRetail);
@@ -466,7 +480,7 @@
   function exportPlan() {
     checkPrices();
     function refresh() {
-      text('report-note',`${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${PlanReview.inspect(result.rows).open?'Related charges still need review. Amounts cover entered rows only. ':''}Keep reports private.`);
+      text('report-note',`${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${PlanReview.inspect(result.rows).open?'Related charges still need review. Amounts cover entered rows only. ':''}Reports include any manual quote references and dates. Keep reports private.`);
     }
     dialog('Export estimate',`<p id="report-note" role="status"></p>
       <label>Report format<select id="format"><option value="excel">Excel workbook (.xlsx)</option><option value="csv">CSV report</option></select></label>

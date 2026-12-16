@@ -187,7 +187,19 @@
       </div>
       <div class="row">
         <input type="search" placeholder="Find a resource or SKU" aria-label="Search charges" id="search">
-        <select aria-label="Filter charges" id="filter"><option value="all">All charges</option><option value="missing">Needs input</option><option value="unit">No unit</option><option value="quantity">No quantity</option><option value="usage">No usage</option><option value="rate">No rate</option><option value="sample">Sample rates</option><option value="manual">Manual rates</option><option value="lookup">Lookups</option></select>
+        <select aria-label="Filter charges" id="filter">
+          <option value="all">All charges</option>
+          <option value="missing">Needs input</option>
+          <option value="held">Prices on hold</option>
+          <option value="expired">Expired prices</option>
+          <option value="unit">No unit</option>
+          <option value="quantity">No quantity</option>
+          <option value="usage">No usage</option>
+          <option value="rate">No rate</option>
+          <option value="sample">Sample rates</option>
+          <option value="manual">Manual rates</option>
+          <option value="lookup">Lookups</option>
+        </select>
         <button class="btn sheet-action" id="retail">Find retail rates</button>
         <button class="btn" id="bulk">Bulk edit</button>
         <button class="btn" id="import">Import file</button>
