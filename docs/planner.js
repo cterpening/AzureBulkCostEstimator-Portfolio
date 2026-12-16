@@ -3,6 +3,13 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const qty = value => value == null ? '—' : value.toLocaleString('en-US',{maximumFractionDigits:9});
+  // An API amount may pay for a whole hour or month of smaller input
+  // units. Keep the denominator beside the exact amount wherever shown.
+  function priceLabel({rate,priceUnits},unit) {
+    const amount='$'+qty(rate);
+    if (!priceUnits) return unit?amount+' per '+unit:amount;
+    return amount+' per '+qty(priceUnits)+' '+(unit?unit+'s':'original units');
+  }
   const money = cents => {
     if (cents == null) return '—';
     const digits = String(Math.abs(cents)).padStart(3,'0');
@@ -257,7 +264,7 @@
         <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}</div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
         <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${r.usageBasis==='combined'?qty(r.usage)+' combined for '+qty(r.quantity):qty(r.quantity)+' × '+qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
-        <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?(r.previousRate.reason==='expired'?'expired · on hold':'on hold'):esc(r.source)}${r.bands?' · first tier':''}</small>
+        <td>${r.rate===null?'—':esc(priceLabel(r,r.priceUnits?r.unit:null))}<small>${r.previousRate?(r.previousRate.reason==='expired'?'expired · on hold':'on hold'):esc(r.source)}${r.bands?' · first tier':''}</small>
           ${r.primaryRegion||r.previousRate?.primaryRegion?'<small>'+esc(pairedLookup(r))+'</small>':''}
           ${r.quoteRef?'<small>'+esc(r.quoteRef)+'</small>':''}${r.quoteUntil?'<small>Until '+esc(r.quoteUntil)+'</small>':''}${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
         <td>${r.cost===null?`<button data-do="edit" class="incomplete">${issues(r)[0]==='scope'?'Review group':'Add '+issues(r).join(', ')}</button>${r.scopeIssue?'<small>'+esc(r.scopeIssue)+'</small>':''}`:`<b>${money(r.cost)}</b>${r.scope?'<small>Share of '+money(r.scopeCost)+'</small>':''}`}</td>
@@ -463,7 +470,8 @@
       const {headers,records}=sheet;
       // Keep the price decision visible even in the narrow preview.
       const basis=headers.indexOf('Usage basis');
-      const columns=[0,8,9,4,6,basis,5,7,1,2,3,10,...headers.slice(11).map((_,i)=>11+i).filter(i=>i!==basis)];
+      const lookup=['Lookup price USD','Units per price'].map(h=>headers.indexOf(h)).filter(i=>i>=0);
+      const columns=[0,8,...lookup,9,4,6,basis,5,7,1,2,3,10,...headers.slice(11).map((_,i)=>11+i).filter(i=>i!==basis && !lookup.includes(i))];
       const cell=v=>v==null||v===''?'—':esc(typeof v==='number'?PlanModel.decimalText(v):v);
       $('sheet-table').innerHTML=`<thead><tr>${columns.map(i=>`<th>${esc(headers[i])}</th>`).join('')}</tr></thead>
         <tbody>${records.slice(offset,offset+size).map(line=>`<tr>${columns.map(i=>`<td>${cell(line[i])}</td>`).join('')}</tr>`).join('')}</tbody>`;
@@ -474,12 +482,14 @@
     }
     function refresh() {
       const available=project.rows.filter(r=>r.rate!==null && r.source!=='sample').length;
-      text('share-count',`Include ${qty(available)} non-sample unit ${available===1?'price':'prices'}`);
+      const converted=project.rows.some(r=>r.priceUnits);
+      text('share-count',`Include ${qty(available)} non-sample ${converted?'':'unit '}${available===1?'price':'prices'}`);
       $('share-rates').disabled=!available;
       if (!available) $('share-rates').checked=false;
       const prices=$('share-rates').checked;
       sheet=PlanFiles.inventory(project,prices,true);
-      text('rate-note',prices?`${qty(available)} ${available===1?'price':'prices'} included`:'Prices left blank');
+      text('rate-note',prices?`${qty(available)} ${available===1?'price':'prices'} included`+
+        (converted?' · Keep Lookup price USD and Units per price together.':''):'Prices left blank');
       preview();
     }
     $('share-rates').onchange=refresh;
@@ -548,7 +558,7 @@
   click('view-regions',regionalCosts);
   click('clear-region',()=>{regionFilter=null;page=0;table();$('search').focus();});
   window.addEventListener('beforeunload',e=>{if (dirty) {e.preventDefault();e.returnValue=true;}});
-  globalThis.PlannerUI={$,esc,qty,money,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,pairedLookup,pairGuidance,
+  globalThis.PlannerUI={$,esc,qty,money,priceLabel,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,pairedLookup,pairGuidance,
     current:()=>project,active:()=>active};
   render();
 })();

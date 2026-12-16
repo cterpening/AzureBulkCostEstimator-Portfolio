@@ -74,8 +74,8 @@ test("a mixed paste keeps related choices, billing periods and source IDs indepe
 
 test("an hourly container group needs memory and a Windows license check, even in a single estimate",()=>{
   const [,software]=paste([standardGroup],picked([[aci,"Windows software"]]));
-  assert.equal(software.sku,"");
-  assert.equal(software.region,"");
+  assert.equal(software.sku,"Standard Windows software");
+  assert.equal(software.region,"eastus");
   assert.equal(software.unit,"licensed vCPU-hour");
   const [cpu]=paste([confidential],new Map());
   assert.deepEqual(review.choices(cpu).map(m=>m.unit),["GB-hour","licensed vCPU-hour","GB"]);

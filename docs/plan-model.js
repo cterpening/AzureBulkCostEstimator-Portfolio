@@ -104,11 +104,33 @@
     for (let i=0; i<Number(remainder); i++) entries[i][field]++;
   }
 
+  // These three entry points describe the same PAYG ingestion meter.
+  // Group only the exact offer. Keep row.service intact for all reports.
+  function meterService(row) {
+    return !row.meterId && row.unit==="GB" && row.sku==="Analytics Logs PAYG (billing account)" &&
+      ["Monitor","Application Insights","Log Analytics"].includes(row.service) ? "Analytics Logs" : row.service;
+  }
+
+  // A lookup can be quoted per 31 server-days or 3,600 seconds. Carry
+  // the exact integer divisor through to the one half-up cents rounding.
+  function priceUnits(input,target,prior=false) {
+    if (input.priceUnits===undefined) return;
+    if (target.source!=="lookup" || ![31,3600].includes(input.priceUnits) || target.bands ||
+        !(target.rate>0) || (!prior && (!target.matchedMeter || !target.checkedAt || target.meterId))) {
+      throw Error("Units per price require a supported flat retail lookup.");
+    }
+    target.priceUnits=input.priceUnits;
+  }
+  function costInCents(amount,row) {
+    const divisor=perCent*BigInt(row.priceUnits ?? 1);
+    return (amount+divisor/2n)/divisor;
+  }
+
   function applyScope(entries) {
     const first = entries[0].row;
     const summary = {scope:first.scope, count:entries.length, cost:null, tiers:[]};
-    const basis = r => JSON.stringify([r.service, r.region, r.sku, r.unit, r.meterId]);
-    const quote = r => JSON.stringify([r.rate, r.bands, r.source, r.matchedMeter, r.primaryRegion, r.quoteRef, r.quoteUntil]);
+    const basis = r => JSON.stringify([meterService(r), r.region, r.sku, r.unit, r.meterId]);
+    const quote = r => JSON.stringify([r.rate, r.priceUnits, r.bands, r.source, r.matchedMeter, r.primaryRegion, r.quoteRef, r.quoteUntil]);
     const meter = basis(first), schedule = quote(first);
     let problem;
     if (entries.some(e => basis(e.row) !== meter)) problem = "Separate different meters, regions, SKUs or units.";
@@ -149,7 +171,11 @@
       start = tier.units;
     }
     addBand(gross);
-    const total = (amount + perCent / 2n) / perCent;
+    const total = costInCents(amount,first);
+    if (first.priceUnits) {
+      summary.priceUnits=first.priceUnits;
+      summary.tiers[0].usd=unscaled(total,2);
+    }
     const cost = cents(total, "Pricing group");
     allocate(entries, gross, total, "cost");
     if (free) allocate(entries, gross, gross-free, "billed");
@@ -158,7 +184,8 @@
       entry.row.scopeUnits = Number(`${gross}e-6`);
       entry.row.scopeCount = entries.length;
     }
-    return {...summary, cost, unit:first.unit, service:first.service, source:first.source,
+    const service=entries.every(e=>e.row.service===first.service)?first.service:meterService(first);
+    return {...summary, cost, unit:first.unit, service, source:first.source,
       units:unscaled(gross,6), free:unscaled(free,6), billed:unscaled(gross-free,6)};
   }
 
@@ -204,8 +231,9 @@
 
   function holdPrice(row, reason) {
     if (row.rate === null) return row;
-    const {rate, source, checkedAt, validUntil, matchedMeter, primaryRegion, bands, quoteRef, quoteUntil, ...rest} = row;
+    const {rate, source, checkedAt, validUntil, matchedMeter, primaryRegion, priceUnits, bands, quoteRef, quoteUntil, ...rest} = row;
     const previousRate = {rate, source, reason};
+    if (priceUnits !== undefined) previousRate.priceUnits=priceUnits;
     quoteTerms({quoteRef, quoteUntil}, previousRate);
     if (bands) previousRate.bands = bands;
     if (checkedAt) previousRate.checkedAt = checkedAt;
@@ -303,6 +331,7 @@
       if (source !== "lookup" || !row.checkedAt) throw new Error("An offer expiry requires a dated lookup.");
       row.validUntil = utc(input.validUntil);
     }
+    priceUnits(input,row);
     primaryRegion(input, row);
     quoteTerms(input, row);
     if (input.previousRate !== undefined) {
@@ -317,6 +346,7 @@
       if (prior.checkedAt !== undefined) row.previousRate.checkedAt = utc(prior.checkedAt);
       if (prior.validUntil !== undefined) row.previousRate.validUntil = utc(prior.validUntil);
       if (prior.matchedMeter !== undefined) row.previousRate.matchedMeter = meterId(prior.matchedMeter);
+      priceUnits(prior,row.previousRate,true);
       primaryRegion(prior, row.previousRate);
     }
     // A draft has no calculable units, even if the price is zero.
@@ -328,7 +358,7 @@
     // Never infer or round a per-resource average.
     const gross = row.usageBasis === "combined" ? reading : BigInt(quantity) * reading;
     const billed = gross > allowance ? gross - allowance : 0n;
-    const cost = price === null || row.scope ? null : (billed * price + perCent / 2n) / perCent;
+    const cost = price === null || row.scope ? null : costInCents(billed * price,row);
     if (cost !== null) cents(cost, "Row cost");
     return { row, gross, billed, cost };
   }
@@ -437,7 +467,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
+  const api = Object.freeze({ calculate, compare, meterService, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

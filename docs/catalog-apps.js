@@ -143,7 +143,7 @@
     web('Notification Hubs', 'notification-hubs', ['Notification Hub', 'Microsoft.NotificationHubs/namespaces'],
       'namespace-month', 'Standard base charge', 'Namespaces', 'Months per namespace',
       'Group hubs by their parent namespace. Use the billing dates for the namespace’s selected tier.',
-      'Check the push allowance across the subscription for this tier. Price additional pushes by volume band.'),
+      'Use gross pushes across the subscription for this tier. Check availability zone and Private Link fees.'),
 
     web('Relay', 'service-bus', ['Hybrid Connections', 'Microsoft.Relay/namespaces'],
       'listener-month', 'Hybrid Connections', 'Listeners', 'Months per listener',

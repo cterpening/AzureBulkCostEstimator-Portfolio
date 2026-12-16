@@ -192,13 +192,13 @@
       ]),
 
     "Notification Hubs": guide("notification-hubs",
-      "Use one Standard base charge per namespace-month. Aggregate monthly pushes across the subscription by tier. Apply its shared allowance once and split excess into the quoted volume bands.", [
-        meter("Additional pushes", "million excess pushes",
-          "Price each band of excess Standard pushes in millions. Keep subscription totals on one row per band, separate from namespace counts."),
+      "Count each Basic or Standard namespace once per month. Use a separate monthly push group for each subscription and tier. Check Free limits, tier changes and partial months separately.", [
+        meter("Additional pushes", "million pushes",
+          "Enter total pushes delivered to platform notification services in millions before the 10 million allowance. Standard changes price after 100 million. Remove duplicate net overage rows."),
         meter("Private Link add-on", "Private Link add-on month",
           "Count only billed months of the Notification Hubs feature. Confirm the scope on the quote and check separate endpoint charges."),
         meter("Availability zone add-on", "zone add-on month",
-          "Count monthly add-on units on the offer for enabled zone support. Check the scope before multiplying by namespace count.")
+          "Verify whether zone redundancy was enabled by default and count billed add-on months. Check each namespace’s location.")
       ], "Count distinct paid namespaces. Several notification hubs can share a namespace and its base charge."),
 
     "Relay": guide("service-bus",

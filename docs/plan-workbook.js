@@ -180,56 +180,70 @@
     const withBasis=plan.rows.some(r=>r.usageBasis);
     const evidence=plan.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt);
     const paired=plan.rows.some(r=>r.primaryRegion);
+    const packed=plan.rows.some(r=>r.priceUnits);
     const quoted=plan.rows.some(r=>r.quoteRef || r.quoteUntil);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
       "Unit", "Quantity", withBasis ? "Monthly usage" : "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[]),...(grants.byId.size?["Allowance review"]:[])])];
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(paired?["Primary meter region"]:[]),...(packed?["Lookup price USD","Units per price"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[]),...(quoted?["Quote reference","Quote expires UTC"]:[]),...(grants.byId.size?["Allowance review"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
-        r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
+        r.usage, r.gross, r.included, r.billed, [r.priceUnits ? null : r.rate, "rate"],
         r.cost == null ? [r.previousRate?"Price held ("+r.previousRate.reason+")":r.scopeIssue||"Incomplete", "warning"] : r.scope ? "Group share" : "Priced", r.id,
-        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(paired?[r.primaryRegion||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[]),...(grants.byId.size?[grants.byId.get(r.id)||null]:[])]);
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(paired?[r.primaryRegion||null]:[]),
+        ...(packed?[[r.priceUnits ? r.rate : null,"rate"],r.priceUnits??null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[]),...(quoted?[r.quoteRef||null,r.quoteUntil||null]:[]),...(grants.byId.size?[grants.byId.get(r.id)||null]:[])]);
     }
-    return sheet("Charges", "Monthly usage and costs", scoped?"Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price.":"Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[]),...(grants.byId.size?[38]:[])], rows, true);
+    const note = scoped ? "Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price." :
+      "Each charge receives its included units once per month.";
+    return sheet("Charges", "Monthly usage and costs", note +
+      (packed ? " Where Units per price is shown, divide billed units by that count before applying Lookup price USD." : ""),
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(paired?[24]:[]),...(packed?[24,20]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[]),...(quoted?[36,32]:[]),...(grants.byId.size?[38]:[])], rows, true);
   }
   function changes(comparison,grants,prior) {
     const marked=grants.byId.size || prior.byId.size;
+    const packed=comparison.before.rows.some(row=>row.priceUnits);
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID",
-      ...(marked?["Baseline allowance review","Current allowance review"]:[])])];
-    const before = new Set(comparison.before.rows.map(row => row.id));
+      ...(marked?["Baseline allowance review","Current allowance review"]:[]),
+      ...(packed?["Baseline lookup price USD","Baseline units per price","Baseline unit"]:[])])];
+    const before = new Map(comparison.before.rows.map(row => [row.id,row]));
     const after = new Set(comparison.after.rows.map(row => row.id));
     for (const c of comparison.changes) {
       const status = !before.has(c.id) ? "Added" : !after.has(c.id) ? "Removed" :
         c.delta == null ? "Incomplete" : c.delta === 0 ? "Same cost" : c.delta > 0 ? "Higher" : "Lower";
+      const original=before.get(c.id);
       rows.push([c.name, status, money(c.before), money(c.after), money(c.delta), c.id,
-        ...(marked?[prior.byId.get(c.id)||null,grants.byId.get(c.id)||null]:[])]);
+        ...(marked?[prior.byId.get(c.id)||null,grants.byId.get(c.id)||null]:[]),
+        ...(packed ? original?.priceUnits ? [[original.rate,"rate"],original.priceUnits,original.unit] : [null,null,null] : [])]);
     }
     return sheet("Comparison", "Monthly change from baseline", `Baseline plan “${comparison.before.name}”`,
-      [38, 20, 24, 24, 24, 42,...(marked?[38,38]:[])], rows, true);
+      [38, 20, 24, 24, 24, 42,...(marked?[38,38]:[]),...(packed?[30,30,25]:[])], rows, true);
   }
 
   function pricingGroups(groups,grants) {
+    const packed=groups.some(group=>group.priceUnits);
+    const blanks=packed?[null,null]:[];
     const rows=[headings(["Pricing group","Status","Rows","Service","Source","Billing unit",
-      "Tier start","Units in tier","USD per unit","Tier USD (exact)","Free units","Billed units","Monthly group USD",...(grants.byScope.size?["Allowance review"]:[])])];
+      "Tier start","Units in tier","USD per unit",packed?"Tier USD":"Tier USD (exact)","Free units","Billed units","Monthly group USD",
+      ...(packed?["Lookup price USD","Units per price"]:[]),...(grants.byScope.size?["Allowance review"]:[])])];
     for (const group of groups) {
       const reviewColumn=grants.byScope.size?[grants.byScope.get(group.scope.toLowerCase())||null]:[];
       if (group.issue) {
-        rows.push([group.scope,group.issue,group.count,...Array(10).fill(null),...reviewColumn]);
+        rows.push([group.scope,group.issue,group.count,...Array(10).fill(null),...blanks,...reviewColumn]);
         continue;
       }
       for (const tier of group.tiers) {
         rows.push([group.scope,"Tier",null,group.service,group.source,group.unit,
-          ...[tier.start,tier.usage,tier.rate,tier.usd].map(value=>[value,"text"]),null,null,null,...reviewColumn]);
+          ...[tier.start,tier.usage,group.priceUnits ? null : tier.rate,tier.usd].map(value=>[value,"text"]),null,null,null,
+          ...(group.priceUnits ? [[tier.rate,"text"],group.priceUnits] : blanks),...reviewColumn]);
       }
       rows.push([group.scope,"Group total",group.count,group.service,group.source,group.unit,
         null,[group.units,"text"],null,null,[group.free,"text"],[group.billed,"text"],money(group.cost,"total"),
-        ...reviewColumn]);
+        ...blanks,...reviewColumn]);
     }
     return sheet("Pricing groups","Monthly price breakdown",
-      "Tier values use exact decimal text. Round each group once. Charges already includes these costs allocated by usage.",
-      [30,45,11,30,14,28,20,24,21,34,21,21,25,...(grants.byScope.size?[38]:[])],rows,true);
+      packed ? "Lookup price USD covers the stated Units per price. Those groups show Tier USD rounded once to cents. Charges includes the allocated costs." :
+        "Tier values use exact decimal text. Round each group once. Charges already includes these costs allocated by usage.",
+      [30,45,11,30,14,28,20,24,21,34,21,21,25,...(packed?[24,20]:[]),...(grants.byScope.size?[38]:[])],rows,true);
   }
 
   // Uncompressed ZIP entries can exceed the reader's size limit if five
@@ -321,7 +335,7 @@
         const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
         rows.push([service,rule.sku,rule.unit,where,
           rule.product+" · "+rule.meter+(rule.regionNote?" · "+rule.regionNote:rule.usageNote?" · "+rule.usageNote:rule.freeFirst?" · "+retail.allowance(rule):
-            rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
+            rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.priceUnits?" = "+rule.priceUnits+" "+rule.unit:rule.multiplier?" × "+rule.multiplier:"")]);
       }
     }
     if (rows.length>1) sheets["Retail offers"]=sheet("Retail offers","Retail offers to check",
@@ -412,10 +426,16 @@
     return assemble(sheets);
   }
 
-  function inventoryRules(count, basisIndex, withRegions) {
+  function inventoryRules(count, basisIndex, withRegions, lookupIndex) {
     if (!count) return "";
     const last = count + 5;
-    const required = ["B", "C", "F", "G", "H", "J", "L"].map(c => `${c}6:${c}${last}`).join(" ");
+    const packed=lookupIndex>=0;
+    const required = ["B", "C", "F", "G", "H", ...(packed ? [] : ["J"]), "L"].map(c => `${c}6:${c}${last}`).join(" ");
+    // A copied pack amount deliberately leaves the per-unit rate blank.
+    // Highlight rows that have neither a manual rate nor both lookup fields.
+    const priceCheck=packed ? `<conditionalFormatting sqref="J6:J${last}">
+        <cfRule type="expression" dxfId="0" priority="3"><formula>AND(LEN(TRIM(J6))=0,OR(LEN(TRIM(${column(lookupIndex)}6))=0,LEN(TRIM(${column(lookupIndex+1)}6))=0))</formula></cfRule>
+      </conditionalFormatting>` : "";
     // Blank checks are relative to the first cell. Zero usage and free rates are valid answers.
     return `<conditionalFormatting sqref="${required}">
         <cfRule type="containsBlanks" dxfId="0" priority="1"><formula>LEN(TRIM(B6))=0</formula></cfRule>
@@ -423,7 +443,7 @@
       <conditionalFormatting sqref="B6:L${last}">
         <cfRule type="expression" dxfId="1" priority="2"><formula>$K6="sample"</formula></cfRule>
       </conditionalFormatting>
-      <dataValidations count="${3 + Number(basisIndex >= 0) + Number(withRegions)}">
+      ${priceCheck}<dataValidations count="${3 + Number(basisIndex >= 0) + Number(withRegions)}">
         ${withRegions ? regionValidation() : ""}
         <dataValidation type="whole" operator="between" allowBlank="1" showErrorMessage="1" sqref="F6:F${last}">
           <formula1>1</formula1><formula2>1000000</formula2></dataValidation>
@@ -465,6 +485,11 @@
   function inventory({ headers, records, review }, services, guides, retail) {
     const input = [headings(headers)], names = new Set(), alternatives = new Map();
     const columnStyles = ["text", "text", "text", "text", "count", "text", "body", "body", "rate", "text", "text", "text"];
+    const lookupIndex=headers.indexOf("Lookup price USD");
+    if (lookupIndex>=0) {
+      columnStyles[lookupIndex]="rate";
+      columnStyles[headers.indexOf("Units per price")]="count";
+    }
     for (const record of records) {
       input.push(record.map((value, i) => [value === "" ? null : value, columnStyles[i] || "text"]));
       const service = record[1], unit = record[5];
@@ -499,6 +524,9 @@
       ["Offer expiration if supplied.", "Use a current offer even if this field is blank."]);
     if (headers.includes("Primary meter region")) fields.push(
       ["A Global primary was verified against the named region.", "Keep Region as the deployment region. Clear this field with the other lookup details for a manual rate."]);
+    if (lookupIndex>=0) fields.push(
+      ["Original retail price for the number of billing units in Units per price.", "Leave USD per unit blank for these lookups. Clear both price fields and all lookup evidence before entering a manual price."],
+      ["Number of billing units covered by one lookup price.", "Keep usage in Billing unit. For example, one hourly price covers 3,600 seconds. Reopen the original plan to retain verified evidence."]);
     if (headers.includes("Manual entry UTC")) fields.push(
       ["Time a manual price was entered, if known.", "Use UTC text ending in Z. Clear this entry time for a new rate. Use Quote expires UTC for any deadline."]);
     if (headers.includes("Parent service")) fields.push(
@@ -524,12 +552,13 @@
       help.push([name, guide.quantity + ". " + guide.hint, guide.usage + ". " + priceHelp(name,services,retail)]);
     }
     help.push(...alternatives.values());
-    const note = review === undefined
-      ? "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance."
+    const note = lookupIndex>=0
+      ? "Keep USD per unit blank where Lookup price USD and Units per price are filled. Use Guidance before replacing a price."
+      : review === undefined ? "Fill amber cells when known. Blue rows marked sample may contain fictional data. See Guidance."
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
     const sheets = {
       Inventory: sheet("Inventory", "Monthly plan inputs", note,
-        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length, basisIndex, !!retail)),
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length, basisIndex, !!retail, lookupIndex)),
       Guidance: sheet("Guidance", "How to update the plan",
         "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimals for usage and nine for rates.",
         [32, 56, 70], help)

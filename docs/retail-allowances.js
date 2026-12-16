@@ -92,12 +92,6 @@
       grant(1,"eligible Standard "+kind+" operations"));
   }
 
-  // https://learn.microsoft.com/en-us/azure/azure-monitor/app/data-retention-privacy
-  // Global Analytics Logs only. Never infer this price from the location
-  // of the workspace or add a second allowance under Application Insights.
-  offer("Log Analytics","Analytics Logs PAYG (billing account)","GB","Log Analytics","Log Analytics",
-    "Analytics Logs","Analytics Logs Data Ingestion","1 GB",grant(5,"eligible Analytics Logs across the billing account",global));
-
   // https://azure.microsoft.com/en-us/pricing/details/logic-apps/
   // https://learn.microsoft.com/en-us/answers/questions/466997/what-scope-does-azure-logic-apps-free-4000-built-i
   // The single positive Consumption action meter prices usage after the
@@ -131,10 +125,59 @@
     "Azure Container Apps","Azure Container Apps","Standard","Standard Requests","1M",
     grant(2,"eligible requests across one subscription",{publishedGrant:true}));
 
+  // https://azure.microsoft.com/en-us/pricing/details/notification-hubs/
+  const hubs="Notification Hubs";
+  for (const tier of ["Basic","Standard"]) {
+    offer(hubs,tier+" base charge","namespace-month",hubs,hubs,tier,tier+" Unit","1/Month",{
+      regionalPair:true,usageNote:"Count each paid namespace once. Several notification hubs can share one namespace."
+    });
+    offer(hubs,tier+" pushes","million pushes",hubs,hubs,tier,tier+" Pushes","1M",{
+      regionalPair:true,freeFirst:true,thresholds:Object.freeze(tier==="Basic"?[10]:[10,100]),
+      allowanceScope:"all "+tier+" namespaces in one subscription",
+      usageNote:"Enter gross pushes to platform notification services in millions. Group "+tier+" traffic once per subscription before the 10 million allowance. Exclude any existing net overage."
+    });
+  }
+  offer(hubs,"Availability zone add-on","zone add-on month",hubs,hubs,
+    "Availability Zones SKU","Availability Zones Unit","1/Month",{regionalPair:true});
+
+  // https://azure.microsoft.com/en-us/pricing/details/monitor/
+  // One PAYG account grant can cover telemetry from several guides.
+  for (const service of ["Application Insights","Log Analytics","Monitor"]) {
+    offer(service,"Analytics Logs PAYG (billing account)","GB","Log Analytics","Log Analytics",
+      "Analytics Logs","Analytics Logs Data Ingestion","1 GB",grant(5,"one PAYG billing account",{
+        regionalPair:true,usageNote:"Use distinct billable decimal GB before the 5 GB monthly grant. Share one pricing group per billing account in the workspace region. Never include an app twice in a workspace total."
+      }));
+    offer(service,"Analytics Logs interactive retention","GB-month of interactive retention",
+      "Log Analytics","Log Analytics","Analytics Logs","Analytics Logs Data Retention","1 GB/Month",{
+        regionalPair:true,usageNote:"Use only billed interactive retention after included days. Exclude long-term retention and any duplicate workspace charge."
+      });
+  }
+
+  // https://learn.microsoft.com/en-us/azure/update-manager/update-manager-faq
+  const update="Azure Update Manager";
+  offer("Update Manager","Arc after benefits","server-day",update,update,"Basic","Basic Server","1/Month",{
+    global:true,priceUnits:31,usageNote:"One monthly price covers 31 server-days. Enter only eligible connected and managed days after checking benefits. Do not divide by 31."
+  });
+
   // https://azure.microsoft.com/en-us/pricing/details/container-instances/
+  // Keep the original API price. The cost model divides once after
+  // multiplying by billed seconds, even for tiny meter prices.
+  const aci="Container Instances";
+  for (const sku of ["Standard","Confidential containers ACI","Standard Spot"]) {
+    for (const [kind,unit,apiUnit] of [["vCPU","vCPU","1 Hour"],["Memory","GB","1 GB Hour"]]) {
+      const meter=sku+" "+kind+" Duration";
+      offer(aci,sku,unit+"-second",aci,aci,sku,meter,apiUnit,{
+        ...(sku==="Standard" && kind==="Memory"?{siblingUnit:"1 GB Second"}:{}),
+        priceUnits:3600,usageNote:"Use billed "+unit+"-seconds. The lookup uses the hourly price per 3,600 seconds. Do not divide your reading by 3,600."
+      });
+      if (sku==="Standard Spot") offer(aci,sku,unit+"-hour",aci,aci,sku,meter,apiUnit);
+    }
+  }
+  offer(aci,"Standard Windows software","licensed vCPU-second",aci,aci,"Standard",
+    "Standard Windows Software Duration","1 Second",{regionalPair:true});
   // Windows software is additional to the regional CPU and memory rates.
   offer("Container Instances","Standard Windows software","licensed vCPU-hour","Container Instances",
-    "Container Instances","Standard","Standard Windows Software Duration","1 Second",{global:true,multiplier:3600});
+    "Container Instances","Standard","Standard Windows Software Duration","1 Second",{regionalPair:true,multiplier:3600});
 
   globalThis.RetailAllowances = Object.freeze(rules);
   if (typeof module!=="undefined" && module.exports) module.exports = globalThis.RetailAllowances;

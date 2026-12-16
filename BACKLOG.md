@@ -16,12 +16,12 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 368 extra charges for 126 guides, with 59 quantity checks. The
+- [x] Offer 372 extra charges for 126 guides, with 59 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
-- [x] Exercise all 135 starting meters and 368 optional charges in a
+- [x] Exercise all 135 starting meters and 372 optional charges in a
   [10,000-row browser test](check_catalog.py). Synthetic inputs produced
   the same $15,149.32 monthly total in CSV and Excel with every ID intact.
 - [x] Check mismatched currencies, usage units and billing quantities on
@@ -43,12 +43,12 @@ private inventories, credentials and price data outside the repository.
 - [x] Run [separate inventories](check_inventories.js) for each guide,
   covering 1,350,000 synthetic rows with quote expiry, reordered CSV
   returns, saved plans and independent cost checks.
-- [x] Match 1,233 SKU and unit combinations for 122 guides plus VM
+- [x] Match 1,253 SKU and unit combinations for 122 guides plus VM
   compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,233 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,253 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -70,8 +70,8 @@ private inventories, credentials and price data outside the repository.
 - [x] [Search long offer lists](check_offer_search.py) without dropping row
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
-  requests. [Check quoting instructions](check_quote_help.py) for the 19
-  starting units without a built-in match. Verify 1,233 offers and one
+  requests. [Check quoting instructions](check_quote_help.py) for the 15
+  starting units without a built-in match. Verify 1,253 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
   service, SKU or individual row. Download only matching queries and
@@ -128,8 +128,26 @@ private inventories, credentials and price data outside the repository.
   Show one open review for 10,000 pooled Standard operations and require
   listener coverage for Relay transfer. Retain saved reasons across row
   reordering and check again when the covered inventory changes.
+- [x] Let users [try examples in the sheet builder](check_starter_lists.py)
+  before uploading a workbook. Keep usage optional and prices blank. Check
+  that replacing the example removes its preset readings and extra charges.
+  Match all 10,000 downloaded IDs to the plan and prepare one retail request.
+- [x] [Calculate elapsed seconds and eligible Arc days](native-usage.test.js)
+  from the exact published price. Check the [regional records](check_time_meters.py),
+  [10,000 rows on mobile](check_time_prices.py), quote replacement, held rates,
+  [Excel, CSV and historical reports](pack-roundtrip.test.js).
+- [x] Price [Analytics Logs](check_analytics_prices.py) in the workspace
+  region. Use the same PAYG grant across three guides, confirm distinct
+  [telemetry](check_analytics_usage.py) and separate interactive retention.
+- [x] [Price Notification Hubs](check_notification_prices.py) per namespace
+  and group gross pushes once per subscription and tier. Check add-ons,
+  missing bases and overlapping net charges in [cost tests](native-usage.test.js).
+- [ ] Recheck the date conflicts and unavailable offers listed in the
+  [coverage report](SERVICE-COVERAGE.md#what-the-checks-establish) as
+  Microsoft updates its pricing records. Verify partial-month billing
+  and shared allowances spanning differently priced regions separately.
 - [ ] Expand coverage for the six guides without built-in offers and the
-  13 that only cover another unit. Prioritize grant and tier calculations,
+  nine that only cover another unit. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.
@@ -254,7 +272,7 @@ Blob Storage
 
   Passed in [Chromium](check_usage.py) and [10,000 reordered rows](usage-answers.test.js).
   A missing or unconfirmed count also requires a choice for ambiguous readings.
-  The [mixed inventory](check_catalog.py) exercises both bases for all 503 meters.
+  The [mixed inventory](check_catalog.py) exercises both bases for all 507 meters.
 
 - [x] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each
@@ -263,7 +281,7 @@ Blob Storage
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
 
-  Verified all 368 decisions in [model tests](plan-review.test.js), including
+  Verified all 372 decisions in [model tests](plan-review.test.js), including
   changed or missing targets. [Browser tests](check_reviews.py) cover shared
   links, bulk exclusions, per-row drafts, reports and repeated imports.
   The [10,000-row review workbook](review-workbook.test.js) includes 50,000

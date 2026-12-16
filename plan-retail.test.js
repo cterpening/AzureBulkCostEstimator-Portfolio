@@ -113,7 +113,8 @@ test("every curated selector crosses the Node helper and standalone browser in b
     const billed = Math.max(6-free,0);
     assert.equal(row.billed, billed);
     assert.equal(row.rate, free ? 0 : 0.25 * multiplier);
-    const cost = Math.round(25 * multiplier * billed);
+    assert.equal(row.priceUnits,rules[i].priceUnits);
+    const cost = Math.round(25 * multiplier * billed / (rules[i].priceUnits || 1));
     assert.equal(row.cost, cost);
     expected += cost;
   }

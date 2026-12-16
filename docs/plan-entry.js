@@ -63,10 +63,13 @@
     if (rate===null) throw Error('Enter a manual USD price with the quote details.');
     if (terms.quoteUntil && Date.parse(terms.quoteUntil)<=Date.now()) throw Error('The quote has expired. Enter a current price and expiry.');
   }
-  function reviewQuote(prefix,count,terms) {
+  function reviewQuote(prefix,count,terms,converted=0,unit='') {
     $(prefix+'quote-review').hidden=!count;
     if (!count) return;
-    text(prefix+'quote-warning',`Replacing the quote details for ${qty(count)} ${count===1?'row':'rows'}. `+
+    const warning=converted?
+      `The new rate is USD for one ${unit||'billing unit'}. This replaces ${qty(converted)} converted ${converted===1?'lookup':'lookups'} and clears the previous terms. `:
+      `Replacing the quote details for ${qty(count)} ${count===1?'row':'rows'}. `;
+    text(prefix+'quote-warning',warning+
       (quoteNote(terms)||'No quote details will remain.')+(terms.quoteUntil?'':' No expiry will be enforced.'));
   }
   // Draft quotes can expire while this dialog is open. Recheck long
@@ -88,8 +91,9 @@
     target.hidden=!group;
     if(!group) return;
     const heading=`<strong>${esc(group.scope)} · ${qty(group.count)} ${group.count===1?'row':'rows'}</strong>`;
+    const tierPrice=rate=>PlannerUI.priceLabel({rate,priceUnits:group.priceUnits},group.priceUnits?group.unit:null);
     target.innerHTML=heading+(group.issue?`<p>${esc(group.issue)}</p>`:
-      group.tiers.map(t=>`<div><span>${esc(t.usage)} ${esc(group.unit)} × $${esc(t.rate)}</span><b>$${esc(t.usd)}</b></div>`).join('')+
+      group.tiers.map(t=>`<div><span>${esc(t.usage)} ${esc(group.unit)} × ${esc(tierPrice(t.rate))}</span><b>$${esc(t.usd)}</b></div>`).join('')+
       (group.free!=='0'?`<div><span>${esc(group.units)} total − ${esc(group.free)} free</span><b>${esc(group.billed)} billed</b></div>`:'')+
       `<div><span>Monthly group cost</span><b>${money(group.cost)}</b></div>`);
   }
@@ -102,7 +106,11 @@
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
-    let {source, checkedAt, validUntil, previousRate, matchedMeter, primaryRegion}=row;
+    let {source, checkedAt, validUntil, previousRate, matchedMeter, primaryRegion, priceUnits}=row;
+    // Never seed a manual per-unit input with the numerator of a bundled
+    // lookup. Its exact value stays separate even while editing usage.
+    let lookupAmount=priceUnits?row.rate:null;
+    const rateValue=()=>priceUnits?lookupAmount:numeric('rate');
     let activeUntil=row.quoteUntil, confirmUsage=row.confirmUsage, savedTerms=hasQuote(row);
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
@@ -150,7 +158,12 @@
       <div class="form-grid three">
         <label>Billing unit<input id="unit" placeholder="Required for a price" maxlength="48" value="${esc(row.unit)}"></label>
         <label>Included per row${numericBox('included',row.included)}</label>
-        <label>USD per unit${numericBox('rate',row.rate,'0.000000001',0,1000000)}</label>
+        <label id="manual-rate"><span id="rate-label">USD per unit</span>${numericBox('rate',priceUnits?null:row.rate,'0.000000001',0,1000000)}</label>
+      </div>
+      <div id="lookup-rate" class="help-box" hidden>
+        <strong id="lookup-amount"></strong>
+        <p>The estimate uses the full Microsoft price and divides by its unit count before rounding the cost.</p>
+        <button type="button" class="text-button" id="replace-rate">Clear lookup and enter a manual rate</button>
       </div>
       ${quoteFields('',row)}
       ${scopeFields('',row)}
@@ -209,9 +222,10 @@
     }
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
-      const rate=numeric('rate');
+      const rate=rateValue();
       return {id:row.id,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
         matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,
+        priceUnits:rate!==null && source==='lookup'?priceUnits:undefined,
         primaryRegion:rate!==null && source==='lookup'?primaryRegion:undefined,name:key('resource')||charge,
         region:row.region===key('region')?row.region:PlanRegions.canonical(key('region')),sku:key('sku'),
         quantity:numeric('quantity'),usage:numeric('usage'),usageBasis:key('usage-basis'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
@@ -233,14 +247,19 @@
       }
       $('quote-options').hidden=source==='lookup'||source==='sample';
       const candidate=get();
+      $('lookup-rate').hidden=!priceUnits;
+      $('manual-rate').hidden=!!priceUnits;
+      $('rate').disabled=$('bands').disabled=!!priceUnits;
+      text('lookup-amount',priceUnits?PlannerUI.priceLabel(candidate,candidate.unit):'');
+      text('rate-label',candidate.unit?'USD per '+candidate.unit:'USD per unit');
       const replacement=replacesQuote(candidate);
       reviewQuote('',replacement?1:0,candidate);
       $('submit').disabled=replacement && !$('quote-confirm').checked;
       const prior=previousRate;
       const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date',imported:'Imported price needs review',unverified:'Saved price details could not be confirmed'};
-      const message=prior?`${why[prior.reason]}. Previous ${prior.source} price of $${qty(prior.rate)}${prior.bands?' plus tiers '+prior.bands:''} is excluded. Check the meter and enter a current price.`:
+      const message=prior?`${why[prior.reason]}. Previous ${prior.source} price of ${PlannerUI.priceLabel(prior)}${prior.bands?' plus tiers '+prior.bands:''} is excluded. Check the meter and enter a current price.`:
         checkedAt?`${source==='lookup'?'Lookup':'Price entered'} · ${checkedAt}${matchedMeter?' · Meter '+matchedMeter:''}`:'';
-      text('price-note',[message,PlannerUI.pairedLookup(candidate),quoteNote(prior||candidate)].filter(Boolean).join(' · '));
+      text('price-note',[message,priceUnits && PlannerUI.priceLabel(candidate,candidate.unit),PlannerUI.pairedLookup(candidate),quoteNote(prior||candidate)].filter(Boolean).join(' · '));
       $('price-note').classList.toggle('issues',!!prior);
       try {
         checkQuote(candidate,candidate.rate);
@@ -251,13 +270,13 @@
         text('usage-math',usageMath(r));
         explain('',result.pricingGroups?.[0]);
         if (r.scopeIssue) return text('preview','Group pending · '+r.scopeIssue);
-        if (r.scope) return text('preview',`${qty(r.scopeUnits)} ${r.unit} across ${qty(r.scopeCount)} rows · ${money(r.scopeCost)} / month · this row ${money(r.cost)}`);
+        if (r.scope) return text('preview',`${qty(r.scopeUnits)} ${r.unit} across ${qty(r.scopeCount)} ${r.scopeCount===1?'row':'rows'} · ${money(r.scopeCost)} / month · this row ${money(r.cost)}`);
         text('preview',r.cost===null?'Draft · still needed: '+issues(r).join(', '):
-          `${qty(r.billed)} ${r.unit} × $${qty(r.rate)} = ${money(r.cost)} / month · ${r.source} rate`);
+          `${qty(r.billed)} ${r.unit} × ${PlannerUI.priceLabel(r,r.priceUnits?r.unit:null)} = ${money(r.cost)} / month · ${r.source} rate`);
       } catch(e) { explain('');text('usage-math','');text('preview',e.message); }
     }
     function invalidateRate(reason='meter') {
-      if(numeric('rate')!==null) {
+      if(rateValue()!==null) {
         try {
           const bands=key('bands');
           const price={...get(),bands:bands?PlanModel.tierText(bands):undefined};
@@ -269,9 +288,16 @@
         }
       }
       clearTerms();
+      priceUnits=undefined;lookupAmount=null;
       $('rate').value='';$('bands').value='';source='missing';matchedMeter=primaryRegion=checkedAt=validUntil=undefined;
       $('json-rate').value=''; $('rate-file').value='';
     }
+    click('replace-rate',()=>{
+      invalidateRate();
+      previousRate=undefined;
+      preview();
+      $('rate').focus();
+    });
     const methods={runtime:['Hours per day','Active days',8,22],daily:['Units per day','Days per month',1,30],
       sample:['Measured units','Days sampled',10,7],transfer:['Downloads / month','MB per download',10000,2]};
     const combined=()=>key('usage-basis')==='combined';
@@ -452,7 +478,7 @@
     };
     let pricedScope=row.scope||'';
     $('scope').oninput=()=>{
-      if ((source==='lookup' || row.rate!==null) && numeric('rate')!==null &&
+      if ((source==='lookup' || row.rate!==null) && rateValue()!==null &&
           pricedScope.toLowerCase()!==key('scope').toLowerCase()) invalidateRate();
       updateLookup();preview();
     };
@@ -475,7 +501,7 @@
           }
           $('quote-confirm').checked=false;
           pricedScope=key('scope');
-          source='manual';matchedMeter=primaryRegion=previousRate=validUntil=undefined;
+          source='manual';matchedMeter=primaryRegion=previousRate=validUntil=priceUnits=undefined;lookupAmount=null;
           checkedAt=numeric('rate')===null?undefined:new Date().toISOString();
         }
         preview();
@@ -500,7 +526,9 @@
         pricedScope=key('scope');
         $('tier-note').hidden=true;
         $('bands').value=quote.bands||'';
-        field.value=quote.rate;source='lookup';checkedAt=quote.checkedAt;
+        priceUnits=quote.priceUnits;
+        lookupAmount=priceUnits?quote.rate:null;
+        field.value=priceUnits?'':quote.rate;source='lookup';checkedAt=quote.checkedAt;
         validUntil=quote.validUntil;previousRate=undefined;
         clearTerms();
         $('json-rate').value='';$('rate-file').value='';$('lookup').open=false;preview();
@@ -558,7 +586,8 @@
         ${basisSelect('b-','')}
         <label>Quantity${numericBox('b-quantity',null,1,1,1e6)}</label>
         <label><span id="b-usage-label">Usage</span>${numericBox('b-usage',null)}</label>
-        <label>USD per unit${numericBox('b-rate',null,'0.000000001',0,1000000)}</label>
+        <label><span id="b-rate-label">USD per unit</span>${numericBox('b-rate',null,'0.000000001',0,1000000)}</label>
+        <small class="full" id="b-rate-note" hidden></small>
         <small class="full" id="b-usage-note"></small>
       </div>
       ${quoteFields('b-')}
@@ -594,7 +623,7 @@
       if (bands && values.rate===null) throw Error('Enter the first price with additional tiers.');
       if (usage!==null && !basis) throw Error('These rows use different usage bases. Choose per resource or combined before applying usage.');
       const now=new Date().toISOString();
-      let count=0, usageChanges=0, basisChanges=0, quoteChanges=0, pricesSet=0, held=0, example;
+      let count=0, usageChanges=0, basisChanges=0, quoteChanges=0, converted=0, pricesSet=0, held=0, example;
       const rows=PlanModel.reviewPrices(current()).rows.map(r=>{
         if (!ids.has(r.id)) return r;
         let next=r;
@@ -625,7 +654,10 @@
               if ((r.bands || r.previousRate?.bands) && !bands) throw Error('Include the additional tiers when replacing a tiered price. Use the row editor to remove tiers.');
               if (bands) next.bands=PlanModel.tierText(bands);
               pricesSet++;
-              if (hasQuote(r.previousRate||r)) quoteChanges++;
+              const prior=r.previousRate||r;
+              if (hasQuote(prior) || prior.priceUnits) quoteChanges++;
+              if (prior.priceUnits) converted++;
+              delete next.priceUnits;
               next.source='manual';next.checkedAt=now;
               delete next.validUntil;delete next.previousRate;delete next.matchedMeter;delete next.primaryRegion;
               if (terms.quoteRef) next.quoteRef=terms.quoteRef;
@@ -660,13 +692,23 @@
       const allowances=same.filter(r=>r.included>0).length;
       if (allowances>1) warnings.push(`${qty(allowances)} matching rows deduct included units. Count a shared allowance only once per billing scope.`);
       if (warnings.length && same.length>members.length) warnings.push('This check includes filtered-out rows. Only rows matching the filter are edited.');
-      return {rows,count,needsReview,warnings,example,quoteChanges,pricesSet};
+      return {rows,count,needsReview,warnings,example,quoteChanges,converted,pricesSet};
     }
     function preview() {
       const members=PlanModel.reviewPrices({rows:list[Number(key('b-group'))]}).rows;
       const combined=members.filter(r=>usageBasis(r)==='combined').length;
       const counts=['quantity','usage','rate'].map(k=>`${members.filter(r=>r[k]===null).length} missing ${k}`);
       text('b-counts',counts.join(' · ')+` · ${qty(members.length-combined)} per resource · ${qty(combined)} combined`);
+      const unit=members[0].unit;
+      const bundled=members.find(r=>r.priceUnits);
+      const prior=members.find(r=>r.previousRate?.priceUnits)?.previousRate;
+      text('b-rate-label',unit?'USD per '+unit:'USD per unit');
+      $('b-rate-note').hidden=!bundled && !prior;
+      if (bundled || prior) {
+        const example=bundled?'Example lookup · '+PlannerUI.priceLabel(bundled,unit):
+          'Prior lookup on hold · '+PlannerUI.priceLabel(prior);
+        text('b-rate-note',example+'. Enter a manual price for one '+(unit||'billing unit')+' or leave the price blank to keep the current rates.');
+      }
       const basis=key('b-usage-basis');
       text('b-usage-label',basis==='combined'?'Combined usage per row':basis==='each'?'Usage per resource':'Monthly usage');
       text('b-usage-note',basis?
@@ -675,8 +717,8 @@
       try {
         const terms=quoteInput('b-');
         scheduleQuote(Date.parse(terms.quoteUntil));
-        const {rows,count,needsReview,warnings,example,quoteChanges,pricesSet}=update();
-        reviewQuote('b-',quoteChanges,terms);
+        const {rows,count,needsReview,warnings,example,quoteChanges,converted,pricesSet}=update();
+        reviewQuote('b-',quoteChanges,terms,converted,unit);
         $('b-overlap').hidden=!warnings.length;
         $('b-review').hidden=!needsReview;
         text('b-warning',warnings.join(' '));
@@ -686,7 +728,7 @@
         const row=example && result.rows.find(r=>r.id===example);
         const calculation=row?` · ${row.name} · ${usageMath(row)}`:'';
         const pricing=hasQuote(terms)?` · ${qty(pricesSet)} prices · ${quoteNote(terms)}`:'';
-        text('b-preview',`${qty(count)} rows to update · ${money(result.known)} plan subtotal · ${qty(result.missing)} incomplete`+calculation+pricing);
+        text('b-preview',`${qty(count)} ${count===1?'row':'rows'} to update · ${money(result.known)} plan subtotal · ${qty(result.missing)} incomplete`+calculation+pricing);
         $('submit').disabled=!count || (needsReview && !$('b-confirm').checked) || (quoteChanges && !$('b-quote-confirm').checked);
       } catch(e) { explain('b-');$('b-overlap').hidden=true;$('b-quote-review').hidden=true;text('b-preview',e.message);$('submit').disabled=true; }
     }

@@ -46,7 +46,7 @@
       },true);
     function preview() {
       const rule=choices.find(c=>c.sku===$('offer-choice').value);
-      text('offer-detail',rule?`${rule.product} · ${rule.meter} · ${rule.apiUnit}${rule.multiplier?' × '+qty(rule.multiplier):''} per ${rule.unit}`:'');
+      text('offer-detail',rule?`${rule.product} · ${rule.meter} · ${rule.apiUnit}${rule.multiplier?' × '+qty(rule.multiplier):''} per ${rule.priceUnits?qty(rule.priceUnits)+' '+rule.unit+'s':rule.unit}`:'');
       if (rule?.usageNote) $('offer-detail').append(' · '+rule.usageNote);
       const scoped=!!rule?.thresholds;
       const noGrant=rule?.service==='Functions' && rule.apiSku==='Always Ready';
@@ -280,7 +280,7 @@
           <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
         const {quote,item}=group;
         return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
-          <span>${title}${notice}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}${quote.bands?' · first tier':''}</b>
+          <span>${title}${notice}<b>${esc(PlannerUI.priceLabel(quote,group.rows[0].unit))}${quote.bands?' · first tier':''}</b>
           ${quote.bands?'<small>Later start=price · '+esc(quote.bands)+' · '+new Set(group.rows.map(r=>r.scope.toLowerCase())).size+' pricing groups</small>':''}
           <small>${vm?'Linux compute rate · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
           ${quote.primaryRegion?'<small>'+esc(PlannerUI.pairedLookup(quote,group.req.region))+'</small>':''}

@@ -69,17 +69,13 @@
     "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
     "Communication Services":"Confirm the call type and billable participants. Check telephony destinations, recording and messaging separately.",
-    "Container Instances":"The retail CPU offer uses vCPU-hours. Convert your usage from seconds before selecting that unit.",
     "Azure Local":"The retail host fee uses physical core-days. Verify trial dates and count only billable days for that offer.",
-    "Application Insights":"Check workspace ingestion first. Avoid duplicating Log Analytics charges. Retention uses a separate rate.",
-    "Update Manager":"For the monthly offer, use billable connected days divided by 31 and verify benefit eligibility.",
     "Managed Instance for Apache Cassandra":"Confirm compute per managed node. An API vCore meter alone does not establish node cost. Check for duplicate disk charges.",
     "NetApp Files":"The retail pool offer uses GiB-hours. Use actual provisioned capacity by hour and check cool storage separately.",
     "DNS":"Confirm zone count, bands and daily proration. Query rates cover a separate meter.",
     "Firewall Manager":"The retail analytics offer uses enabled policy-hours. Check shared policy fees separately.",
     "Foundry Agent Service":"Confirm the CPU allocation and runtime. Memory and model tokens need separate prices.",
     "Integration Accounts":"The retail offer uses account-months. Verify partial-month billing before switching units.",
-    "Notification Hubs":"Confirm the namespace base price and subscription-wide push allowance separately from add-ons.",
     "IoT Central":"The retail offer uses device-hours after per-app hourly allowances. Check message allocations separately."
   });
   function quoteAdvice({service,unit,meterId}) {
@@ -191,7 +187,7 @@
       const start=manual && row.checkedAt===undefined ? -Infinity : Date.parse(row.checkedAt);
       const end=model.expiry(row);
       if (row.scopeIssue || row.source!==first.source || row.rate!==0 || row.included!==0 || row.meterId!==first.meterId ||
-          row.service!==first.service || row.sku!==first.sku || row.unit!==first.unit || row.region!==first.region ||
+          model.meterService(row)!==model.meterService(first) || row.sku!==first.sku || row.unit!==first.unit || row.region!==first.region ||
           row.matchedMeter!==first.matchedMeter || row.primaryRegion!==first.primaryRegion || row.bands!==first.bands ||
           row.quoteRef!==first.quoteRef || row.quoteUntil!==first.quoteUntil || row.previousRate!==undefined ||
           (manual ? row.validUntil!==undefined : row.quoteRef!==undefined || row.quoteUntil!==undefined) ||
@@ -218,7 +214,7 @@
       // Internet egress can draw on one allowance across routes and regions.
       // A quote can change the paid tiers without changing this entitlement.
       // For an unrecognised grant compare only identical meters and schedules.
-      const {service,sku,unit,meterId,region}=first;
+      const {sku,unit,meterId,region}=first, service=model.meterService(first);
       const known=!meterId && rule?.freeFirst && grant.units===rule.thresholds[0];
       const shared=known && service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
       const key=known ? tuple(service,shared?'*':sku,unit) : tuple(service,sku,unit,region,meterId,grant.schedule);
@@ -397,6 +393,7 @@
     const zero=minimum===0 && rule?.freeFirst && !rule.publishedGrant;
     if (zero && item.retailPrice!==0) throw Error('Expected a free first tier. Check the scope and offer.');
     const quote={rate:zero?0:scale(item.retailPrice,rule?.multiplier),source:'lookup',checkedAt,matchedMeter};
+    if (rule?.priceUnits) quote.priceUnits=rule.priceUnits;
     if (item.effectiveEndDate) quote.validUntil=item.effectiveEndDate;
     return quote;
   }
@@ -449,22 +446,23 @@
     // Even a primary-only SQL query can return a nonprimary copy of the
     // same meter. Only the primary is billable. Do not discard conflicting
     // dimensions, another ID, a missing flag or an unpaired price tier.
-    let candidates=page.Items.filter(row=>row?.isPrimaryMeterRegion!==false);
+    // These exact offers can have a separate monthly Service Bus or
+    // per-second Container Instances record under the same meter name.
+    // The API has no documented unit filter. Require distinct meter IDs.
+    const records=schedule?.siblingUnit ? page.Items.filter(row=>{
+      if (row?.unitOfMeasure!==schedule.siblingUnit) return true;
+      const id=model.meterId(row.meterId);
+      if (!id || row.type!=='Consumption' || row.currencyCode!=='USD' ||
+          (row.armRegionName!==req.region && !(schedule.regionalPair && row.armRegionName==='Global')) ||
+          row.serviceName!==schedule.apiService || row.productName!==schedule.product ||
+          row.skuName!==schedule.apiSku || row.meterName!==schedule.meter ||
+          page.Items.some(other=>other?.unitOfMeasure===schedule.apiUnit && model.meterId(other.meterId)===id)) {
+        throw Error('Conflicting billing units for this meter.');
+      }
+      return false;
+    }) : page.Items;
+    let candidates=records.filter(row=>row?.isPrimaryMeterRegion!==false);
     if (schedule?.regionalPair) {
-      // The API has no documented unit filter. Standard Base Unit includes
-      // a separate monthly meter. Never accept it as hourly evidence.
-      const records=schedule.siblingUnit ? page.Items.filter(row=>{
-        if (row?.unitOfMeasure!==schedule.siblingUnit) return true;
-        const id=model.meterId(row.meterId);
-        if (!id || row.type!=='Consumption' || row.currencyCode!=='USD' ||
-            ![req.region,'Global'].includes(row.armRegionName) ||
-            row.serviceName!==schedule.apiService || row.productName!==schedule.product ||
-            row.skuName!==schedule.apiSku || row.meterName!==schedule.meter ||
-            page.Items.some(other=>other?.unitOfMeasure===schedule.apiUnit && model.meterId(other.meterId)===id)) {
-          throw Error('Conflicting billing units for this meter.');
-        }
-        return false;
-      }) : page.Items;
       const local=records.filter(row=>row?.armRegionName===req.region);
       const global=records.filter(row=>row?.armRegionName==='Global');
       const starts=[0,...(schedule.thresholds||[])];
@@ -494,10 +492,10 @@
         }
         candidates=local;
       }
-    } else if (!linux(req) && candidates.length!==page.Items.length) {
+    } else if (!linux(req) && candidates.length!==records.length) {
       const same=['meterId','armRegionName','armSkuName','type','currencyCode','reservationTerm',
         'tierMinimumUnits',...dimensions];
-      for (const row of page.Items) {
+      for (const row of records) {
         if (row?.isPrimaryMeterRegion===false && !candidates.some(primary=>
           primary?.isPrimaryMeterRegion===true && same.every(key=>row[key]===primary[key]))) {
           throw Error('Nonprimary record has no matching primary meter and tier.');

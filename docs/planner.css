@@ -93,7 +93,12 @@ dialog input[type=checkbox] {width:16px;height:16px;flex:none}
 .symbol svg,#drop svg {width:24px;height:24px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none}
 .start-grid label {font-size:14px;font-weight:600;margin:auto 0 7px}
 #pasted {height:112px;margin-top:0}
-#try-list,#custom-batch {font-size:14px;margin-top:8px;text-align:left}
+#custom-batch {font-size:14px;margin-top:8px;text-align:left}
+#list-examples:not([hidden]) {display:flex;align-items:end;gap:8px 12px;flex-wrap:wrap;margin:10px 0 16px}
+#list-examples label {margin:0;flex:1 1 235px;min-width:0;font-size:14px}
+#list-examples select {width:100%;margin-bottom:0}
+#example-guide .bar {flex-wrap:wrap;gap:10px}
+#example-guide p {margin:6px 0 10px}
 .match-line .workspace-help,.match-line .meter-help {grid-column:1/-1}
 .match-line {overflow-wrap:anywhere}
 .sheet-ready {margin:14px 0;padding:14px;gap:12px;flex-wrap:wrap;background:#edf4ff;border-radius:12px}

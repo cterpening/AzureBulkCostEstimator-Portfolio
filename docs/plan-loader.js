@@ -21,7 +21,26 @@
     dialog('Build an import sheet',`<label>Start with<select id="paste-kind"><option value="list">A list of services and counts</option><option value="table">Spreadsheet rows with a header</option></select></label>
       <p id="paste-help"></p>
       <textarea id="pasted" aria-label="Resources to paste" maxlength="2000000"></textarea>
-      <button type="button" class="text-button" id="try-list">Try an example list</button>
+      <div id="list-examples">
+        <label>Example inventory
+          <select id="example-kind">
+            <option value="mixed">Mixed Azure services</option>
+            <option value="jobs">Container jobs and updates</option>
+            <option value="logs">Shared log ingestion</option>
+            <option value="pushes">Notification Hubs</option>
+            <option value="bulk">10,000 Service Bus rows</option>
+          </select>
+        </label>
+        <button type="button" class="btn" id="try-list">Try an example list</button>
+      </div>
+      <div id="example-guide" class="help-box" hidden>
+        <strong>Fictional inventory · prices left blank</strong>
+        <p id="example-hint"></p>
+        <div class="bar">
+          <button type="button" class="btn" id="example-usage">Apply fictional usage</button>
+          <button type="button" class="text-button" id="example-clear">Clear example</button>
+        </div>
+      </div>
       <small id="paste-example" hidden><a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/blob/main/QUOTE-SCENARIOS.md#try-the-inventory" target="_blank" rel="noopener noreferrer">Open a 16-row CSV example with fictional quotes</a> to see how to enter shared allowances, tiers and license costs.</small>
       <details id="find-types"><summary>Find a service or search ${qty(PlanSheet.typeCount)} resource types</summary>
         <input type="search" id="type-search" aria-label="Find Azure services and resource types" maxlength="128" placeholder="e.g. virtual network, OpenAI, Microsoft.Web">
@@ -203,6 +222,7 @@
     };
     function showMatches(searchOnly=false) {
       const {matches,rows}=draft;
+      $('example-usage').hidden=!example?.readings || matches.some(m=>m.reading);
       const pending=i=>matches[i].unresolved && !choices.has(matches[i].number);
       const indexes=rows.map((_,i)=>i);
       const unknown=indexes.filter(pending);
@@ -466,7 +486,15 @@
       $('paste-example').hidden=!table || !!$('pasted').value.trim();
       $('find-types').hidden=table;
       $('list-region-wrap').hidden=table;
-      $('try-list').hidden=table || !!$('pasted').value.trim();
+      $('list-examples').hidden=table || !!$('pasted').value.trim();
+      if (example && $('pasted').value!==example.lines) {
+        // A pasted replacement is user input. Never attach preset related
+        // charges or sample quantities from an earlier example to it.
+        if (example.extras) selected.delete(example.extras[0]);
+        for (const m of draft?.matches || []) if (example.applied?.has(m.reading)) delete m.reading;
+        example=null;
+      }
+      $('example-guide').hidden=table || !example;
       if(!$('pasted').value.trim()) {choices.clear();selected.clear();draft=null;}
       if(table || $('submit').disabled) return;
       try {
@@ -477,6 +505,7 @@
           const old=prior.get(m.number);
           if (old?.original===m.original) { m.ids=old.ids; m.offer=old.offer; m.reading=old.reading; }
         }
+        if (example) for (const m of next.matches) m.example=true;
         draft=next;
         const unchanged=draft.matches.filter(m=>choices.get(m.number)?.original===m.original);
         choices=new Map(unchanged.map(m=>[m.number,choices.get(m.number)]));
@@ -485,7 +514,71 @@
         showMatches();
       } catch(e) { $('submit').disabled=true;$('paste-preview').hidden=true;error(e.message); }
     }
-    click('try-list',()=>{$('pasted').value='4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM';review();$('pasted').focus();});
+    // Examples use the normal sheet parser, count checks and related-charge
+    // links. Only an explicit second action applies fictional readings.
+    const examples={
+      mixed:{
+        lines:'4 VMs\n4 managed disks\nSQL\nBlob Storage\n1 VM',
+        hint:'Resolve SQL below, then review regional prices and usage for each line.'
+      },
+      jobs:{
+        lines:'1500 Container Instances | eastus | Standard | vCPU-second\n10 Update Manager | Global | Arc after benefits | server-day',
+        extras:['Container Instances','Container group memory'], readings:[300,14],
+        hint:'Try 300 vCPU-seconds per group and 14 days per server. Memory is separate. For 2.2 GB over 150 seconds, enter 330 GB-seconds per group on the memory row.'
+      },
+      logs:{
+        lines:['Application Insights','Monitor','Log Analytics'].map(s=>'1 '+s+' | eastus | Analytics Logs PAYG (billing account) | GB | | Example logs').join('\n'),
+        readings:[4,8,13],
+        hint:'Use 4, 8 and 13 distinct GB. One eligible 5 GB grant leaves 20 GB billable. Check that application telemetry is outside the workspace reading.'
+      },
+      pushes:{
+        lines:'2 Notification Hubs | eastus | Basic base charge | namespace-month',
+        extras:['Notification Hubs','Additional pushes'],
+        hint:'Confirm two namespaces and one month each. Use one pricing group for the pushes. If the namespaces send 5 and 9 million, enter 14 as combined usage before the allowance.'
+      },
+      bulk:{
+        lines:()=>('1 Service Bus | eastus | Standard operations | million operations | | Example traffic\n').repeat(10000).trimEnd(),
+        readings:[1],all:true,
+        hint:'One million operations per line gives 10 billion across one subscription. Find retail rates can price this group with one request. Review the separate base fee.'
+      }
+    };
+    let example=null;
+    click('try-list',()=>{
+      if ($('pasted').value.trim() || $('paste-kind').value!=='list') return;
+      const item=examples[$('example-kind').value];
+      if (!item) return;
+      const lines=typeof item.lines==='function'?item.lines():item.lines;
+      example={...item,lines};
+      if (item.extras) selected.set(item.extras[0],new Set([item.extras[1]]));
+      $('pasted').value=lines;
+      text('example-hint',item.hint);
+      review();
+      $('pasted').focus();
+    });
+    click('example-usage',()=>{
+      if (!example?.readings || !draft || draft.matches.some(m=>m.reading)) return;
+      try {
+        // Apply atomically. A changed or unresolved line cannot leave half
+        // of an example in the user's inventory.
+        const next={...draft,matches:draft.matches.map(m=>({...m}))};
+        let count=0;
+        for (const [i,amount] of example.readings.entries()) {
+          count+=PlanSheet.setUsage(next,choices,fallbackRegion,i,String(amount),'each',example.all);
+        }
+        if (count!==next.matches.length) throw Error('Check the lines before setting usage.');
+        example.applied=new Set(next.matches.map(m=>m.reading));
+        draft=next;
+        showMatches();
+        text('list-offer-note','Fictional usage applied to '+qty(count)+' lines. Review before pricing.');
+        $('list-excel').focus();
+      } catch(e) { error(e.message); }
+    });
+    click('example-clear',()=>{
+      if (!example || $('pasted').value!==example.lines) return;
+      $('pasted').value='';
+      review();
+      $('example-kind').focus();
+    });
     // Insert a long paste at once and reject oversize input instead of silently
     // keeping only the first two million characters of a spreadsheet.
     const input=$('pasted');
@@ -646,7 +739,8 @@
       $('submit').disabled=!!changes() && !!$('confirm-samples') && !$('confirm-samples').checked;
     }
     const value=v=>v==null||v===''?'Blank':typeof v==='number'?qty(v):esc(v);
-    const reading=(field,v,basis)=>value(v)+(field==='usage' && v!=null?' '+basisLabel(basis):'');
+    const reading=(field,v,basis,units)=>value(v)+(field==='usage' && v!=null?' '+basisLabel(basis):
+      field==='rate' && units?' USD per '+qty(units)+' original units':'');
     const label=k=>esc(PlanImport.fields[k]||k);
     const terms=(ref,end)=>[ref && 'Quote '+esc(ref),end && 'Expires '+esc(end)].filter(Boolean).map(t=>'<small>'+t+'</small>').join('');
     const groupButtons=document.querySelectorAll('.return-summary button');
@@ -661,14 +755,14 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis)} ${esc(row.beforeSource)} ${esc(row.beforeBands)}${terms(row.beforeQuoteRef,row.beforeQuoteUntil)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}${terms(row.quoteRef,row.quoteUntil)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis,row.beforePriceUnits)} ${esc(row.beforeSource)} ${esc(row.beforeBands)}${terms(row.beforeQuoteRef,row.beforeQuoteUntil)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}${terms(row.quoteRef,row.quoteUntil)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+
           fields.filter(k=>old[k]!==row[k]).map(k=>k==='usageBasis'?
             `${label(k)} · ${basisLabel(old[k])} → ${basisLabel(row[k])}`:
-            `${label(k)} · ${reading(k,old[k],old.usageBasis)} → ${reading(k,row[k],row.usageBasis)}`).join('<br>'):
-          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${basisLabel(row.usageBasis)} · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
+            `${label(k)} · ${reading(k,old[k],old.usageBasis,old.priceUnits)} → ${reading(k,row[k],row.usageBasis,row.priceUnits)}`).join('<br>'):
+          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${basisLabel(row.usageBasis)} · ${qty(row.rate)} USD/${row.priceUnits?qty(row.priceUnits)+' units':'unit'} (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
         return `<div class="answer-line">${name}<div>${detail}${terms(row.quoteRef,row.quoteUntil)}${row.previousRate?.source==='manual'?'<small>Manual price held for review</small>':''}</div></div>`;
       }).join('');
       $('return-pages').hidden=items.length<=size;

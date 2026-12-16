@@ -230,7 +230,8 @@
       m.ids ??= new Map();
       const token=meter ? row.service+'|'+meter : '';
       if (!m.ids.has(token)) m.ids.set(token,id());
-      const valid=model.validateRow({...row,id:m.ids.get(token)});
+      const name=m.example?'Example · '+row.name:row.name;
+      const valid=model.validateRow({...row,name,id:m.ids.get(token)});
       rows.push({...valid,origin:`List line ${m.number}`});
       review.push({line:m.number,original:m.original,type:m.type,candidates:m.candidates,
         meter:meter || (needsUnit?'Confirm meter':row.unit),hint,needsUnit});

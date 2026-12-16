@@ -1,0 +1,84 @@
+"""Check the list examples on mobile, including the maximum-size draft."""
+
+import json
+from io import BytesIO
+
+import openpyxl
+
+
+def _use(pg, key, count, apply=True):
+    pg.select_option("#example-kind", key)
+    pg.focus("#try-list")
+    pg.keyboard.press("Enter")
+    assert pg.inner_text("#sheet-size").startswith(f"{count:,} Excel rows")
+    assert not pg.is_visible("#example-kind")
+    assert "Fictional inventory" in pg.inner_text("#example-guide")
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    if apply:
+        pg.focus("#example-usage")
+        pg.keyboard.press("Enter")
+        assert "Fictional usage applied" in pg.inner_text("#list-offer-note")
+        assert pg.is_hidden("#example-usage")
+
+
+def _rows(pg, download, read_only=False):
+    book = openpyxl.load_workbook(BytesIO(download(pg, "#list-excel")), read_only=read_only)
+    table = book["Inventory"].iter_rows(min_row=5, values_only=True)
+    fields = next(table)
+    rows = [dict(zip(fields, row, strict=True)) for row in table]
+    book.close()
+    for row in rows:
+        assert row["Resource name"].startswith("Example · ")
+        assert row["USD per unit"] is None
+    return rows
+
+
+def run_starter_lists(new, upload, download, submit):
+    pg = new(390)
+    pg.click("#paste")
+    _use(pg, "jobs", 3)
+    jobs = _rows(pg, download)
+    assert [r["Monthly usage"] for r in jobs] == [300, None, 14]
+    assert [r["Quantity"] for r in jobs] == [1500, None, 10]
+    assert [r["Billing unit"] for r in jobs] == ["vCPU-second", "GB-second", "server-day"]
+    pg.fill("#pasted", "1500 Container Instances | eastus | Standard | vCPU-second")
+    assert pg.is_hidden("#example-guide") and pg.is_hidden("#try-list")
+    assert pg.inner_text("#sheet-size") == "1 Excel row"
+    workbook = openpyxl.load_workbook(BytesIO(download(pg, "#list-excel")))
+    assert workbook["Inventory"]["H6"].value is None
+    assert not workbook["Inventory"]["B6"].value.startswith("Example · ")
+    workbook.close()
+    pg.fill("#pasted", "")
+    _use(pg, "pushes", 2, apply=False)
+    assert pg.is_hidden("#example-usage")
+    hubs = _rows(pg, download)
+    assert [r["SKU"] for r in hubs] == ["Basic base charge", "Basic pushes"]
+    assert all(r["Quantity"] is None for r in hubs)
+    pg.click("#example-clear")
+    assert pg.input_value("#pasted") == "" and pg.is_disabled("#submit")
+    _use(pg, "logs", 3)
+    rows = _rows(pg, download)
+    assert [r["Monthly usage"] for r in rows] == [4, 8, 13]
+    assert all(r["Pricing group"] == "Example logs" for r in rows)
+    submit(pg)
+    saved = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert [r["Planner row ID"] for r in rows] == [r["id"] for r in saved]
+    assert pg.inner_text("#monthly") == "—"
+    pg.close()
+
+    pg = new(390)
+    pg.click("#paste")
+    _use(pg, "bulk", 10000)
+    rows = _rows(pg, download, read_only=True)
+    ids = [r["Planner row ID"] for r in rows]
+    assert len(set(ids)) == len(rows) == 10000
+    assert all(r["Monthly usage"] == 1 and r["Pricing group"] == "Example traffic" for r in rows)
+    submit(pg)
+    saved = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert [r["id"] for r in saved] == ids
+    assert all(r["rate"] is None and r["usage"] == 1 for r in saved)
+    assert pg.inner_text("#coverage-summary").startswith("1 open")
+    pg.click("#retail")
+    assert pg.locator("#retail-list details").count() == 1
+    pg.close()
+    print("All guided examples kept prices blank. The largest kept 10,000 Excel IDs and one query.")

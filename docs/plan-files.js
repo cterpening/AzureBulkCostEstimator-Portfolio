@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
+        for (const key of ["checkedAt", "validUntil", "quoteRef", "quoteUntil", "previousRate", "meterId", "matchedMeter", "primaryRegion", "priceUnits", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -46,7 +46,8 @@
   function basis(row) {
     return [row.service, row.region, row.sku, row.unit, row.meterId ?? null,
       row.matchedMeter ?? null, row.rate, row.checkedAt ?? null, row.validUntil ?? null,
-      ...(row.scope ? [row.scope, row.bands ?? null] : []), ...(row.primaryRegion ? [row.primaryRegion] : [])];
+      ...(row.scope ? [row.scope, row.bands ?? null] : []), ...(row.primaryRegion ? [row.primaryRegion] : []),
+      ...(row.priceUnits ? [row.priceUnits] : [])];
   }
 
   function consistentLookup(row, saved) {
@@ -59,6 +60,7 @@
       retail.checkScope(row);
       const rule = !row.meterId && retail.options(row.service,row.region).find(r => r.sku === row.sku && r.unit === row.unit);
       if (row.primaryRegion && !rule?.regionalPair) return false;
+      if (row.priceUnits !== rule?.priceUnits) return false;
       if ((row.rate === 0) !== !!rule?.freeFirst) return false;
       if (rule?.thresholds || row.bands) {
         if (!row.matchedMeter || !rule?.thresholds || !row.bands) return false;
@@ -87,12 +89,21 @@
       throw new Error("Invalid JSON. Open a plan saved by the planner.");
     }
     if (data?.version !== VERSION) throw new Error("Unsupported plan version. Expected version " + VERSION + ".");
+    // Check lookup dimensions before computing any amounts. A missing
+    // denominator can inflate a large charge beyond the plan limits. A
+    // temporary blank quantity lets us validate the evidence without
+    // multiplying by usage. The full row is validated by inputs below.
+    if (Array.isArray(data.project?.rows) && data.project.rows.length <= MAX_ROWS) {
+      data.project.rows = data.project.rows.map(row => {
+        if (row?.source !== "lookup") return row;
+        const evidence = model.validateRow({...row, quantity: null});
+        const saved = data.lookupBasis && Object.hasOwn(data.lookupBasis, row.id) ? data.lookupBasis[row.id] : null;
+        if (consistentLookup(evidence, saved)) return row;
+        const checked = model.reviewPrices({rows: [evidence]}, now).rows[0];
+        return model.holdPrice(row, checked.previousRate?.reason || "unverified");
+      });
+    }
     const project = model.reviewPrices(inputs(data.project), now);
-    project.rows = project.rows.map(row => {
-      if (row.source !== "lookup") return row;
-      const saved = data.lookupBasis && Object.hasOwn(data.lookupBasis, row.id) ? data.lookupBasis[row.id] : null;
-      return consistentLookup(row, saved) ? row : model.holdPrice(row, "unverified");
-    });
     if (data.baseline === null) return { project, baseline: null };
     try {
       return { project, baseline: inputs(data.baseline) };
@@ -257,7 +268,11 @@
       "Project", "Record", "ID", ...COLUMNS, "GrossUnits", "BilledUnits", "Status",
       "IncompleteRows", "MissingRates", "SampleRates"
     ];
-    if (current.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt)) {
+    const packed = row => row.priceUnits !== undefined;
+    const priorPacks = new Map(comparison?.before.rows.filter(packed).map(row => [row.id, row]));
+    if (current.rows.some(packed) || priorPacks.size) columns.push("LookupPriceUSD", "UnitsPerPrice");
+    if (priorPacks.size) columns.push("BaselineLookupPriceUSD", "BaselineUnitsPerPrice", "BaselineUnit");
+    if (current.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt) || priorPacks.size) {
       columns.push("RetailMeterID","MatchedMeterID","PriceCheckedUTC","OfferEndsUTC");
       if (current.rows.some(r=>r.primaryRegion)) columns.push("PrimaryMeterRegion");
     }
@@ -302,6 +317,19 @@
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
       };
       for (const column of COLUMNS) record[column] = row[INPUTS[column]];
+      // An hourly amount must never appear as a per-second rate, even
+      // for a removed row whose inputs come from the prior plan.
+      if (packed(row)) {
+        record.RateUSD = null;
+        record.LookupPriceUSD = row.rate;
+        record.UnitsPerPrice = row.priceUnits;
+      }
+      const prior = priorPacks.get(row.id);
+      if (prior) {
+        record.BaselineLookupPriceUSD = prior.rate;
+        record.BaselineUnitsPerPrice = prior.priceUnits;
+        record.BaselineUnit = prior.unit;
+      }
       if (kind !== "Removed") relatedFields(record, active.byId.get(row.id));
       if (change) {
         if (kind !== "Added") relatedFields(record, previous.byId.get(row.id), "Baseline");
@@ -360,6 +388,7 @@
     const rows = inputs(project).rows;
     const evidence=includeRates === true && rows.some(row=>row.source==="lookup" && row.checkedAt);
     const paired=evidence && rows.some(row=>row.primaryRegion);
+    const packed=evidence && rows.some(row=>row.priceUnits);
     const manualDate=includeRates === true && rows.some(row=>row.source==="manual" && row.checkedAt);
     const quoteColumns=offerColumn || includeRates===true && rows.some(row=>row.quoteRef || row.quoteUntil);
     const related=rows.some(row=>row.parentService);
@@ -368,6 +397,7 @@
     if (includeMeter) headers.push("Retail meter ID");
     if (evidence) headers.push("Matched meter ID","Lookup checked UTC","Offer ends UTC");
     if (paired) headers.push("Primary meter region");
+    if (packed) headers.push("Lookup price USD","Units per price");
     if (manualDate) headers.push("Manual entry UTC");
     if (related) headers.push("Parent service");
     if (scoped) headers.push("Pricing group","Additional tiers");
@@ -383,11 +413,12 @@
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
       const record=[row.name, row.service, row.region, row.sku, row.quantity, row.unit, row.usage,
-        row.included, rate, sample ? "sample" : rate === null ? null : row.source, row.id];
+        row.included, row.priceUnits ? null : rate, sample ? "sample" : rate === null ? null : row.source, row.id];
       if (includeMeter) record.push(row.meterId || "");
       if (evidence) record.push(...(row.source==="lookup" ?
         [row.matchedMeter || "",row.checkedAt || "",row.validUntil || ""] : ["","",""]));
       if (paired) record.push(row.primaryRegion || "");
+      if (packed) record.push(row.priceUnits ? rate : null, row.priceUnits ?? null);
       if (manualDate) record.push(row.source==="manual" ? row.checkedAt || "" : "");
       if (related) record.push(row.parentService || "");
       if (scoped) record.push(row.scope || "",rate !== null ? row.bands || "" : "");

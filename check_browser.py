@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 from check_allowances import run_allowances
 from check_alternate_units import run_alternate_units
+from check_analytics_usage import run_analytics_usage
 from check_avd import run_avd
 from check_bandwidth import run_bandwidth
 from check_bulk_offers import run_bulk_offers
@@ -41,7 +42,9 @@ from check_row_grants import run_row_grants
 from check_schedule_return import run_schedule_return
 from check_sheet import run_sheet
 from check_split_links import run_split_links
+from check_starter_lists import run_starter_lists
 from check_static_web import run_static_web
+from check_time_prices import run_time_prices
 from check_usage import run_usage
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
@@ -85,6 +88,9 @@ with sync_playwright() as p:
         return buffer.getvalue().encode()
 
     run_repricing(new, upload, download, submit)
+    run_time_prices(new, upload, download, submit)
+    run_starter_lists(new, upload, download, submit)
+    run_analytics_usage(new, upload, download, submit)
     run_usage(new, upload, download, submit)
     run_reviews(new, upload, download, submit)
     run_split_links(new, upload, download, submit)

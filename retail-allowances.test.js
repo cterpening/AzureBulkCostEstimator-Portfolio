@@ -100,18 +100,18 @@ function returned(rows, column, value) {
   return answers.apply(preview,[0],now);
 }
 
-test("Container Instances Windows software converts Global seconds to licensed vCPU-hours once",()=>{
+test("Container Instances Windows software converts regional seconds to licensed vCPU-hours once",()=>{
   const rule=rules.find(r=>r.service==="Container Instances" && r.unit==="licensed vCPU-hour");
   const row={...draft(rule,"windows",2.5,""),quantity:2};
   // 2 groups x 2.5 vCPU-hours x 3,600 seconds x a fictional $0.00001.
-  const meter={...item(rule,0,0.00001),armRegionName:"Global",skuName:"Standard",
+  const meter={...item(rule,0,0.00001),armRegionName:"eastus",skuName:"Standard",
     meterName:"Standard Windows Software Duration",unitOfMeasure:"1 Second"};
   const request=retail.request(row);
-  assert.equal(request.region,"Global");
-  assert.throws(()=>retail.request({...row,region:"eastus"}),/Global/);
+  assert.equal(request.region,"eastus");
+  assert.throws(()=>retail.request({...row,region:"Global"}),/region/);
   const quote=retail.read(row,JSON.stringify(page(meter)),now);
   assert.equal(quote.rate,0.036);
-  for (const patch of [{unitOfMeasure:"1 Hour"},{armRegionName:"eastus"},{meterName:"Standard vCPU Duration"}]) {
+  for (const patch of [{unitOfMeasure:"1 Hour"},{armRegionName:"Global"},{meterName:"Standard vCPU Duration"}]) {
     assert.throws(()=>retail.select(request,page({...meter,...patch}),checked,now));
   }
   const result=retail.select(request,page(meter),checked,now);

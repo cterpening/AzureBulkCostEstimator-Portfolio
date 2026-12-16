@@ -4,6 +4,8 @@
 
 [**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the total until every row has a billing unit, quantity, monthly usage and a unit rate, and each pricing group has consistent terms.
 
+In **Paste a list**, choose an **Example inventory** to explore mixed services, container jobs, monitoring, Notification Hubs or 10,000 Service Bus lines. Select **Try an example list**. Where offered, **Apply fictional usage** fills in example readings. Download Excel or review the rows before adding them to your plan. Examples start without prices.
+
 ## Calculate a bulk inventory
 
 1. [Paste your list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) or import Excel or CSV. Pick a default region for blanks if appropriate. Leave unknown quantities or prices empty.
@@ -22,7 +24,7 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 368 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 372 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 129 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
@@ -156,7 +158,7 @@ Each row represents one billable meter. Keep the actual quantity. Choose a **Usa
 
 - Gross units equal quantity × monthly usage for `each`. For `combined`, the planner uses the reading once, even when you edit the quantity.
 - Billed units = gross units minus the included units for that row, with a minimum of zero. A blank allowance defaults to zero. Allocate any shared allowance only once.
-- At a flat rate, monthly cost = billed units × USD per unit. Usage allows six decimal places and USD rates allow nine. Each independent line or pricing group rounds half up to the nearest cent before summing.
+- At a flat rate, monthly cost = billed units × price in USD ÷ units per price. A manual rate covers one billing unit. Usage allows six decimal places and USD rates allow nine. Each independent line or pricing group rounds half up to the nearest cent before summing.
 - Annual estimate = monthly cost × 12. Average daily cost = annual estimate ÷ 365.
 
 A blank input is unknown. Zero usage or an explicit zero price represents a confirmed zero charge. The priced subtotal covers only complete rows. A fully priced inventory can still omit related costs such as licensing, backups, transfers, discounts and tax.
@@ -197,6 +199,38 @@ Under **Review charges**, look for **Duplicate free allowance** on named groups 
 - **Confirm independent allowances** if every group qualifies separately. Give a non-sensitive reason. The check reopens when the group membership or billing details change. Keep the saved plan and row IDs when returning a priced sheet.
 - Different routes, regions and price schedules cannot be merged. Obtain an applicable quote if they share an allowance. Review partial allowances, different schedules and mixed groups manually. A group name alone cannot prove entitlement.
 
+### Enter billed seconds or server-days
+
+[Paste these rows](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) to try an example. Select **Add related charges** for memory and any eligible Windows software, then **Find retail rates**. Use an individual line or enter the monthly usage in the workbook.
+
+```text
+1500 Container Instances | eastus | Standard | vCPU-second
+10 Update Manager | Global | Arc after benefits | server-day
+```
+
+- **Container Instances** bills each group from image pull through termination. For a group running 150 seconds with 1.3 requested vCPUs and 2.15 GB, round up to 2 vCPUs and 2.2 GB. Use 300 vCPU-seconds per group. Enter 1,500 on the memory row and 330 GB-seconds each. The totals are 450,000 vCPU-seconds and 495,000 GB-seconds. Choose the same CPU and memory tier and region. Check [Windows software and Spot eligibility](https://azure.microsoft.com/en-us/pricing/details/container-instances/) separately.
+- **Update Manager** uses 31 server-days per monthly price. For ten eligible Arc servers connected and managed for 14 days apiece, enter 14 each or 140 combined. Count each eligible day once even with multiple updates. Check [Arc eligibility, schedules, assessments, licensing and Defender coverage](https://learn.microsoft.com/en-us/azure/update-manager/update-manager-faq) first.
+
+For a converted lookup, **Lookup price USD** holds the original rate and **Units per price** holds 3,600 or 31. Leave **USD per unit** blank. The planner multiplies billed usage by the original rate, divides once and rounds to cents. Give small jobs on one meter a common pricing group to round their combined cost once. To replace the lookup, use the editor or clear its evidence columns and enter a manual price for **one** second or day in the specified unit.
+
+### Share one monitoring allowance
+
+```text
+1 Application Insights | eastus | Analytics Logs PAYG (billing account) | GB | | April PAYG
+1 Monitor | eastus | Analytics Logs PAYG (billing account) | GB | | April PAYG
+1 Log Analytics | eastus | Analytics Logs PAYG (billing account) | GB | | April PAYG
+```
+
+Enter 4, 8 and 13 **distinct** billable decimal GB in the workspace region. One eligible billing account receives the [5 GB monthly PAYG allowance](https://azure.microsoft.com/en-us/pricing/details/monitor/) once, leaving 20 GB. If 13 GB already covers the other readings, remove the duplicates. **Review charges** asks about overlapping telemetry. Keep commitment tiers, Sentinel and other table plans separate. Check [interactive retention](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure) after the included days, and enter any long-term retention separately.
+
+### Price Notification Hubs by subscription and tier
+
+```text
+2 Notification Hubs | eastus | Basic base charge | namespace-month
+```
+
+Select **Additional pushes** before adding the list to your plan. Confirm the billable count of 2 namespaces on both rows. Enter 1 month each on the base row. For pushes choose **combined** usage and enter 14 if those namespaces delivered 5 and 9 million pushes. Use one pricing group for that subscription and tier. A single 10 million allowance leaves 4 million billable. Standard has its own allowance and a second paid band after 100 million. Check [namespace fees and add-ons](https://azure.microsoft.com/en-us/pricing/details/notification-hubs/) including zone redundancy and Private Link. Exclude any net excess already covered by the gross push schedule. Confirm Free limits and cross-region allocations separately.
+
 ### Estimate Service Bus and Relay
 
 Paste these lines into **Paste a list**. Use **Add related charges** to select the other meters you need.
@@ -230,7 +264,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 ### Check what the offer covers
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,233 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 116 have a lookup for the starting unit. Another 13 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,253 SKU and unit combinations for 122 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 120 have a lookup for the starting unit. Another 9 support another unit or a separate charge. For the other six, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. For example, a DocumentDB node quote should cover the selected tier and failover configuration. A NetApp Files pool priced per GiB-hour needs actual provisioned capacity by hour.
@@ -337,8 +371,8 @@ Enter 400 minutes on each row with zero included units. With [the eligible Autom
 - [Logic Apps](https://azure.microsoft.com/en-us/pricing/details/logic-apps/) Consumption uses the published 4,000 built-in actions per subscription each month. The planner pairs that grant with one paid API meter. Connector calls and retention have separate prices.
 - [Functions](https://azure.microsoft.com/en-us/pricing/details/functions/) uses two separate monthly groups for eligible apps in one paid subscription. On **Consumption** (Global), enter gross millions of executions and gross GB-seconds. The grants are 1 million executions and 400,000 GB-seconds. **Flex On Demand** uses regional meters and grants of 0.25 million executions and 100,000 GB-seconds. Flex Always Ready has no free grant. Account for baseline memory separately.
 - [Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/) Consumption requests exclude jobs. Use one group for the first 2 million eligible requests per subscription per month. With multiple billing regions, verify how the allowance is allocated and use separately confirmed net usage and rates to avoid restarting the grant. Check active and idle CPU and memory separately.
-- For [Container Instances](https://azure.microsoft.com/en-us/pricing/details/container-instances/) Standard, enter regional vCPU-hours and GB-hours. For Windows add the separate **Global** software meter in licensed vCPU-hours when applicable. The lookup converts the per-second price to an hourly price.
-- For [Analytics Logs](https://learn.microsoft.com/en-us/azure/azure-monitor/app/data-retention-privacy), confirm the billing account and eligible PAYG offer. Include workspace-based Application Insights data once. Use the Global meter only if it matches the bill.
+- The [seconds and server-days example](#enter-billed-seconds-or-server-days) covers exact hourly and monthly prices. Use the deployment region for Container Instances Windows software.
+- The [monitoring example](#share-one-monitoring-allowance) shares the PAYG grant across eligible telemetry. Use the workspace region for all three guides.
 
 ### Estimate OpenAI tokens
 

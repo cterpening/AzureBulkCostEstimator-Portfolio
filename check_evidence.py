@@ -108,7 +108,8 @@ def run_evidence(new, upload, download, submit):
             "id": f"meter-{index}",
             "name": f"Test {index}",
             "service": rule["service"],
-            "quantity": 1,
+            "quantity": rule.get("priceUnits", 1),
+            **({"priceUnits": rule["priceUnits"]} if rule.get("priceUnits") else {}),
             "region": rule.get("zone")
             or ("Global" if rule.get("global") is True else "eastus"),
             **(
@@ -154,7 +155,7 @@ def run_evidence(new, upload, download, submit):
     )
     pg.locator("#dialog-title", has_text="Open saved plan").wait_for()
     submit(pg)
-    # 5 million billable units at one nanodollar or 5,000 at one
+    # 5 million billable price packs at one nanodollar or 5,000 at one
     # microdollar for volume-limited schedules both give half a cent.
     assert pg.inner_text("#monthly") == f"${len(rows) / 100:.2f}"
     for fmt in ("csv", "xlsx"):
@@ -201,6 +202,7 @@ def run_evidence(new, upload, download, submit):
         r["matchedMeter"] for r in rows
     ]
     assert all(r["previousRate"]["checkedAt"] == checked for r in held)
+    assert [r["previousRate"].get("priceUnits") for r in held] == [r.get("priceUnits") for r in rows]
     pg.close()
     print(
         f"{len(rules)} offer rows and a custom ID retained nano-dollar rates and lookup evidence. Detached prices held."

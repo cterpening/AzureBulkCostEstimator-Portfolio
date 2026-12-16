@@ -55,7 +55,7 @@ test("two 4 GB readings consume one 5 GB grant unless split across different pri
   const before = model.calculate(plan(rows));
   assert.equal(before.total,0);
   const warning = {
-    key:JSON.stringify([logs.service,logs.sku,"GB"]),service:logs.service,meters:[logs.sku],
+    key:JSON.stringify(["Analytics Logs",logs.sku,"GB"]),service:"Analytics Logs",meters:[logs.sku],
     scopes:["August A","August B"],units:5,unit:"GB",scopeLabel:logs.allowanceScope,rowIds:["a","b"]
   };
   assert.deepEqual(risks(rows),[warning]);
@@ -74,23 +74,24 @@ test("every reviewed free-first rule reports one grant identity across multiple 
     const a = lookup(rule,"a","Scope A"), b = lookup(rule,"b","Scope B");
     const result = risks([a,b,{...a,id:"c",scope:"Scope C"}]);
     assert.equal(result.length,1,rule.service+" "+rule.sku);
+    const sharedService=rule.sku===logs.sku?"Analytics Logs":rule.service;
     assert.deepEqual(result[0],{
-      key:JSON.stringify([rule.service,rule.service==="Bandwidth"?"*":rule.sku,rule.unit]),
-      service:rule.service,meters:[rule.sku],scopes:["Scope A","Scope B","Scope C"],
+      key:JSON.stringify([sharedService,rule.service==="Bandwidth"?"*":rule.sku,rule.unit]),
+      service:sharedService,meters:[rule.sku],scopes:["Scope A","Scope B","Scope C"],
       units:rule.thresholds[0],unit:rule.unit,scopeLabel:rule.allowanceScope,rowIds:["a","b","c"]
     });
   }
 });
 
-test("only Internet egress shares one grant across the current SKU and unit combinations",()=>{
+test("only Internet egress and the three Analytics Logs guides share allowance identities",()=>{
   // In particular, Functions duration and execution counts, API Management
   // tiers, and the two 5 GB Network Watcher flow-log meters are independent.
   const rows = grants.map((rule,i)=>lookup(rule,"id-"+i,"Group "+i));
   const results = risks(rows);
-  assert.equal(results.length,1);
-  assert.equal(results[0].service,"Bandwidth");
-  assert.deepEqual(results[0].meters,routes.map(r=>r.sku));
-  const independent = rows.filter(row=>row.service!=="Bandwidth");
+  assert.equal(results.length,2);
+  assert.deepEqual(results.find(r=>r.service==="Bandwidth").meters,routes.map(r=>r.sku));
+  assert.equal(results.find(r=>r.service==="Analytics Logs").rowIds.length,3);
+  const independent = rows.filter(row=>row.service!=="Bandwidth" && row.sku!==logs.sku);
   assert.deepEqual(risks(independent),[]);
   const paired = independent.flatMap(r=>[r,{...r,id:r.id+"-2",scope:r.scope+" copy"}]);
   assert.equal(new Set(risks(paired).map(r=>r.key)).size,independent.length);
@@ -121,9 +122,9 @@ test("only fresh, verified free-tier schedules with positive usage can draw an a
   const a = lookup(logs,"a","Group A"), b = lookup(logs,"b","Group B");
   for (const patch of [
     {source:"sample"},{source:"manual"},{source:"missing",rate:null},{rate:0.1},{included:1},
-    {meterId:b.matchedMeter},{matchedMeter:undefined},{matchedMeter:"wrong"},{primaryRegion:"Global"},
+    {meterId:b.matchedMeter},{matchedMeter:undefined},{matchedMeter:"wrong"},{primaryRegion:"unverified"},
     {quantity:null},{usage:null},{usage:0},{scope:""},{scope:"   "},{scopeIssue:"Incomplete"},
-    {region:"eastus"},{sku:"Unknown"},{unit:"GB-day"},{bands:""},{bands:"5=0"},{bands:"4=1"},
+    {region:"Global"},{sku:"Unknown"},{unit:"GB-day"},{bands:""},{bands:"5=0"},{bands:"4=1"},
     {bands:"5=1 | 7=1"},{checkedAt:undefined},{checkedAt:iso(now+1)},{checkedAt:iso(now-day)},
     {validUntil:iso(now)}
   ]) assert.deepEqual(risks([a,{...b,...patch}]),[],JSON.stringify(patch));
@@ -135,7 +136,7 @@ test("only fresh, verified free-tier schedules with positive usage can draw an a
 test("an incomplete or inconsistent group cannot produce a duplicate grant warning",()=>{
   const a = lookup(logs,"a","Group A"), b = lookup(logs,"b","Group B");
   for (const patch of [
-    {source:"manual"},{service:"Other"},{region:"eastus"},{sku:"Other"},{unit:"GB-month"},
+    {source:"manual"},{service:"Other"},{region:"westus"},{sku:"Other"},{unit:"GB-month"},
     {bands:"5=0.5"},{matchedMeter:"11111111-1111-4111-8111-999999999999"},
     {usage:null},{checkedAt:iso(now-day)},{primaryRegion:"Global"}
   ]) {

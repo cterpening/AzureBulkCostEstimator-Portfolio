@@ -64,7 +64,7 @@
       caution:"Round requested memory up to 0.1 GB per group. Add any Windows software charge separately.",
       extras:Object.freeze([
         extra("Hourly container memory","GB-hour","Round up requested GB per container group to the next tenth before multiplying by billed seconds. Divide by 3,600 for GB-hours. Use the CPU offer’s tier and region."),
-        extra("Windows software","licensed vCPU-hour","For Windows groups only, check the Global software surcharge. Use the same billed vCPU-hours as compute and exclude any bundled license."),
+        extra("Windows software","licensed vCPU-hour","Check the regional software surcharge for Standard Windows groups only. Use the same billed vCPU-hours as compute and exclude any bundled license."),
         ...parts["Container Instances"].filter(m=>m.service==="Log Analytics")
       ])
     }),
@@ -212,13 +212,13 @@
 
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
-  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay"]);
+  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay","Notification Hubs","Monitor","Application Insights","Log Analytics"]);
   const sameTier = new Set([...sameRegion,"SignalR Service","Front Door","Managed Grafana","Logic Apps"]);
   function tierLinked(row) {
     return sameTier.has(row.service) || capacityGuides[row.service]?.unit===row.unit;
   }
   function companionSku(row,unit) {
-    if (row.meterId || !row.sku || unit==="licensed vCPU-hour") return "";
+    if (row.meterId || !row.sku) return "";
     // These selected starting SKUs have one named storage companion,
     // even when the storage meter uses a different API SKU.
     if (row.service==="DocumentDB" && row.sku==="M30" && row.unit==="node-hour" &&
@@ -233,6 +233,10 @@
       const retail=globalThis.PlanRetail || require("./plan-retail.js");
       const offers=retail.options(row.service);
       const parent=offers.find(r=>r.sku===row.sku && r.unit===row.unit);
+      if (parent && row.service==="Notification Hubs" &&
+          ["Private Link add-on month","zone add-on month"].includes(unit)) {
+        return offers.find(r=>r.unit===unit)?.sku || "";
+      }
       // Standard cool access has a separate API SKU. Do not infer its
       // eligibility for other service levels or encryption modes.
       const cool=row.service==="NetApp Files" && parent?.apiSku==="Standard" &&
@@ -254,9 +258,12 @@
   // A cross-service offer or a Standard hosting plan needs its own
   // location. Global Consumption usage says nothing about the host.
   function companionDefaults(row,meter) {
-    if (isBase(meter.label)) return {region:row.region,sku:meter.label===busBase?"Standard":"Hybrid Connections"};
+    if (isBase(meter.label)) {
+      const sku=meter.label===busBase?"Standard":meter.label===relayBase?"Hybrid Connections":companionSku(row,meter.unit);
+      return {region:row.region,sku};
+    }
     if (reviewerLicense(row,meter.service,meter.unit)) return {region:"",sku:"P2"};
-    if (meter.service || (row.service==="Container Instances" && meter.unit==="licensed vCPU-hour")) {
+    if (meter.service) {
       return {region:"",sku:""};
     }
     if (row.service==="Relay" && row.region==="Global" && meter.unit==="GB of total hybrid transfer") {
@@ -268,8 +275,11 @@
   }
 
   function matches(item, row) {
-    if (!row || item.retired || item.allowance || item.row.id===row.id || item.service!==row.service) return false;
+    if (!row || item.retired || item.allowance || item.overlap || item.row.id===row.id || item.service!==row.service) return false;
     const base=baseFor(item.row);
+    if (base===notificationBase && item.unit==="namespace-month") {
+      return row.unit===item.unit && row.sku===companionSku(item.row,item.unit) && row.region===item.row.region;
+    }
     if (base===busBase && item.unit==="subscription-hour") {
       return row.unit===item.unit && row.sku==="Standard" && row.region===item.row.region;
     }
@@ -278,6 +288,8 @@
         (row.sku==="Hybrid Connections (whole hours)" && row.unit==="listener-hour"));
     }
     if (item.unit!==row.unit) return false;
+    if (item.service==="Container Instances" && row.sku==="Standard Windows software" &&
+        (item.row.region!==row.region || ["Standard Spot","Confidential containers ACI"].includes(item.row.sku))) return false;
     if (reviewerLicense(item.row,item.service,item.unit)) return /^(?:(?:Microsoft )?Entra ID )?P2$/i.test(row.sku);
     if (["DocumentDB","Cosmos DB"].includes(item.row.service) && item.row.service===row.service &&
         item.row.region!==row.region) return false;
@@ -322,8 +334,11 @@
   // linked from the normal base checklist already has an owner. Otherwise
   // review its fixed cost once per group, never once per usage line.
   const busBase="Standard subscription base", relayBase="Hybrid Connections listeners";
-  const isBase=label=>label===busBase || label===relayBase;
+  const notificationBase="Notification Hubs namespace fee";
+  const isBase=label=>label===busBase || label===relayBase || label===notificationBase;
   function baseFor(row) {
+    if (row.service==="Notification Hubs" && row.unit==="million pushes" &&
+        (row.sku==="Basic pushes" || row.sku==="Standard pushes")) return notificationBase;
     if (row.service==="Service Bus" &&
         ((row.sku==="Standard operations" && row.unit==="million operations") ||
          (row.sku==="Standard brokered connections" && row.unit==="connection-month"))) return busBase;
@@ -341,7 +356,7 @@
     }
     if (!groups.size) return owners;
     for (const row of rows) {
-      if (!row.checks || !["Service Bus","Relay"].includes(row.service)) continue;
+      if (!row.checks || !["Service Bus","Relay","Notification Hubs"].includes(row.service)) continue;
       for (const meter of choices(row)) {
         const record=row.checks.find(check=>check?.label===meter.label);
         if (!record || record.owner!==stamp(row,meter.label)) continue;
@@ -357,14 +372,52 @@
       ids.sort();
       const first=byId.get(ids[0]), label=baseFor(first);
       const scope=first.scope ? "Group "+first.scope+" · "+ids.length.toLocaleString("en-US")+(ids.length===1?" row. ":" rows. ") : "";
-      const hint=scope+(label===busBase ?
+      const hint=scope+(label===notificationBase ?
+        "Check the base fee for every namespace using this tier. Link existing namespace-months or explain where they are billed. Check zone redundancy and Private Link separately." :
+        label===busBase ?
         "Check the Standard base fee once per Azure subscription. Link the subscription hours or explain where the fee is covered. Check both operations and connections." :
         "Transfer excludes the listener fee. Link the billed listener-months or listener-hours, or confirm where the fee is covered.");
       const token=fingerprint(JSON.stringify(ids.map(id=>stamp(byId.get(id),label))));
-      owners.set(first.id,{label,unit:label===busBase?"subscription-hour":"listener-month",hint,token});
+      const unit=label===notificationBase?"namespace-month":label===busBase?"subscription-hour":"listener-month";
+      owners.set(first.id,{label,unit,hint,token});
     }
     return owners;
   }
+  const overlapLabels=new Set(["Potential duplicate telemetry","Potential duplicate pushes"]);
+  function overlapChecks(rows) {
+    const groups=new Map(), owners=new Map();
+    for (const row of rows) {
+      if (!(row.usage>0)) continue;
+      let label, kind;
+      if (model.meterService(row)==="Analytics Logs") {
+        label="Potential duplicate telemetry";
+        kind=row.service;
+      } else if (row.service==="Notification Hubs" &&
+          (row.unit==="million excess pushes" || row.unit==="million pushes")) {
+        label="Potential duplicate pushes";
+        kind=row.unit;
+      } else continue;
+      const key=JSON.stringify([label,row.region]);
+      if (!groups.has(key)) groups.set(key,{label,kinds:new Set(),members:[]});
+      const group=groups.get(key);
+      group.kinds.add(kind);
+      group.members.push(row);
+    }
+    for (const {label,kinds,members} of groups.values()) {
+      if (kinds.size<2) continue;
+      members.sort((a,b)=>a.id<b.id?-1:1);
+      const first=members[0];
+      const token=fingerprint(JSON.stringify(members.map(row=>[stamp(row,label),row.usage,row.usageBasis])));
+      const count=members.length.toLocaleString("en-US");
+      const hint=label==="Potential duplicate telemetry" ?
+        "These "+count+" rows use the same ingestion meter under "+[...kinds].sort().join(", ")+
+        ". A workspace total can already include application telemetry. Keep only distinct GB. Sharing the allowance does not remove duplicate readings." :
+        "These "+count+" rows use both gross pushes and manually priced excess. The gross schedule already includes the paid excess. Remove any duplicate volume.";
+      owners.set(first.id,{label,unit:first.unit,overlap:true,token,hint});
+    }
+    return owners;
+  }
+
   // A repeated grant has one review, regardless of how many rows draw on
   // it. Attach the decision to a stable ID and sign every member's scope,
   // meter, applicable tiers and dated evidence. A renewed quote or lookup
@@ -473,12 +526,13 @@
   function inspect(rows,now=Date.now()) {
     const byId = new Map(rows.map(r=>[r.id,r]));
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
-    const grants=repeatedGrants(rows,byId,now), bases=baseChecks(rows,byId);
+    const grants=repeatedGrants(rows,byId,now), bases=baseChecks(rows,byId), overlaps=overlapChecks(rows);
     const result = {items:[], open:0, linked:0, excluded:0, total:0};
     for (const row of rows) {
       const grant=grants.get(row.id);
       const base=bases.get(row.id);
       let list=choices(row);
+      if (overlaps.has(row.id)) list=[overlaps.get(row.id),...list];
       if (base) list=[base,...list];
       if (grant) list=[grant,...list];
       const checks = row.checks===undefined ? [] : validate(row.checks,row.id);
@@ -486,6 +540,10 @@
         const {label,unit,hint} = meter;
         const item = {row, label, unit, service:meter.service||row.service, hint,
           state:"open", detail:"Confirm whether this charge applies."};
+        if (meter.overlap) {
+          item.overlap=true;
+          item.detail="Remove duplicate usage or confirm distinct readings.";
+        }
         if (meter.allowance) {
           item.allowance=meter.allowance;
           if (meter.allowance.individualIds) item.token=meter.token;
@@ -495,6 +553,7 @@
         if (check) {
           Object.assign(item,decisionFields(check));
           if (check.owner!==(meter.token||stamp(row,label))) item.detail="The original quantity or billing details changed. Review again.";
+          else if (meter.overlap && !check.reason) item.detail="Confirm distinct readings.";
           else if (meter.allowance && !check.reason) item.detail="Confirm the billing scopes again.";
           else if (check.reason) {
             item.state="excluded";
@@ -508,7 +567,7 @@
       for (const record of checks) {
         // Group decisions are inactive once the allowance overlap is gone
         // or a linked base covers the group. Tokens bind them to their members.
-        if (isGrant(record.label) || isBase(record.label) || list.some(c=>c.label===record.label)) continue;
+        if (isGrant(record.label) || isBase(record.label) || overlapLabels.has(record.label) || list.some(c=>c.label===record.label)) continue;
         result.items.push({row,label:record.label,unit:"",service:"",retired:true,
           ...decisionFields(record),state:"open",hint:"Clear this old decision. Review any existing charge separately.",
           detail:"This charge is no longer in the selected guide."});
@@ -526,7 +585,7 @@
     if (byId.size!==rows.length) throw Error("Duplicate row IDs.");
     const changed = new Map(), added = [], seen = new Set();
     const ids = new Set(byId.keys());
-    let grants, bases;
+    let grants, bases, overlaps;
     for (const change of changes) {
       const {id,label,link,links,reason,add,reset}=change;
       const row=byId.get(id);
@@ -540,13 +599,16 @@
       }
       if (isGrant(label)) grants??=repeatedGrants(rows,byId,now);
       if (isBase(label)) bases??=baseChecks(rows,byId);
-      const meter=isGrant(label) ? grants.get(id) : isBase(label) ? bases.get(id) : choices(row).find(m=>m.label===label);
+      if (overlapLabels.has(label)) overlaps??=overlapChecks(rows);
+      const meter=isGrant(label) ? grants.get(id) : isBase(label) ? bases.get(id) :
+        overlapLabels.has(label) ? overlaps.get(id) : choices(row).find(m=>m.label===label);
       const prior=changed.get(id)||row;
       const checks=(prior.checks||[]).filter(c=>c.label!==label);
       if (reset) {
         if (!prior.checks?.some(c=>c.label===label)) throw Error("No existing decision to clear.");
       } else {
         if (!meter || meter.label!==label) throw Error("Choose a related charge from the current guide.");
+        if (meter.overlap && reason===undefined) throw Error("Confirm distinct usage with a reason.");
         if (meter.allowance && reason===undefined) throw Error("Confirm separate allowances with a reason or combine compatible groups.");
         const record={label,owner:meter.token||stamp(row,label)};
         if (reason!==undefined) record.reason=reason;

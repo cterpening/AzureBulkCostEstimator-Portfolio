@@ -11,6 +11,7 @@
   };
   const evidenceFields = {
     matchedMeter: "Matched meter ID", primaryRegion: "Primary meter region", checkedAt: "Lookup checked UTC",
+    lookupPrice: "Lookup price USD", priceUnits: "Units per price",
     validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers",
     quoteRef:"Quote reference", quoteUntil:"Quote expires UTC", checks: "Related decisions"
   };
@@ -35,6 +36,7 @@
     const names = new Set(headerCells.map(normalize));
     // A removed ID column must not silently turn a return into an append.
     return names.has(normalize(headings.id)) || names.has(normalize(evidenceFields.checks)) ||
+      names.has(normalize(evidenceFields.lookupPrice)) || names.has(normalize(evidenceFields.priceUnits)) ||
       Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" ||
         field === "scope" || names.has(normalize(heading)) ||
         (field === "usage" && (names.has(normalize(monthlyUsage)) || names.has(normalize(usageBasis)))));
@@ -94,6 +96,20 @@
     if (source && !["sample", "lookup", "manual", "missing"].includes(source)) {
       throw new Error("Rate source must be manual, lookup, sample or missing.");
     }
+    // A pack amount is a copied lookup even when the source cell is
+    // cleared. Never offer it as a replacement for a per-unit quote.
+    const { lookupPrice, priceUnits, manualAt, parentService, bands, checks, quoteRef, quoteUntil, ...lookupEvidence } = evidence;
+    if (lookupPrice !== undefined || priceUnits !== undefined) {
+      if (values.rate !== undefined || bands || manualAt || (source && source !== "lookup")) {
+        throw Error("For a manual USD per unit rate, clear Lookup price USD, Units per price and the other lookup details first.");
+      }
+      if (!lookupPrice || !priceUnits || !model.numericSyntax("rate", lookupPrice) || Number(lookupPrice) <= 0 ||
+          !model.numericSyntax("quantity", priceUnits) || !Number.isSafeInteger(Number(priceUnits)) || Number(priceUnits) < 2) {
+        throw Error("Keep the original positive Lookup price USD and whole Units per price together, or clear both.");
+      }
+      values.rate = Number(lookupPrice);
+      lookupEvidence.priceUnits = Number(priceUnits);
+    }
     if (values.rate === undefined) delete values.source;
     else {
       // Reject before comparing a copied lookup or recording its price
@@ -102,7 +118,6 @@
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    const { manualAt, parentService, bands, checks, quoteRef, quoteUntil, ...lookupEvidence } = evidence;
     if ((quoteRef || quoteUntil) && (values.rate === undefined || values.source !== "manual" ||
         source === "lookup" || Object.keys(lookupEvidence).length)) {
       throw Error("Quote terms need a manual USD rate with no copied lookup details.");
@@ -151,6 +166,7 @@
     delete row.validUntil;
     delete row.matchedMeter;
     delete row.primaryRegion;
+    delete row.priceUnits;
     delete row.bands;
     delete row.quoteRef;
     delete row.quoteUntil;
@@ -209,7 +225,8 @@
             (!source && (row?.source === "lookup" || row?.previousRate?.source === "lookup")));
         if (copiedLookup) {
           if (quoteRef || quoteUntil) throw Error("Set Rate source to manual for a new quote.");
-          if (row?.source !== "lookup" || row.rate !== values.rate || row.bands !== bands || meterChanges.length) heldLookups.add(id);
+          if (row?.source !== "lookup" || row.rate !== values.rate || row.bands !== bands ||
+              row.priceUnits !== lookupEvidence.priceUnits || meterChanges.length) heldLookups.add(id);
           replaceRate(candidate, null, "missing");
           candidate.previousRate = { rate: values.rate, source: "lookup", reason: "imported", ...(bands ? { bands } : {}), ...lookupEvidence };
           delete values.rate;
@@ -291,7 +308,7 @@
           if (before === after && !reconfirm) {
             const sameSource = !source || source === row.source || incoming.source === row.source;
             if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands &&
-                incoming.quoteRef === row.quoteRef && incoming.quoteUntil === row.quoteUntil)) continue;
+                incoming.priceUnits === row.priceUnits && incoming.quoteRef === row.quoteRef && incoming.quoteUntil === row.quoteUntil)) continue;
           }
           const billingConflict = differentMeter && numbers.has(field);
           // Reimporting a sheet must not silently reinstate a held price.
@@ -313,6 +330,7 @@
             }
             if (field === "rate") {
               if (row.bands) conflict.beforeBands = row.bands;
+              if (row.priceUnits) conflict.beforePriceUnits = row.priceUnits;
               if (incoming.bands) conflict.afterBands = incoming.bands;
               conflict.beforeSource = row.source;
               conflict.afterSource = incoming.source;

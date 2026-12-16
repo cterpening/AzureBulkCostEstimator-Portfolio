@@ -20,9 +20,9 @@
     'Sum active replica seconds multiplied by allocated vCPUs across revisions for one app.',
     'Check idle CPU, memory, requests and any shared monthly grants separately.',seconds);
   add(compute,'Container Instances',['Container Instance','ACI','Container groups','Microsoft.ContainerInstance/containerGroups'],
-    'container-instances','vCPU-second','CPU duration','Container groups','vCPU-seconds per group',
-    'Multiply the billable vCPUs requested by each group by the seconds it runs, including restarts.',
-    'Separate memory and any OS surcharge. Check rounding for the requested cores.',seconds);
+    'container-instances','vCPU-second','Standard','Container groups','vCPU-seconds per group',
+    'Round requested vCPUs up to whole cores for each group. Multiply by running seconds including image pull and restarts.',
+    'Include memory and check Windows software separately. Hourly lookup prices cover 3,600 seconds.',seconds);
   add(compute,'Batch',['Batch account','Microsoft.Batch/batchAccounts'],
     'batch','node-hour','Pool VM','Pool nodes','Hours per node',
     'Check the pool allocation history for each VM size. Include idle allocated hours.',
@@ -84,9 +84,9 @@
     'Count servers enrolled in the quoted management offering and check eligible months per server.',
     'Verify benefits and included management features before adding separate charges.');
   add(operations,'Update Manager',['Azure Update Management','Patch management'],
-    'azure-update-management-center','server-day','Arc-enabled server','Arc-enabled servers','Billable days per server',
-    'Check the days each enrolled server was connected and managed. Use the daily rate for this unit.',
-    'Check which servers are covered by other licenses or management benefits.',
+    'azure-update-management-center','server-day','Arc after benefits','Arc-enabled servers','Billable days per server',
+    'Count each connected day with a patch, assessment or schedule association once per eligible Arc server. The monthly lookup covers 31 server-days.',
+    'Exclude Azure VMs and verify ESU, licensing and Defender coverage. Plan 2 through a security connector can still incur charges.',
     [['7 days',7],['30 days',30]]);
   add(operations,'Azure Migrate',['Migrate','Azure Catalyst','Catalyst'],
     'azure-migrate','instance-month','Extended server replication','Replicating servers','Billable months per server',

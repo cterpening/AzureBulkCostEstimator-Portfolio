@@ -28,7 +28,9 @@
   const backups = meter("Excess backup storage", "GB-month of backup",
     "Use automated backup storage above the included amount. Split by redundancy and exclude long-term retention.");
   const retention = meter("Additional log retention", "GB-month retained",
-    "Average the GB retained beyond the included period. Split interactive and long-term retention by table.");
+    "Use long-term GB-months beyond interactive retention. Exclude data covered by another row or a Sentinel data lake.");
+  const interactive = meter("Interactive log retention", "GB-month of interactive retention",
+    "Use billed interactive GB-months beyond the included period. Analytics tables typically include 31 days and Application Insights data includes 90. Exclude long-term storage and avoid repeating workspace charges.");
   const exportLogs = meter("Log data export", "GB exported",
     "Use exported bytes from workspace export rules. Exclude direct diagnostic settings and duplicate workspace rows.");
   const capacity = meter("Gateway capacity", "capacity unit-hour",
@@ -77,7 +79,9 @@
     ],
     "Container Instances": [
       meter("Container group memory", "GB-second",
-        "Round each group’s requested GB up to the next tenth and multiply by its running seconds. Check any Windows software surcharge."),
+        "Round each group’s requested GB up to the next tenth and multiply by its running seconds. Keep the same tier and region as CPU."),
+      meter("Windows software by second", "licensed vCPU-second",
+        "For Standard Windows groups only use the same billed vCPU-seconds as CPU. Use the deployment region. Exclude Linux, Spot and confidential groups."),
       logs
     ],
     "Container Registry": [
@@ -159,9 +163,9 @@
       meter("Brokered connections", "connection-month",
         "Sum the hourly peak concurrent brokered connections for the subscription and divide by 730. Use the gross total before the 1,000 included connections. Give connections and operations separate monthly groups.")
     ],
-    "Log Analytics": [retention, exportLogs],
-    "Monitor": [retention, exportLogs],
-    "Application Insights": [retention],
+    "Log Analytics": [retention, interactive, exportLogs],
+    "Monitor": [retention, interactive, exportLogs],
+    "Application Insights": [retention, interactive],
     "Application Gateway": [capacity, address, logs],
     "Application Gateway for Containers": [
       meter("Frontends", "frontend-hour",

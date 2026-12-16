@@ -3,8 +3,8 @@
   // Product and meter filters only. No rates or free allowances bundled.
   // https://azure.microsoft.com/en-us/pricing/details/container-apps/
   const rules=[];
-  function add(service,sku,unit,apiService,product,apiSku,meter,apiUnit,global=false) {
-    rules.push(Object.freeze({service,sku,unit,apiService,product,apiSku,meter,apiUnit,global}));
+  function add(service,sku,unit,apiService,product,apiSku,meter,apiUnit,global=false,options={}) {
+    rules.push(Object.freeze({service,sku,unit,apiService,product,apiSku,meter,apiUnit,global,...options}));
   }
   const apps='Azure Container Apps';
   for(const state of ['Active','Idle']) {
@@ -14,12 +14,13 @@
     }
   }
   // Container Instances bills elapsed seconds but exposes hourly retail
-  // prices. Keep the quoted hourly units instead of rounding a division.
+  // prices. retail-allowances.js also accepts native elapsed seconds.
   // https://azure.microsoft.com/en-us/pricing/details/container-instances/
   const aci='Container Instances';
   for (const sku of ['Standard','Confidential containers ACI']) {
     add(aci,sku,'vCPU-hour',aci,aci,sku,sku+' vCPU Duration','1 Hour');
-    add(aci,sku,'GB-hour',aci,aci,sku,sku+' Memory Duration','1 GB Hour');
+    add(aci,sku,'GB-hour',aci,aci,sku,sku+' Memory Duration','1 GB Hour',false,
+      sku==='Standard'?{siblingUnit:'1 GB Second'}:{});
   }
   // Use the explicit Global billing region for these primary meters only.
   // https://azure.microsoft.com/en-us/pricing/details/container-registry/
