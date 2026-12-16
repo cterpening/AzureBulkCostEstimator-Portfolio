@@ -380,11 +380,16 @@ Choose the model version, deployment and billed context band. Even Global Standa
 
 The 31 built-in combinations cover three roles each. For unlisted models, batch, provisioned capacity or separately billed [cache writes](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching), use a verified quote and add any separate meters. Keep different deployments and context bands on distinct rows.
 
-### One query in the browser
+### Review one or several prices in the browser
 
-1. Expand a group, open the Microsoft query and paste the entire fresh JSON response. Choose **Review this price**. Check the product, meter, region, unit scale and price before selecting it. **Apply rates** updates the matching unpriced rows. Previously priced rows are skipped.
-2. For individual edits, choose **Microsoft retail offer** in the charge editor or enter the exact SKU from the **Retail offers** worksheet. Check any unit change and re-enter usage and allowance in that unit. For example, the Container Instances hourly CPU offer needs billed vCPU-seconds divided by 3,600. Do not multiply seconds by an hourly price.
-3. For a meter outside the built-in list, use its GUID in **Retail meter ID**. In a paste, this is the optional fifth field after service, region, SKU and unit. Match the service, API SKU name and API billing unit exactly. The lookup sends only the region and meter ID. Use the exact ARM region, or literal `Global` for a global billing meter. Check the actual deployment region separately.
+1. Expand a group, open the Microsoft query and paste the entire fresh JSON response. Choose **Review this price** for one query.
+2. To check several prices together, paste a response in each group before reviewing. For example, paste the CPU and memory responses for 10,000 container rows, then choose **Review 2 pasted prices** below the list. The count includes responses on other pages and outside your current filter.
+3. Check the product, meter, region, unit scale and price for each match. **Needs review** lists missing and rejected responses. **Back to requests** keeps the pasted text while the dialog stays open. Rechecking a response preserves its original entry time. To replace an expired response, clear the field and paste a fresh response from Microsoft.
+4. Select the prices you verified. **Apply rates** updates the matching unpriced rows. Previously priced rows are skipped.
+
+For individual edits, choose **Microsoft retail offer** in the charge editor or enter the exact SKU from the **Retail offers** worksheet. Check any unit change and re-enter usage and allowance in that unit. For example, the Container Instances hourly CPU offer needs billed vCPU-seconds divided by 3,600. Do not multiply seconds by an hourly price.
+
+For a meter outside the built-in list, use its GUID in **Retail meter ID**. In a paste, this is the optional fifth field after service, region, SKU and unit. Match the service, API SKU name and API billing unit exactly. The lookup sends only the region and meter ID. Use the exact ARM region, or literal `Global` for a global billing meter. Check the actual deployment region separately.
 
 For the approved [Private Link](https://azure.microsoft.com/en-us/pricing/details/private-link/), [Traffic Manager](https://azure.microsoft.com/en-us/pricing/details/traffic-manager/) and [Azure DNS](https://azure.microsoft.com/en-us/pricing/details/dns/) graduated meters, enter a pricing group before lookup. The planner requires all expected breakpoints on the same primary meter. Use **Nonregional** only where the Retail offers tab specifies a blank API billing region. **Global** and **Zone 1** are distinct literal API values. Confirm the scope and region of your offer. For DNS, include all eligible public queries from the same subscription and review hosted zones separately.
 

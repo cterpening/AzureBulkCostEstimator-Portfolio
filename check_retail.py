@@ -86,6 +86,81 @@ def _editor(new, download, submit):
     pg.close()
 
 
+def _pasted_batch(pg):
+    # P10 covers three disks on two rows. P60 is on page two and costs $6.45.
+    # The existing manual quote contributes $2.25 throughout.
+    first = _response(_price(10))
+    second = _response(_price(60, 6.45))
+    assert pg.input_value("#retail-answer-0") == first
+    assert not pg.is_visible("#retail-pasted")
+    pg.click("#retail-next")
+    pg.click("#retail-list details:first-child summary")
+    pg.fill("#retail-answer-6", second)
+    assert pg.inner_text("#retail-pasted") == "Review 2 pasted prices"
+    pg.fill("#retail-search", "P60")
+    assert pg.input_value("#retail-answer-0") == second
+    assert "1 outside this filter" in pg.inner_text("#retail-summary")
+    pg.press("#retail-pasted", "Enter")
+    assert pg.is_hidden("#retail-pasted") and pg.is_hidden("#retail-paste-hint")
+    assert pg.locator("[data-price]").count() == 2
+    assert pg.is_disabled("#submit")
+    pg.check("#retail-all")
+    summary = pg.inner_text("#retail-summary")
+    assert "3 rows selected" in summary and "$21.45" in summary, summary
+    pg.click("#retail-reset")
+    assert pg.inner_text("#monthly") == "$2.25"
+    assert pg.input_value("#retail-answer-0") == first
+
+    # An ambiguous P10 stays in review without suppressing the valid P60.
+    pg.click("#retail-list details:first-child summary")
+    pg.fill("#retail-answer-0", _response(_price(10), _price(10, 8)))
+    pg.click("#retail-pasted")
+    assert pg.locator("[data-price]").count() == 1
+    pg.select_option("#retail-tab", "failed")
+    issues = pg.inner_text("#retail-list")
+    assert "No single flat rate" in issues and "No result returned" in issues, issues
+    pg.select_option("#retail-tab", "matched")
+    pg.check("#retail-all")
+    assert "$8.70" in pg.inner_text("#retail-summary")
+    pg.click("#retail-reset")
+    assert pg.inner_text("#monthly") == "$2.25"
+    pg.click("#retail-next")
+    assert pg.input_value("#retail-answer-6") == second
+    pg.click("#retail-prev")
+
+
+def _pasted_expiry(new, download, submit):
+    pg = _page(new, 390)
+    pg.click("#paste")
+    pg.fill("#pasted", "1 Managed Disks | eastus | P10 LRS\n1 Managed Disks | eastus | P15 LRS")
+    submit(pg)
+    pg.click("#retail")
+    for group in pg.locator("#retail-list summary").all():
+        group.click()
+    later = "2026-04-01T00:00:00Z"
+    pg.fill("#retail-answer-0", _response(dict(_price(10), effectiveEndDate=later)))
+    pg.clock.fast_forward(30_000)
+    pg.fill("#retail-answer-1", _response(dict(_price(15), effectiveEndDate=later)))
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    pg.click("#retail-pasted")
+    assert pg.locator("[data-price]").count() == 2
+    pg.click("#retail-reset")
+    # Rechecking cannot refresh an old response. Only the second one
+    # remains valid, with 30 seconds left on its own lookup clock.
+    pg.clock.fast_forward(86_370_000)
+    pg.click("#retail-pasted")
+    assert pg.locator("[data-price]").count() == 1
+    pg.select_option("#retail-tab", "failed")
+    assert "P10" in pg.inner_text("#retail-list") and "24 hours" in pg.inner_text("#retail-list")
+    pg.select_option("#retail-tab", "matched")
+    pg.check("#retail-all")
+    submit(pg)
+    rows = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert rows[0]["rate"] is None and rows[1]["rate"] == 4.25
+    assert rows[1]["checkedAt"] == "2026-03-02T11:00:30.000Z"
+    pg.close()
+
+
 def _batch(new, upload, download, submit):
     pg = _page(new, 1280)
     # Two unpriced P10 groups share a query. A third has an explicit quote.
@@ -165,6 +240,7 @@ def _batch(new, upload, download, submit):
     pg.check('[data-price="0"]')
     assert "$15.00" in pg.inner_text("#retail-summary")
     pg.click("#retail-reset")
+    _pasted_batch(pg)
     results = [
         {"request": meters[i], "checkedAt": CHECKED, "item": _price(size)}
         for i, size in enumerate(sizes)
@@ -230,6 +306,7 @@ def _batch(new, upload, download, submit):
 def run_retail(new, upload, download, submit):
     _editor(new, download, submit)
     _batch(new, upload, download, submit)
+    _pasted_expiry(new, download, submit)
     print(
         "Mobile and batch retail selection, request privacy, deduplication, scaling and expiry passed."
     )

@@ -73,6 +73,10 @@ private inventories, credentials and price data outside the repository.
   requests. [Check quoting instructions](check_quote_help.py) for the 15
   starting units without a built-in match. Verify 1,253 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
+- [x] [Review several pasted prices together](check_retail.py). Keep each
+  response with its query and entry time across pages, searches and retries.
+  Retain partial matches, require explicit selection and leave expired or
+  ambiguous charges unpriced. Test two prices entered 30 seconds apart.
 - [x] [Filter price groups on mobile](check_price_search.py) by region,
   service, SKU or individual row. Download only matching queries and
   apply 5,000 selected prices out of a 10,000-row synthetic inventory.

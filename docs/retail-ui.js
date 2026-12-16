@@ -172,7 +172,7 @@
           <input type="file" id="retail-file" accept=".json,application/json" hidden>
         </div>
         <details><summary>How to look up one price or a batch</summary>
-          <p>For one query, expand a group below, open Microsoft and paste the complete response. For a batch, use the local helper.</p>
+          <p>Expand each group you need. Open Microsoft and paste its complete response into that group. Review one price or all pasted prices together. For many queries, use the local helper.</p>
           <p>For graduated rates, name the pricing group in the editor or Bulk edit. Check discounts, free grants and extra charges separately.</p>
           <ol>
             <li>Download your requests and the <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer">estimator code</a>. Extract it, then put the requests file next to <code>lookup-prices.js</code>.</li>
@@ -184,6 +184,7 @@
       </div>
       <label class="inline" id="retail-all-wrap" hidden><input type="checkbox" id="retail-all">Select all matching prices across pages, including VM compute offers</label>
       <button class="text-button" type="button" id="retail-none" hidden>Clear all selections</button>
+      <small id="retail-paste-hint" hidden>Paste into two or more groups to review prices together. Each response stays with its query across pages and filters.</small>
       <div id="retail-list"></div>
       <div id="retail-pages" class="bar table-end">
         <span id="retail-range"></span><div class="row">
@@ -191,6 +192,7 @@
           <button type="button" id="retail-next" aria-label="Next price groups">›</button>
         </div>
       </div>
+      <button type="button" class="btn sheet-action" id="retail-pasted" hidden aria-describedby="retail-summary"></button>
       <div class="preview-box" id="retail-summary" role="status"></div>`,
       'Apply rates',()=>{
         const rows=api.apply(current().rows,[...selected]);
@@ -198,6 +200,16 @@
         commitRows(rows);
         toast(`Applied retail prices to ${qty(count)} rows`);
       },true,summary);
+    function pasteStatus() {
+      const readyToPaste=tab==='ready' && ready.length>1;
+      $('retail-paste-hint').hidden=!readyToPaste;
+      $('retail-pasted').hidden=!readyToPaste || pasted.size<2;
+      if (!readyToPaste || !pasted.size) return;
+      text('retail-pasted',`Review ${qty(pasted.size)} pasted prices`);
+      const outside=visible===ready?0:pasted.size-visible.filter(g=>pasted.has(g)).length;
+      const hidden=outside?` · ${qty(outside)} outside this filter`:'';
+      text('retail-summary',`${qty(pasted.size)} of ${qty(ready.length)} responses entered across all pages${hidden}. Check each match before applying.`);
+    }
     function summary(recalculate=true) {
       const matches=tab==='matched'?visible.filter(g=>selected.has(g)):[];
       $('retail-all').disabled=!visible.length;
@@ -211,10 +223,12 @@
       }
       if (!results) {
         text('retail-summary',ready.length?'Lookup results are valid for up to 24 hours. Open only fresh responses.':'Choose an offer for matching rows, edit a charge or enter a quote. No prices will be added without review.');
-        return;
       }
+      pasteStatus();
+      if (!results) return;
       if (!selected.size) {
-        text('retail-summary',results.matched.length?'Select the exact offers you verified. Other rows stay unchanged.':'No verified matches. Review the messages above.');
+        const remaining=results.failures.length?` ${qty(results.failures.length)} ${results.failures.length===1?'query needs':'queries need'} review.`:'';
+        text('retail-summary',results.matched.length?'Select the exact offers you verified. Other rows stay unchanged.'+remaining:'No verified matches. Review the messages above.');
         return;
       }
       // Searching and paging change visibility only. Reprice on a selection
@@ -272,7 +286,7 @@
           r.sku===group.req.sku && r.unit===group.req.unit);
         const note=vm && group.req.service==='Virtual Desktop'?api.desktopNote:rule?.usageNote || api.allowance(rule);
         const notice=note?'<small>'+esc(note)+'</small>':'';
-        if(!results) return `<details class="retail-group"><summary>${title}</summary>${notice}
+        if(!results) return `<details class="retail-group"><summary>${title}<small data-paste-note${pasted.has(group)?'':' hidden'}>Response entered</small></summary>${notice}
           <p>${vm?'On-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
           ${rule?.regionalPair?'<small>'+esc(PlannerUI.pairGuidance)+'</small>':''}
           <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>
@@ -287,7 +301,7 @@
           <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;
       }).join('')||'<p>No groups in this view.</p>';
       for(const box of $('retail-list').querySelectorAll('[data-answer]')) {
-        box.value=pasted.get(items[Number(box.dataset.answer)])||'';
+        box.value=pasted.get(items[Number(box.dataset.answer)])?.value||'';
       }
       summary(recalculate);
     }
@@ -329,19 +343,43 @@
     $('retail-list').oninput=e=>{
       if (e.target.dataset.answer===undefined) return;
       const group=visible[Number(e.target.dataset.answer)];
-      if (e.target.value) pasted.set(group,e.target.value); else pasted.delete(group);
+      const value=e.target.value;
+      // Browsing, editing and rechecking a response cannot restart its expiry.
+      if (value.trim()) pasted.set(group,{value,checkedAt:pasted.get(group)?.checkedAt||new Date().toISOString()});
+      else pasted.delete(group);
+      e.target.closest('details').querySelector('[data-paste-note]').hidden=!pasted.has(group);
+      error();
+      summary(false);
     };
+    function readPrice(group) {
+      const {value,checkedAt}=pasted.get(group)||{};
+      if(!value || value.length>262144) throw Error('Paste a complete Microsoft price response up to 256 KiB.');
+      let page;
+      try {page=JSON.parse(value);}
+      catch {throw Error('Paste the complete JSON from the Microsoft query.');}
+      return api.select(group.req,page,checkedAt);
+    }
+    function reviewPrices(entries) {
+      update(api.preview(current().rows,{kind:api.resultsKind,results:entries}));
+      $('retail-tab').focus();
+    }
+    click('retail-pasted',()=>{
+      if(tab!=='ready' || pasted.size<2) return;
+      // Preserve plan order, including answers on other pages and outside the current filter.
+      const entries=[];
+      for(const group of ready) if(pasted.has(group)) {
+        try {entries.push(readPrice(group));}
+        catch(err) {entries.push({request:group.req,error:err.message});}
+      }
+      try {reviewPrices(entries);} catch(err) {error(err.message);}
+    });
     $('retail-list').onclick=e=>{
       const {fix,read,choose}=e.target.dataset;
       if(choose!==undefined) return chooseOffer(visible[Number(choose)]);
       if(fix!==undefined) return PlanEntry.show(visible[Number(fix)].rows[0].id);
       if(read===undefined) return;
-      try {
-        const text=$('retail-answer-'+read).value;
-        if(!text || text.length>262144) throw Error('Paste a complete Microsoft price response up to 256 KiB.');
-        const result=api.select(visible[Number(read)].req,JSON.parse(text),new Date().toISOString());
-        update(api.preview(current().rows,{kind:api.resultsKind,results:[result]}));
-      } catch(err) {error(err instanceof SyntaxError?'Paste the complete JSON from the Microsoft query.':err.message);}
+      try {reviewPrices([readPrice(visible[Number(read)])]);}
+      catch(err) {error(err.message);}
     };
     $('retail-list').onchange=e=>{
       const i=e.target.dataset.price;
