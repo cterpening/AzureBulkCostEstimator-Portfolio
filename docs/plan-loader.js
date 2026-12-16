@@ -32,6 +32,10 @@
             <option value="language">Language features sharing one price</option>
             <option value="vault">Key Vault operations and active keys</option>
             <option value="registry">Registry storage and builds</option>
+            <option value="recovery">Recovery across two US regions</option>
+            <option value="workflow">Workflow and shared blob storage</option>
+            <option value="documents">Document extraction and model tokens</option>
+            <option value="domain">Domain replica and load balancing</option>
             <option value="vpn">VPN gateways and extra connections</option>
             <option value="wan">Virtual WAN and ExpressRoute scale</option>
             <option value="hours">Policies and integration accounts</option>
@@ -95,13 +99,13 @@
           return mapSheet({sheets:['Clipboard'],read:async()=>records},'Clipboard',++serial);
         }
         const plan=current();
-        const {rows}=PlanSheet.build(draft,choices,selected,id,$('list-region').value.trim());
+        const {rows}=buildList();
         setPlan({...plan,rows:plan.rows.concat(rows)},undefined,true);
       },true);
     click('list-excel',()=>{
       try {
         error();
-        const sheet=PlanSheet.inventory(PlanSheet.build(draft,choices,selected,id,$('list-region').value.trim()));
+        const sheet=PlanSheet.inventory(buildList());
         const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides,PlanRetail);
         if(data.length>25*1024*1024) throw Error('This workbook exceeds 25 MiB. Split your list to keep each workbook importable.');
         download('azure-import.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -633,6 +637,30 @@
         readings:[15,2.5,2,3,1],
         hint:'One Premium vault has 150,000 ordinary and 25,000 advanced key operations. Count two renewal requests and three scheduled rotations separately. Check each of 260 active HSM versions for one billing period. The first 250 and next 10 fall into different bands.'
       },
+      workflow:{
+        lines:'1 Logic Apps | eastus | Standard plan | vCPU-hour\n1 Logic Apps | eastus | Standard plan | GiB-hour\n1 Logic Apps | eastus | Workflow blobs GPv2 Hot LRS | GB-month of workflow storage | | Example capacity\n1 Logic Apps | eastus | Workflow blobs GPv2 Hot LRS write | 10K storage operations\n1 Blob Storage | eastus | GPv2 Hot LRS | GB-month | | Example capacity',
+        readings:[720,2520,500,120,51000],
+        links:[['Standard plan memory',1],['Workflow storage',2],['Storage operations',3]],
+        hint:'One Standard plan uses 1 vCPU and 3.5 GiB for 720 hours. It writes 1.2 million times. Its 500 GB-months share one account with 51,000 GB-months of other data. The first 51,200 use one rate and 300 use the next. Check that the other reading excludes workflow data.'
+      },
+      documents:{
+        lines:'1 AI Content Understanding | eastus | Basic document extraction | 1K pages\n1 AI Content Understanding | eastus | Standard contextualization | million context tokens\n1 AI Content Understanding | eastus | gpt-4.1-mini 2025-04-14 Global Standard | million model input tokens\n1 AI Content Understanding | eastus | gpt-4.1-mini 2025-04-14 Global Standard | million cached model input tokens\n1 AI Content Understanding | eastus | gpt-4.1-mini 2025-04-14 Global Standard | million model output tokens',
+        readings:[1,1,3,1,0.5],
+        links:[['Context processing',1],['Generative model input',2],['Cached model input',3],['Generative model output',4]],
+        hint:'The analyzer processes 1,000 pages and one million context tokens. Of four million model input tokens, one million are cache reads. Enter three million uncached, one million cached and half a million output. Check for any existing OpenAI charges.'
+      },
+      domain:{
+        lines:'1 Entra Domain Services | eastus | Standard | domain-hour\n1 Load Balancer | Global | Standard first 5 rules | rule bundle-hour\n1 Load Balancer | Global | Standard | GB processed',
+        readings:[720,720,340],
+        links:[['Standard load balancer bundle',1],['Load balancer traffic',2]],
+        hint:'One replica set with two controllers runs for 720 hours. Its Standard balancer has three billable rules throughout the month, so count one bundle for 720 hours. Enter 340 GB of total processing. Check public IPs and outbound bandwidth separately.'
+      },
+      recovery:{
+        lines:'1 Site Recovery | Global | VM replicated to Azure after its first 31 days | instance-month\n1 Blob Storage | eastus | GPv2 Hot LRS read | 10K replication operations\n1 Blob Storage | eastus | GPv2 Hot LRS write | 10K replication operations\n1 Bandwidth | eastus | Different region within the same continent | GB inter-region outbound',
+        readings:[2.5,30,150,625],confirmRecovery:true,
+        links:[['Replication transactions',1,2],['Replication egress',3]],
+        hint:'One group has 2 paid VMs all month and a third for 15 of 30 days after its first 31 days. That averages 2.5 paid instances. Link 300,000 cache reads and 1,500,000 writes as split transactions. Link 625 compressed GB from East US to West US as egress. Check disks, snapshots and failover separately.'
+      },
       registry:{
         lines:'1 Container Registry | Global | Standard | day\n1 Container Registry | Global | Excess registry storage | GB-day\n1 Container Registry | Global | Shared build tasks | CPU-second | | Example builds',
         readings:[30,45,12000],
@@ -680,6 +708,20 @@
       }
     };
     let example=null;
+    // Attach the example's known relationships only after the user chooses
+    // its fictional usage. Separate charges selected by the user take priority.
+    function buildList() {
+      const list=PlanSheet.build(draft,choices,selected,id,$('list-region').value.trim());
+      if (!example?.applied || !example.links || example.lines!==$('pasted').value ||
+          list.rows.length!==example.readings.length ||
+          !list.rows.every((r,i)=>draft.matches[i].example && r.usage===example.readings[i] &&
+            r.usageBasis!=='combined' && ['quantity','service','sku','region','unit','scope'].every(k=>r[k]===draft.rows[i][k]))) return list;
+      const decisions=example.links.map(([label,...indices])=>{
+        const targets=indices.map(i=>list.rows[i].id);
+        return {id:list.rows[0].id,label,...(targets.length===1?{link:targets[0]}:{links:targets})};
+      });
+      return {...list,rows:PlanReview.apply(list.rows,decisions)};
+    }
     click('try-list',()=>{
       if ($('pasted').value.trim() || $('paste-kind').value!=='list') return;
       const item=examples[$('example-kind').value];
@@ -689,7 +731,8 @@
       if (item.extras) selected.set(item.extras[0],new Set(item.extras.slice(1)));
       $('pasted').value=lines;
       text('example-hint',item.hint);
-      text('example-usage',item.confirmPolicies?'Confirm 3 policies and apply fictional usage':'Apply fictional usage');
+      text('example-usage',item.confirmRecovery?'Confirm 1 group, apply usage and link charges':
+        item.links?'Apply fictional usage and link charges':item.confirmPolicies?'Confirm 3 policies and apply fictional usage':'Apply fictional usage');
       review();
       $('pasted').focus();
     });
@@ -700,6 +743,11 @@
         // of an example in the user's inventory.
         const next={...draft,matches:draft.matches.map(m=>({...m}))};
         let count=0;
+        if (example.confirmRecovery) {
+          const {row,inputCount,confirmedCount}=resolved(0);
+          if (row.service!=='Site Recovery' || row.unit!=='instance-month' || inputCount!==1) throw Error('Review the changed replication group before setting usage.');
+          if (!confirmedCount) PlanSheet.confirmCounts(next,choices,fallbackRegion,0);
+        }
         if (example.confirmPolicies) {
           const {row,inputCount,confirmedCount}=resolved(0);
           if (row.service!=='Firewall Manager' || row.unit!=='policy-hour' || inputCount!==3) throw Error('Review the changed policy line before setting usage.');
@@ -710,8 +758,10 @@
         }
         if (count!==next.matches.length) throw Error('Check the lines before setting usage.');
         draft=next;
+        example.applied=true;
         showMatches();
-        text('list-offer-note','Fictional usage applied to '+qty(count)+' lines. Review before pricing.');
+        const note=example.links?' Related charges link only on the unchanged example.':'';
+        text('list-offer-note','Fictional usage applied to '+qty(count)+' lines.'+note+' Review before pricing.');
         $('list-excel').focus();
       } catch(e) { error(e.message); }
     });

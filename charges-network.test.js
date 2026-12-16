@@ -48,7 +48,8 @@ test("each guide in these categories has a reviewed starting offer or existing c
       assert.deepEqual(Object.keys(extra).sort(), service ? ["hint","label","service","unit"] : ["hint","label","unit"]);
       if (service) {
         assert.notEqual(service, name);
-        assert.equal(unit, profiles[service].unit, key);
+        assert.ok(unit===profiles[service].unit ||
+          require("./docs/plan-retail.js").options(service).some(r=>r.unit===unit),key);
       }
       for (const field of [label, unit, hint]) assert.doesNotMatch(field, /^[=+@-]|[\p{Cc}\p{Cf}]|\$|\bUSD\b/u);
     }

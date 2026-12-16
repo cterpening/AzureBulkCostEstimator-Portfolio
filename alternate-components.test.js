@@ -117,9 +117,9 @@ test("Logic Apps Standard prices CPU and memory once and keeps storage and conne
   assert.ok(review.inspect(priced.rows).open>0);
   const old=paste([consumption],picked([["Logic Apps","Standard plan CPU","Standard plan memory"]]));
   assert.ok(old.slice(1).every(r=>r.region==="" && r.sku===""));
-  assert.equal(review.choices(old[1]).length,0);
+  assert.deepEqual(review.choices(old[1]).map(m=>m.label),["Workflow storage","Storage operations","Integration account"]);
   assert.equal(review.inspect(old).linked,2);
-  assert.equal(review.inspect(old).total,review.choices(old[0]).length);
+  assert.equal(review.inspect(old).total,review.choices(old[0]).length+3);
   assert.equal(review.choices(old[0]).some(m=>m.unit==="10K storage operations"),false);
 });
 

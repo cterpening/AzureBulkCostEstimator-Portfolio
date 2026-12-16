@@ -30,8 +30,8 @@
   // only explicitly shared, identical API schedules for the same region.
   function requestKey(r) {
     const rule=!r.meterId && pricingRule(r);
-    return rule?.sharedVolume ? tuple(r.region,r.service,rule.sharedVolume,rule.apiService,
-      rule.product,rule.productId,rule.apiSku,rule.meter,rule.apiUnit,rule.thresholds) : key(r);
+    return rule?.sharedVolume ? tuple(r.region,rule.sharedVolume,rule.apiService,
+      rule.product,rule.productId,rule.apiSku,rule.meter,rule.apiUnit,rule.thresholds,rule.primaryProduct,rule.multiplier) : key(r);
   }
   const signature=r=>tuple(r.service,r.sku,r.unit);
   for(const rule of rules) {
@@ -75,6 +75,10 @@
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
   });
   function quoteAdvice({service,unit,meterId,sku}) {
+    if (!meterId && service==="Bandwidth" && unit==="GB inter-region outbound" &&
+        sku!=="Different region within the same continent") {
+      return "Confirm the source region and a destination on the same continent, or use a verified route quote. Keep Internet and peering charges separate.";
+    }
     if (!meterId && service==="Table Storage") {
       if (unit==="GB-month" && sku==="Account Encrypted RA-GRS") return "The API and public pricing table disagree on account-key RA-GRS storage. Use a verified quote.";
       if (unit==="10K transactions" && /RA-GZRS (batch )?write$/.test(sku)) return "The API lacks a named RA-GZRS write meter in checked regions. Use a verified quote.";
@@ -122,6 +126,9 @@
     // A primary price can exist in a preview location or disagree with
     // Microsoft's public table. Require an independently checked location
     // for the guides that record these exceptions.
+    if (rule?.allowedRegions && !rule.allowedRegions.includes(region)) {
+      throw Error('No verified public price for this source region. Use a verified quote for the route.');
+    }
     if (rule?.blockedRegions && !(region==='Global' && rule.global==='also')) {
       const loc=(globalThis.PlanRegions || require('./plan-regions.js')).find(region);
       if (!loc || loc.code!==region || rule.blockedRegions.includes(region)) {
@@ -139,7 +146,7 @@
     // Some primary DNS meters use an explicitly empty API region.
     // Only the curated Nonregional label can request that exact value.
     const fields={armRegionName:req.region==='Nonregional'?'':req.region,priceType:'Consumption'};
-    let regionalPair=false, partner='Global', sharedSku;
+    let regionalPair=false, partner='Global', sharedSku, primaryProduct;
     if (req.meterId) fields.meterId=model.meterId(req.meterId);
     else {
       const target=request(req);
@@ -148,14 +155,16 @@
       regionalPair=rule.regionalPair===true;
       partner=rule.pairRegion||partner;
       sharedSku=rule.sharedSku;
+      primaryProduct=rule.primaryProduct;
       Object.assign(fields,{serviceName:rule.apiService,productName:rule.product,skuName:rule.apiSku,meterName:rule.meter});
     }
     const out=new URL('https://prices.azure.com/api/retail/prices');
     out.searchParams.set('api-version','2023-01-01-preview');
     out.searchParams.set('currencyCode',"'USD'");
-    if (!regionalPair) out.searchParams.set('meterRegion',"'primary'");
+    if (!regionalPair && !primaryProduct) out.searchParams.set('meterRegion',"'primary'");
     out.searchParams.set('$filter',Object.entries(fields).map(([k,v])=>{
       const clause=`${k} eq '${v.replaceAll("'","''")}'`;
+      if (primaryProduct && k==='productName') return "("+clause+" or productName eq '"+primaryProduct.name.replaceAll("'","''")+"')";
       if (sharedSku && k==='armRegionName') return "("+clause+" or armRegionName eq 'Global')";
       if (sharedSku && k==='skuName') {
         return "(("+clause+" and armRegionName eq '"+req.region+"') or (skuName eq '"+sharedSku+"' and isPrimaryMeterRegion eq true))";
@@ -396,6 +405,17 @@
     if (fetched>now || now-fetched>=86400000) throw Error('Refresh the lookup. Results must be less than 24 hours old.');
     const paired=regionalItem!==undefined, rule=!req.meterId && pricingRule(req);
     const shared=paired && rule?.sharedSku;
+    const alias=paired && rule?.primaryProduct;
+    // Some GPv2 operations share a primary with the Blob Storage product in
+    // the same location. Pin both product identities and every other field.
+    if (alias) {
+      if (regionalItem?.armRegionName!==req.region || regionalItem.isPrimaryMeterRegion!==false ||
+          regionalItem.productName!==rule.product || regionalItem.productId!==rule.productId ||
+          pairFields.some(k=>k!=='productName' && k!=='productId' && regionalItem[k]!==item?.[k])) {
+        throw Error('The requested product must match the shared primary meter, price, region and validity period.');
+      }
+      return primaryPrice(req,item,req.region,checkedAt,fetched,now,minimum,undefined,alias);
+    }
     if (paired && (!rule?.regionalPair ||
         regionalItem?.armRegionName!==req.region || regionalItem.isPrimaryMeterRegion!==false ||
         (shared && regionalItem.skuName!==rule.apiSku) ||
@@ -409,7 +429,7 @@
     if (paired && region!==req.region) quote.primaryRegion=region;
     return quote;
   }
-  function primaryPrice(req,item,region,checkedAt,fetched,now,minimum,shared) {
+  function primaryPrice(req,item,region,checkedAt,fetched,now,minimum,shared,alias) {
     if (!item || item.armRegionName!==region || item.type!=='Consumption' ||
         item.currencyCode!=='USD' || item.isPrimaryMeterRegion!==true || item.reservationTerm!=null ||
         item.tierMinimumUnits!==minimum || item.retailPrice!==item.unitPrice ||
@@ -428,9 +448,9 @@
     } else if (linux(req)) {
       // Use the same positive Linux PAYG match as the individual VM editor.
       catalog.readQuote(JSON.stringify(envelope(item)),req.region,vmSize(req),fetched);
-    } else if(item.serviceName!==rule.apiService || item.productName!==rule.product ||
+    } else if(item.serviceName!==rule.apiService || item.productName!==(alias?.name || rule.product) ||
       item.skuName!==(shared || rule.apiSku) || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit ||
-      (rule.productId && rule.productId!==item.productId) || (rule.armSkuName && rule.armSkuName!==item.armSkuName)) {
+      (rule.productId && (alias?.id || rule.productId)!==item.productId) || (rule.armSkuName && rule.armSkuName!==item.armSkuName)) {
       throw Error('Product, SKU, meter or billing unit differs from the requested offer.');
     }
     // The explicitly free measurement offer still requires both matching
@@ -515,7 +535,21 @@
       return false;
     }) : page.Items;
     let candidates=records.filter(row=>row?.isPrimaryMeterRegion!==false);
-    if (schedule?.sharedSku && records.some(r=>r?.skuName===schedule.sharedSku)) {
+    if (schedule?.primaryProduct) {
+      const local=records.filter(r=>r?.productName===schedule.product);
+      const primary=records.filter(r=>r?.productName===schedule.primaryProduct.name);
+      const count=1+apiStarts(schedule).length;
+      if (local.length!==count || local.length+primary.length!==records.length ||
+          primary.length && primary.length!==count) {
+        throw Error('Expected a complete requested product and a single matching primary schedule.');
+      }
+      if (primary.length) {
+        local.sort((a,b)=>a.tierMinimumUnits-b.tierMinimumUnits);
+        regionalItem=local[0];
+        if (count>1) regionalTiers=local.slice(1);
+        candidates=primary;
+      } else candidates=local;
+    } else if (schedule?.sharedSku && records.some(r=>r?.skuName===schedule.sharedSku)) {
       // The AZ connection record points to a shared primary meter. Some
       // regions also return an unrelated Global primary. Check it before
       // accepting the single primary for the selected gateway's ID.
@@ -566,7 +600,10 @@
         candidates=local;
       }
     } else if (!linux(req) && candidates.length!==records.length) {
-      const same=['meterId','armRegionName','armSkuName','type','currencyCode','reservationTerm',
+      // The SQL primary can supersede a differently priced secondary.
+      // Storage copies must also agree on price, product IDs and dates.
+      const same=schedule?.apiService==='Storage' ? ['armRegionName',...pairFields] :
+        ['meterId','armRegionName','armSkuName','type','currencyCode','reservationTerm',
         'tierMinimumUnits',...dimensions];
       for (const row of records) {
         if (row?.isPrimaryMeterRegion===false && !candidates.some(primary=>
@@ -668,7 +705,7 @@
     model.calculate({name:'Price preview',budget:null,rows:next});
     return next;
   }
-  globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,desktopNote,desktopSize,options,request,url,groups,makeRequests,
+  globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,desktopNote,desktopSize,options,pricingRule,request,url,groups,makeRequests,
     alternatives,assignOffer,canAssign,quoteAdvice,allowance,allowanceRisks,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

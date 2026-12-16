@@ -77,9 +77,19 @@
   // https://azure.microsoft.com/en-us/pricing/details/load-balancer/
   const lb = group("Load Balancer", "Load Balancer", "Load Balancer", true);
   for (const tier of ["Standard", "Global"]) {
-    lb(tier + " additional rules only", "rule-hour", tier, tier + " Overage LB Rules and Outbound Rules", "1/Hour");
+    lb(tier + " first 5 rules", "rule bundle-hour", tier, tier + " Included LB Rules and Outbound Rules", "1 Hour", {
+      productId:"DZH318Z0BNXH",
+      usageNote:"Count one bundle per balancer for each hour with any load-balancing or outbound rules. Ignore inbound NAT rules. Add only rules above five separately."
+    });
+    lb(tier + " additional rules only", "rule-hour", tier, tier + " Overage LB Rules and Outbound Rules", "1/Hour", {
+      productId:"DZH318Z0BNXH",
+      usageNote:"Count only rules beyond the first five per balancer in each hour. Exclude inbound NAT rules. Do not deduct the first five again."
+    });
   }
-  lb("Standard", "GB processed", "Standard", "Standard Data Processed", "1 GB");
+  lb("Standard", "GB processed", "Standard", "Standard Data Processed", "1 GB", {
+    productId:"DZH318Z0BNXH",
+    usageNote:"Sum inbound and outbound GB processed by the regional Standard balancer. Review separate outbound bandwidth charges."
+  });
 
   // https://azure.microsoft.com/en-us/pricing/details/private-link/
   // https://azure.microsoft.com/en-us/pricing/details/ip-addresses/
@@ -178,11 +188,26 @@
     {productId:"DZH318Z0DHT9",blockedRegions:unlisted});
 
   // https://azure.microsoft.com/en-us/pricing/details/microsoft-entra-ds/
-  const domain = group("Entra Domain Services", "Microsoft Entra Domain Services", "Microsoft Entra Domain Services", "also");
-  domain("Standard", "domain-hour", "Standard", "Standard User Forest", "1/Hour");
+  // https://learn.microsoft.com/en-us/entra/identity/domain-services/concepts-replica-sets
+  // check_domain_services_prices.py verifies each location against both
+  // the pricing page and the exact retail meter for this type of forest.
+  const domain = group("Entra Domain Services", "Microsoft Entra Domain Services", "Microsoft Entra Domain Services");
+  const unavailable = Object.freeze([
+    "australiacentral","australiacentral2","brazilsoutheast","denmarkeast","francesouth",
+    "germanynorth","koreasouth","newzealandnorth","norwayeast","norwaywest","polandcentral",
+    "qatarcentral","saudiarabiaeast","southafricawest","southeastasia3","swedencentral",
+    "switzerlandwest","uaecentral","ukwest"
+  ]);
+  const resourceUnavailable = Object.freeze([...unavailable,
+    "austriaeast","belgiumcentral","chilecentral","indiasouthcentral","malaysiawest","taiwannorth"
+  ]);
+  const managed = {productId:"DZH318Z0BQFM",regionalPair:true,blockedRegions:unavailable,
+    usageNote:"Count hourly deployment of each replica set in its own region. Include the original set once. Do not count the two domain controllers as separate sets."};
+  domain("Standard", "domain-hour", "Standard", "Standard User Forest", "1/Hour", managed);
   for (const sku of ["Enterprise", "Premium"]) {
-    domain(sku + " user forest", "domain-hour", sku, sku + " User Forest", "1/Hour");
-    domain(sku + " resource forest", "domain-hour", sku, sku + " Resource Forest", "1/Hour");
+    domain(sku + " user forest", "domain-hour", sku, sku + " User Forest", "1/Hour", managed);
+    domain(sku + " resource forest", "domain-hour", sku, sku + " Resource Forest", "1/Hour",
+      {...managed,blockedRegions:resourceUnavailable});
   }
 
   globalThis.RetailNetwork = Object.freeze(rules);

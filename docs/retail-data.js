@@ -107,7 +107,8 @@
   // https://learn.microsoft.com/en-us/azure/storage/common/storage-plan-manage-costs
   // https://azure.microsoft.com/en-us/pricing/details/storage/data-lake/
   // Keep flat-namespace GPv2 and Gen2 hierarchical accounts separate.
-  // Omit tiered hot capacity. Do not conflate iterative and regular calls.
+  // GPv2 Hot capacity uses a graduated schedule below. Gen2 Hot capacity
+  // still needs a quote. Do not conflate iterative and regular calls.
   const copies = ["LRS", "ZRS", "GRS", "GZRS", "RA-GRS", "RA-GZRS"];
   for (const lake of [false, true]) {
     const product = lake ? "Azure Data Lake Storage Gen2 Hierarchical Namespace" : "General Block Blob v2";
@@ -132,6 +133,35 @@
           storage(service, sku, "10K write operations", product, apiSku, `${label} Write Operations`, "10K");
         }
       }
+    }
+  }
+
+  // Cache transactions for Site Recovery and Azure Migrate use the actual
+  // GPv2 account's tier, redundancy and operation. Split reads from writes.
+  // https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-support-matrix
+  const primaryProduct=Object.freeze({name:"Blob Storage",id:"DZH318Z0BNZJ"});
+  const thresholds=Object.freeze([51200,512000]);
+  for (const copy of copies) {
+    const apiSku="Hot "+copy, meter=apiSku+" Data Stored";
+    add("Blob Storage","GPv2 "+apiSku,"GB-month","Storage","General Block Blob v2",apiSku,meter,"1 GB/Month",{
+      productId:"DZH318Z0BPH7",...(copy.includes("Z")?{}:{primaryProduct}),
+      thresholds,sharedVolume:meter,
+      usageNote:"Use average Hot flat-namespace GPv2 GB-months. Combine only distinct usage sharing the same schedule. Include workflow storage once. Check cache and replica locations separately."
+    });
+  }
+  for (const tier of ["Hot","Cool"]) for (const copy of ["LRS","ZRS"]) {
+    const apiSku=tier+" "+copy, sku="GPv2 "+apiSku;
+    const identity={productId:"DZH318Z0BPH7",...(copy==="LRS"?{primaryProduct}:{})};
+    for (const op of ["Read","Write"]) {
+      const meter=(op==="Read" && copy==="LRS"?tier:apiSku)+" "+op+" Operations";
+      const kind=op.toLowerCase();
+      if (copy==="LRS") {
+        add("Blob Storage",sku,"10K "+kind+" operations","Storage","General Block Blob v2",
+          apiSku,meter,"10K",identity);
+      }
+      add("Blob Storage",sku+" "+kind,"10K replication operations","Storage","General Block Blob v2",
+        apiSku,meter,"10K",{...identity,
+          usageNote:"Count only "+kind+" operations billed to the "+sku+" replication cache. Divide by 10,000. Use separate rows for reads and writes. Link existing Blob charges once and check capacity, retrieval and other operation types separately."});
     }
   }
 

@@ -88,11 +88,11 @@
     "Logic Apps":Object.freeze({
       unit:"vCPU-hour", quantity:"Standard plans", usage:"Provisioned vCPU-hours per plan",
       hint:"For a Workflow Service Plan, sum allocated vCPUs times hours across instances, including idle time. Count a shared plan once and add its memory separately.",
-      caution:"Standard includes built-in operations. Check managed connector calls and storage. Exclude any plan already billed under App Service Environment.",
+      caution:"Standard includes built-in operations. Check connectors and storage separately. Exclude plans already billed under App Service Environment.",
       extras:Object.freeze([
         ...parts["Logic Apps"].filter(m=>["GiB-hour","standard connector call","enterprise connector call"].includes(m.unit)),
-        extra("Workflow storage","GB-month of workflow storage","Use average GB of separately billed state and history. Split queues, blobs and tables by tier. Exclude existing storage rows."),
-        extra("Storage operations","10K storage operations","Group requests by storage service and operation class. For prices per 10,000, divide billed operations by 10,000. Avoid overlapping storage charges."),
+        extra("Workflow storage","GB-month of workflow storage","Enter separately billed GB-months per storage service, redundancy and tier. Check queue messages, tables, blobs and file shares. Link existing storage charges once. Quote other tiers, replication and transfer separately."),
+        extra("Storage operations","10K storage operations","Divide billed operations by 10,000 for each storage service and class. Check queues, tables, blobs and file shares. Include retries, split additional I/O and link existing costs once. Workflow runs cannot determine storage requests."),
         Object.freeze({label:"Integration account",service:"Integration Accounts",unit:"account-hour",
           hint:"Only for a separately provisioned account. Count account hours once across linked workflows and check the account tier."})
       ])
@@ -150,7 +150,14 @@
   function choices(row) {
     // A Standard CPU draft generated alongside the original Logic Apps
     // checks already has its memory and connectors reviewed by that parent.
-    if (row.service==="Logic Apps" && row.parentService===row.service && row.unit==="vCPU-hour") return [];
+    if (row.service==="Logic Apps" && row.parentService===row.service && row.unit==="vCPU-hour") {
+      return unitGuides["Logic Apps"].extras.filter(m=>!parts["Logic Apps"].includes(m));
+    }
+    // Entra already reviews the same balancer's bundle, data and IP.
+    // Preserve any earlier explicit child decisions when reopening a plan.
+    if (row.service==="Load Balancer" && row.parentService==="Entra Domain Services" && row.unit==="rule-hour") {
+      return parts[row.service].filter(m=>m.service==="Bandwidth" || row.checks?.some(c=>c.label===m.label));
+    }
     const alt=alternative(row);
     if (alt?.extras) return alt.extras;
     return Object.hasOwn(parts,row.service) && (services[row.service][0]===row.unit || alt) ? parts[row.service] : [];
@@ -226,7 +233,7 @@
 
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
-  const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay","Notification Hubs","Monitor","Application Insights","Log Analytics"]);
+  const sameRegion = new Set(["Blob Storage","Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay","Notification Hubs","Monitor","Application Insights","Log Analytics"]);
   const linkedGuides=new Set(["Container Registry","Elastic SAN","Table Storage","AI Language","Key Vault","Azure DevOps","PostgreSQL Flexible Server","Virtual WAN","VPN Gateway","Virtual Network Manager","Virtual Network Peering","Route Server","Traffic Manager","Defender for Cloud"]);
   function linkedOffer(row) {
     if (!linkedGuides.has(row.service) || row.meterId || !row.sku) return;
@@ -302,6 +309,13 @@
     return retail.options("OpenAI").some(r=>r.sku===row.sku && r.unit===row.unit) ? row.sku : "";
   }
 
+  function domainBalancer(row,service,unit) {
+    if (row.service!=="Entra Domain Services" || service!=="Load Balancer") return "";
+    if (unit==="rule bundle-hour") return "Standard first 5 rules";
+    if (unit==="rule-hour") return "Standard additional rules only";
+    if (unit==="GB processed") return "Standard";
+    return "";
+  }
   function reviewerLicense(row,service,unit) {
     return row.service==="Entra Workload ID" && service==="Entra ID" && unit==="user-month";
   }
@@ -312,6 +326,8 @@
       const sku=meter.label===protectionBase?"Network Protection (730 h)":meter.label===busBase?"Standard":meter.label===relayBase?"Hybrid Connections":companionSku(row,meter.unit);
       return {region:row.region,sku};
     }
+    const balancer=domainBalancer(row,meter.service,meter.unit);
+    if (balancer) return {region:"Global",sku:balancer};
     if (reviewerLicense(row,meter.service,meter.unit)) return {region:"",sku:"P2"};
     if (row.service==="Communication Services" && row.unit==="user-minute") {
       const globalUnit=["mixed recording minute","recorded participant-minute","caption minute"].includes(meter.unit);
@@ -339,12 +355,84 @@
     return {region:separateHost?"":row.region,sku:companionSku(row,meter.unit)};
   }
 
+  // A Content Understanding analyzer can reference an existing Foundry
+  // charge instead of adding the same model tokens to the estimate twice.
+  // Require both a supported deployment and the exact token role.
+  function linkedModelRole(item,row) {
+    if (row.meterId || item.row.meterId || item.row.service!==item.service ||
+        !row.region || row.region!==item.row.region) return false;
+    if (item.row.service==="OpenAI" && (item.row.sku!==row.sku ||
+        item.row.unit!=="million uncached input tokens")) return false;
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    const charge=retail.pricingRule(row);
+    const alias={service:item.service,sku:row.sku,unit:item.unit,region:row.region};
+    const target=retail.pricingRule(alias);
+    if (charge?.apiService!=="Foundry Models" || !target ||
+        ["apiService","product","apiSku","meter","apiUnit"].some(k=>charge[k]!==target[k])) return false;
+    // A price may exist outside the documented model deployment regions.
+    try { retail.request(alias); retail.request(row); } catch { return false; }
+    return true;
+  }
   function matches(item, row) {
     if (!row || item.retired || item.allowance || item.overlap || item.row.id===row.id) return false;
+    if ((item.row.service==="AI Content Understanding" && row.service==="OpenAI") ||
+        (item.row.service==="OpenAI" && row.service==="AI Content Understanding")) {
+      return linkedModelRole(item,row);
+    }
+    // Legacy recovery plans stored operations and egress under their
+    // parent service. Preserve those exact quotes and support split links
+    // to separately entered cache reads and writes without duplicating them.
+    if (item.row.service==="Blob Storage" && item.service==="Blob Storage" && row.service===item.service &&
+        row.unit==="10K replication operations" && ["10K read operations","10K write operations"].includes(item.unit)) {
+      const operation=item.unit.split(" ")[1];
+      return !row.meterId && !item.row.meterId && row.region===item.row.region &&
+        /^GPv2 (Hot|Cool) (LRS|ZRS)$/.test(item.row.sku) && row.sku===item.row.sku+" "+operation;
+    }
+    const replication=["Site Recovery","Azure Migrate"].includes(item.row.service);
+    if (replication && item.unit==="10K replication operations") {
+      if (row.service===item.row.service && row.unit===item.unit) return true;
+      if (row.service==="Blob Storage" && ["10K read operations","10K write operations"].includes(row.unit)) {
+        return !row.meterId && /^GPv2 (Hot|Cool) (LRS|ZRS)$/.test(row.sku);
+      }
+    }
+    if (item.row.service==="Site Recovery" && item.unit==="GB inter-region outbound" &&
+        row.service===item.row.service && row.unit===item.unit) return true;
+    if (item.row.service==="Bandwidth" && item.unit==="GB inter-region outbound" &&
+        item.row.region && row.region && item.row.region!==row.region) return false;
+    const balancer=domainBalancer(item.row,item.service,item.unit);
+    if (balancer) {
+      // Keep saved quotes using the original local units and links.
+      // New lookups must select the Standard regional balancer, never
+      // the distinct cross-region SKU that also bills in Global.
+      if (row.service===item.row.service && row.source!=="lookup" &&
+          (!row.region || row.region===item.row.region || row.region==="Global")) {
+        return item.unit==="rule bundle-hour" && row.unit===item.unit ||
+          item.unit==="GB processed" && row.unit==="GB load balanced";
+      }
+      if (row.service!==item.service || row.unit!==item.unit) return false;
+      if (row.source==="manual" && row.region===item.row.region &&
+          !/^(Global|Gateway)\b/i.test(row.sku)) return true;
+      return row.sku===balancer && row.region==="Global";
+    }
     // Previously the disk review linked to Managed Disks. Keep explicit
     // same-region links usable and avoid creating a second disk charge.
     const cassandra=item.row.service==="Managed Instance for Apache Cassandra";
     const linkedDisk=cassandra && item.unit==="disk-month" && row.service==="Managed Disks";
+    // A Standard plan may already have separate rows for its storage
+    // account. Link an explicit selection of the same charge type. Never
+    // count retrieved data, bandwidth or unrelated capacity as operations.
+    if (item.row.service==="Logic Apps" && item.row.unit==="vCPU-hour" &&
+        item.service==="Logic Apps" && row.service!=="Logic Apps") {
+      if (item.unit==="GB-month of workflow storage") {
+        return row.unit==="GB-month" && ["Queue Storage","Blob Storage","Table Storage"].includes(row.service) ||
+          row.service==="Azure Files" && row.unit==="GiB-month";
+      }
+      if (item.unit==="10K storage operations") {
+        return row.service==="Blob Storage" && ["10K read operations","10K write operations"].includes(row.unit) ||
+          row.service==="Queue Storage" && ["10K operations","10K Class 2 operations"].includes(row.unit) ||
+          row.service==="Table Storage" && row.unit==="10K transactions";
+      }
+    }
     if (item.service!==row.service && !linkedDisk) return false;
     if (cassandra && (linkedDisk || row.service===item.row.service) && row.region!==item.row.region) return false;
     if (item.row.service==="DDoS Protection" && row.region!==item.row.region) return false;
@@ -547,11 +635,22 @@
       token:fingerprint(JSON.stringify([stamp(row,sourceScope),ref,row.usage,row.usageBasis])),
       hint:"This summary combines different historical charges. Check the resource and price ID view for missing meters. Include separate forecast rows where needed, then explain which charges this estimate covers."};
   }
+  const domainOverlap="Potential duplicate load balancing";
   const dnsScope="DNS volume bands";
   const periodOverlap="Potential duplicate time";
   const firewallOverlap="Potential duplicate firewall";
   const languageOverlap="Shared language pricing";
-  const overlapLabels=new Set([languageOverlap,firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap]);
+  const meterOverlap="Potential duplicate meter";
+  const separateGuides=new Set(["Logic Apps","Blob Storage","Queue Storage","Table Storage",
+    "Azure Files","OpenAI","AI Content Understanding"]);
+  function sharedMeter(row) {
+    if (row.meterId || !row.sku || !separateGuides.has(row.service)) return;
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    const offer=retail.pricingRule(row);
+    if (!offer || !["Storage","Foundry Models"].includes(offer.apiService)) return;
+    return [row.region,offer.apiService,offer.product,offer.apiSku,offer.meter,offer.apiUnit];
+  }
+  const overlapLabels=new Set([meterOverlap,languageOverlap,firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap,domainOverlap]);
   // Both units can describe the same consumption. Keep distinct charges
   // (e.g. hot and cool capacity) in separate comparisons.
   const timeUnits=new Map([
@@ -576,7 +675,11 @@
     for (const row of rows) {
       if (!(row.usage>0)) continue;
       let label, kind;
-      if (row.service==="AI Language" && linkedOffer(row)?.sharedVolume) {
+      const meter=sharedMeter(row);
+      if (meter) {
+        label=meterOverlap;
+        kind=JSON.stringify([row.service,row.unit]);
+      } else if (row.service==="AI Language" && linkedOffer(row)?.sharedVolume) {
         label=languageOverlap;
         kind=JSON.stringify([!!linkedOffer(row).pooled,row.scope?.toLowerCase()||row.id]);
       } else if (row.service==="Firewall" && ["deployment-hour","GB processed"].includes(row.unit) ||
@@ -593,14 +696,21 @@
       } else if (row.service==="DNS" && ["zone-month","million queries"].includes(row.unit)) {
         label=dnsScope;
         kind=JSON.stringify([row.sku,row.region,row.scope?.toLowerCase()||row.id]);
+      } else if (row.service==="Entra Domain Services" && ["rule bundle-hour","GB load balanced"].includes(row.unit) ||
+          row.service==="Load Balancer" && ["rule bundle-hour","GB processed"].includes(row.unit) &&
+          !/^(Global|Gateway)\b/i.test(row.sku)) {
+        label=domainOverlap;
+        kind=row.service;
       } else if (timeUnits.get(row.service)?.some(pair=>pair.includes(row.unit))) {
         label=periodOverlap;
         kind=row.unit;
       } else continue;
-      const key=label===firewallOverlap ?
+      const key=meter ? JSON.stringify([label,...meter]) : label===firewallOverlap ?
         JSON.stringify([label,row.region,row.unit.startsWith("GB")?"traffic":"deployment"]) :
         label===periodOverlap ?
         JSON.stringify([label,row.service,row.region,timeUnits.get(row.service).findIndex(pair=>pair.includes(row.unit))]) :
+        label===domainOverlap ?
+        JSON.stringify([label,row.unit.startsWith("GB")?"traffic":"bundle"]) :
         JSON.stringify([label,label===dnsScope?row.unit:row.region]);
       if (!groups.has(key)) groups.set(key,{label,kinds:new Set(),members:[]});
       const group=groups.get(key);
@@ -613,7 +723,9 @@
       const first=members[0];
       const token=fingerprint(JSON.stringify(members.map(row=>[stamp(row,label),row.usage,row.usageBasis])));
       const count=members.length.toLocaleString("en-US");
-      const hint=label===languageOverlap ?
+      const hint=label===meterOverlap ?
+        "These "+count+" rows use the same "+sharedMeter(first)[4]+" meter under different guides or units. Link an existing charge instead of adding a second copy. Confirm separate resources or disjoint usage periods." :
+        label===languageOverlap ?
         "These "+count+" rows use one Standard text meter. Combine features billed together in a single monthly group. Check that a pooled count does not already include an individual feature." :
         label===firewallOverlap ?
         "These "+count+" rows include standalone Firewall and Virtual WAN secured hub charges in the same region. Check that the same firewall hours or processed GB are not billed twice." :
@@ -624,6 +736,8 @@
         "These "+count+" rows use separate DNS prices or groups. Check that they represent independent billing scopes. "+
         (first.unit==="zone-month"?"Repeating the first 25 zones can overstate the cost. Verify mixed public and private billing or use a quote.":
           "Query bands apply across the subscription. Combine the same public offer and use a quote for mixed rates.") :
+        label===domainOverlap ?
+        "These "+count+" rows include a previous Entra Domain Services charge and a separate Load Balancer charge. Keep the same bundle hours or processed GB only once. Confirm distinct balancers or periods." :
         label==="Potential duplicate telemetry" ?
         "These "+count+" rows use the same ingestion meter under "+[...kinds].sort().join(", ")+
         ". A workspace total can already include application telemetry. Keep only distinct GB. Sharing the allowance does not remove duplicate readings." :

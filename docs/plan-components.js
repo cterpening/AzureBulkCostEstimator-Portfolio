@@ -1,6 +1,6 @@
 // Optional charges for the starting meters in PlanServices. Each guide links
 // to its Microsoft pricing page. A cross-service charge uses the other guide's
-// exact starting unit. Qualify similar units within a service so that bulk
+// exact billing unit. Qualify similar units within a service so that bulk
 // editing a storage rate, for example, cannot overwrite a backup rate.
 (() => {
   "use strict";
@@ -183,8 +183,10 @@
       address, egress
     ],
     "Load Balancer": [
+      meter("First five rules", "rule bundle-hour",
+        "Count one bundle per balancer-hour with any load-balancing or outbound rules. Skip inbound NAT rules. Exclude bundles already covered by a quote."),
       meter("Data processing", "GB processed",
-        "Use processed GB for the selected tier. Exclude traffic already bundled with the rule price."),
+        "Count inbound and outbound GB processed by the regional tier. Global cross-region forwarding adds no second processing charge."),
       address, egress
     ],
     "Firewall": [

@@ -116,7 +116,7 @@ function report(project, baseline, api = files) {
 
 test("the Node and browser APIs load the same sample project", () => {
   assert.equal(globalThis.PlanFiles, files);
-  const browser = { TextEncoder };
+  const browser = { TextEncoder, PlanRetail:require("./docs/plan-retail.js") };
   for (const file of [
     "plan-model", "plan-files", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps",
     "plan-services", "retail-extras", "charges-apps", "charges-data", "charges-network", "plan-components", "plan-review"

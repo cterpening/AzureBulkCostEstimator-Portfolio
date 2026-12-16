@@ -32,6 +32,26 @@
     }));
   }
 
+  // The primary API meter identifies only the source. The explicit SKU
+  // confirms a different region on the same continent. Only include source
+  // regions reconciled with Microsoft's intra-continental price table.
+  offers.push(Object.freeze({
+    service:"Bandwidth",sku:"Different region within the same continent",unit:"GB inter-region outbound",
+    apiService:"Bandwidth",product:"Rtn Preference: MGN",productId:"DZH318Z0BNVX",
+    apiSku:"Standard",meter:"Standard Inter-Region Data Transfer",apiUnit:"1 GB",
+    allowedRegions:Object.freeze([
+      "canadacentral","canadaeast","centralus","eastus","eastus2","mexicocentral","northcentralus",
+      "southcentralus","westcentralus","westus","westus2","westus3",
+      "austriaeast","belgiumcentral","denmarkeast","francecentral","francesouth","germanynorth",
+      "germanywestcentral","italynorth","northeurope","norwayeast","norwaywest","spaincentral",
+      "swedencentral","switzerlandnorth","switzerlandwest","uksouth","ukwest","westeurope",
+      "centralindia","eastasia","indiasouthcentral","japaneast","japanwest","koreacentral","koreasouth",
+      "southeastasia","southindia","taiwannorth","westindia","australiacentral","australiacentral2",
+      "australiaeast","australiasoutheast","newzealandnorth","qatarcentral","brazilsouth"
+    ]),
+    usageNote:"Confirm both endpoints are on the same continent, in different Azure regions. Enter outbound GB in the source region, compressed for Site Recovery. No Internet allowance. Exclude peering, VPN and same-region traffic. Quote other routes."
+  }));
+
   // https://azure.microsoft.com/en-us/pricing/details/private-link/
   for (const [flow, direction] of [["Ingress","inbound"], ["Egress","outbound"]]) {
     add("Private Link", "Private endpoint", "GB processed "+direction,

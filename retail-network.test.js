@@ -17,7 +17,7 @@ test("network and security identifiers are immutable offline metadata in both en
   vm.runInNewContext(readFileSync("docs/retail-network.js", "utf8"), context);
   assert.equal(JSON.stringify(context.RetailNetwork), JSON.stringify(rules));
   assert.ok(Object.isFrozen(rules));
-  assert.equal(rules.length, 70);
+  assert.equal(rules.length, 72);
   assert.equal(new Set(rules.map(r => r.service)).size, 17);
   const plannerKeys = new Set();
   const meterKeys = new Set();
@@ -31,6 +31,13 @@ test("network and security identifiers are immutable offline metadata in both en
       assert.equal(r.sharedSku,unit==="gateway-hour"?undefined:"Basic");
       assert.equal(r.pairRegion,unit==="gateway-hour" && /[45]AZ$/.test(sku)?"eastus":undefined);
       assert.ok(Object.isFrozen(r.blockedRegions));
+    } else if (service==="Load Balancer") {
+      assert.deepEqual(r,{...fields,productId:"DZH318Z0BNXH",global:true,usageNote:r.usageNote});
+      assert.ok(r.usageNote);
+    } else if (service==="Entra Domain Services") {
+      assert.equal(r.productId,"DZH318Z0BQFM");
+      assert.ok(r.regionalPair && Object.isFrozen(r.blockedRegions));
+      assert.ok(r.usageNote);
     } else if (service==="Key Vault" || service==="Managed HSM") {
       assert.equal(r.productId,service==="Key Vault"?"DZH318Z0BQG0":"DZH318Z0DHT9");
       assert.ok(Object.isFrozen(r.blockedRegions));

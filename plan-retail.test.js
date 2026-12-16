@@ -67,7 +67,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
   const rows = rules.map(projectRow);
   const requests = wire(web.makeRequests(rows));
   const work = retail.checkRequests(requests);
-  const representative=rules.map((r,i)=>r.sharedVolume ? rules.findIndex(x=>x.sharedVolume===r.sharedVolume && x.service===r.service) : i);
+  const representative=rules.map((r,i)=>r.sharedVolume ? rules.findIndex(x=>x.sharedVolume===r.sharedVolume && x.product===r.product && x.apiSku===r.apiSku) : i);
   const exact=[...new Set(representative)];
   assert.equal(work.length,exact.length);
   const results = work.map((request, index) => {
@@ -77,7 +77,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.equal(web.url(request), uri.href);
     assert.equal(uri.origin + uri.pathname, "https://prices.azure.com/api/retail/prices");
     assert.equal(uri.searchParams.get("currencyCode"), "'USD'");
-    assert.equal(uri.searchParams.get("meterRegion"), r.regionalPair ? null : "'primary'");
+    assert.equal(uri.searchParams.get("meterRegion"), r.regionalPair || r.primaryProduct ? null : "'primary'");
     const filter = uri.searchParams.get("$filter");
     for (const [field, value] of Object.entries({
       armRegionName: r.zone === "Nonregional" ? "" : rows[i].region, priceType: "Consumption", serviceName: r.apiService,

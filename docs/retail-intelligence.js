@@ -84,6 +84,33 @@
   ]) textModel(name + zone, "Azure OpenAI", "1K", ["Inp", "cached Inp", "Outp"].map(role => stem + " " + role + " Data Zone"));
 
   // https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability
+  // https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/service-limits
+  // https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/pricing-explainer
+  // Token charges belong to the linked Foundry deployment. Match its
+  // version and Global Standard deployment region for each role.
+  // Microsoft lists fewer deployment locations than its public price table.
+  const unavailable = Object.freeze([
+    "australiacentral","australiacentral2","australiasoutheast","austriaeast","belgiumcentral",
+    "brazilsoutheast","centralindia","chilecentral","denmarkeast","eastasia",
+    "francesouth","germanynorth","indiasouthcentral","indonesiacentral","israelcentral",
+    "japanwest","koreasouth","malaysiawest","mexicocentral","newzealandnorth",
+    "northeurope","norwaywest","qatarcentral","saudiarabiaeast","southafricawest",
+    "southeastasia3","taiwannorth","uaecentral","ukwest","westcentralus",
+    "westindia","westus2"
+  ]);
+  const unavailable41 = Object.freeze([...unavailable,"canadacentral","switzerlandwest"]);
+  const linkedUnits = ["million model input tokens","million cached model input tokens","million model output tokens"];
+  for (const offer of rules.filter(r=>r.service==="OpenAI" && r.sku.endsWith(global) &&
+      /^(gpt-4\.1(-mini|-nano)? 2025-04-14|gpt-5\.2 2025-12-11) /.test(r.sku))) {
+    const newer=offer.apiUnit==="1M";
+    rules.push(Object.freeze({...offer,service:"AI Content Understanding",
+      productId:newer?"DZH318Z0T9WD":"DZH318Z0HHG7",unit:linkedUnits[roles.indexOf(offer.unit)],
+      blockedRegions:newer?unavailable:unavailable41,
+      usageNote:"Use the linked Foundry model region and Global Standard deployment version. "+
+        "Subtract cache reads from input once. Exclude usage already priced on OpenAI rows."
+    }));
+  }
+
   // Example embeddings are an independent linked model charge. Count
   // only measured embedding usage, never contextualization tokens.
   for (const size of ["small", "large"]) {

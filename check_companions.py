@@ -159,7 +159,7 @@ def run_companions(new, upload, download, submit):
       }))""")
     assert len(catalog) == 135
     checks = _select_all(pg, catalog, submit)
-    assert len(checks) >= 135 + 380
+    assert len(checks) >= 135 + 382
     _pending(pg, len(checks), len(catalog))
     assert pg.inner_text("#monthly") == "$135.00"
     rows = _saved(pg, download)
@@ -174,7 +174,16 @@ def run_companions(new, upload, download, submit):
             global_recording = service == "Communication Services" and unit in {
                 "mixed recording minute", "recorded participant-minute", "caption minute"
             }
-            assert row["region"] == ("Global" if global_recording else "eastus" if service == parent else "")
+            balancer = parent == "Entra Domain Services" and service == "Load Balancer"
+            if balancer:
+                assert row["sku"] == {
+                    "rule bundle-hour": "Standard first 5 rules",
+                    "rule-hour": "Standard additional rules only",
+                    "GB processed": "Standard",
+                }[unit]
+            assert row["region"] == (
+                "Global" if global_recording or balancer else "eastus" if service == parent else ""
+            )
             assert row["name"] == f"{label} · {parent}"
 
     pg.click("#input-sheet")

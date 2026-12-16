@@ -135,7 +135,10 @@
   }
 
   function netOnly(row) {
-    return row.service==="Azure Pipelines" && row.unit==="agent-minute" ||
+    return row.service==="Load Balancer" && ["rule bundle-hour","rule-hour"].includes(row.unit) ||
+      row.service==="Bandwidth" && row.unit==="GB inter-region outbound" ||
+      row.service==="Blob Storage" && row.unit==="10K replication operations" ||
+      row.service==="Azure Pipelines" && row.unit==="agent-minute" ||
       row.service==="Azure DevOps" && row.unit==="GitHub AI credit" ||
       row.service==="Container Registry" && row.unit==="GB-day" ||
       row.service==="PostgreSQL Flexible Server" && row.unit==="GB-month of backup";
@@ -150,9 +153,10 @@
   }
 
   function volumeOffer(row) {
-    if (row.meterId || row.service!=="AI Language") return;
+    if (row.meterId || !["AI Language","Blob Storage","Logic Apps"].includes(row.service)) return;
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
-    return retail.options(row.service).find(r=>r.sharedVolume && r.sku===row.sku && r.unit===row.unit);
+    const rule=retail.pricingRule(row);
+    return rule?.sharedVolume ? rule : undefined;
   }
   function applyScope(entries) {
     const first = entries[0].row;
@@ -163,7 +167,7 @@
     const shared=volumeOffer(first);
     const basis = r => {
       const rule=shared && r.source==="lookup" && r.matchedMeter && volumeOffer(r);
-      return rule ? JSON.stringify([r.service,r.region,rule.productId,rule.apiSku,rule.meter,rule.apiUnit,rule.sharedVolume]) :
+      return rule ? JSON.stringify([rule.apiService,r.region,rule.productId,rule.apiSku,rule.meter,rule.apiUnit,rule.sharedVolume]) :
         JSON.stringify([meterService(r), r.region, r.sku, r.unit, r.meterId]);
     };
     const quote = r => JSON.stringify([r.rate, r.priceUnits, r.bands, r.source, r.matchedMeter, r.primaryRegion, r.quoteRef, r.quoteUntil]);
@@ -228,8 +232,11 @@
       entry.row.scopeUnits = Number(`${gross}e-6`);
       entry.row.scopeCount = entries.length;
     }
-    const service=entries.every(e=>e.row.service===first.service)?first.service:meterService(first);
-    return {...summary, cost, unit:shared?"1K text records":first.unit, service, source:first.source,
+    const mixed=entries.some(e=>e.row.service!==first.service);
+    const blobs=shared?.product==="General Block Blob v2";
+    const service=mixed?(blobs?"Blob Storage":meterService(first)):first.service;
+    const unit=blobs && mixed?"GB-month":shared && !blobs?"1K text records":first.unit;
+    return {...summary, cost, unit, service, source:first.source,
       units:unscaled(gross,6), free:unscaled(free,6), billed:unscaled(gross-free,6)};
   }
 

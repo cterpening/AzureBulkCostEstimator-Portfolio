@@ -45,6 +45,97 @@
   logic("enterprise connector call", "1")("Enterprise connector", "Connectors", "Connectors Enterprise Connector Actions");
   logic("GB-month retained", "1 GB/Month")("Connector data retention", "Connectors", "Connectors Data Retention");
 
+  // Standard workflows meter their own storage account. Match only a
+  // named storage SKU and billed operation, never executions or retention.
+  // https://learn.microsoft.com/en-us/azure/logic-apps/estimate-storage-costs
+  const capacity = "GB-month of workflow storage", operations = "10K storage operations";
+  function storage(sku, product, productId, apiSku, meter, unit, usageNote, flags={}) {
+    rules.push(Object.freeze({service:"Logic Apps", sku, unit, apiService:"Storage", product,
+      productId, apiSku, meter, apiUnit:unit===capacity?"1 GB/Month":"10K", usageNote, ...flags}));
+  }
+  const copies = ["LRS", "ZRS", "GRS", "RA-GRS", "GZRS", "RA-GZRS"];
+  // https://azure.microsoft.com/en-us/pricing/details/storage/queues/
+  for (const copy of copies) {
+    const sku = "Workflow queues GPv2 "+copy;
+    function queue(suffix, meter, unit, note, flags) {
+      storage(sku+suffix, "Queues v2", "DZH318Z0BNZ4", "Standard "+copy, meter, unit, note, flags);
+    }
+    queue("", copy+" Data Stored", capacity, "Use queue message storage only. Check "+copy+
+      " redundancy, replication transfers and any separate operations.", copy.includes("Z")?{}:{regionalPair:true});
+    if (!copy.includes("GZRS")) {
+      queue(" Class 1", copy.replace("RA-","")+" Class 1 Operations", operations,
+        "Use billed Class 1 queue operations divided by 10,000. Include writes such as PutMessage. Exclude Class 2 and additional I/O.",
+        copy==="RA-GRS"?{regionalPair:true, sharedSku:"Standard GRS"}:{});
+    }
+    const base = copy.includes("Z")?"ZRS":"LRS";
+    queue(" Class 2", (base==="ZRS"?"ZRS ":"")+"Class 2 Operations", operations,
+      "Use billed Class 2 queue operations divided by 10,000. Exclude Class 1 and additional I/O.",
+      copy===base?{}:{regionalPair:true, sharedSku:"Standard "+base});
+  }
+
+  // https://azure.microsoft.com/en-us/pricing/details/storage/tables/
+  // Account-scoped keys have different meter names and rates. Their
+  // existing Table Storage rows may be linked separately under review.
+  for (const copy of copies) {
+    const sku = "Workflow tables Standard "+copy;
+    function table(suffix, meter, unit, note, flags) {
+      storage(sku+suffix, "Tables", "DZH318Z0BNZ5", "Standard "+copy, meter, unit, note, flags);
+    }
+    table("", copy+" Data Stored", capacity, "Use average table storage with service-scoped keys only. For account-scoped keys link Table Storage.",
+      copy.includes("Z")?{}:{regionalPair:true});
+    for (const op of ["Read","Scan","Write","Batch Write","List","Delete"]) {
+      const write=op.endsWith("Write");
+      if (write && copy==="RA-GZRS") continue;
+      const region = write && copy.includes("G") ? copy.replace("RA-","")+" " : "";
+      const shared = (["Read","Scan","Delete"].includes(op) && copy!=="LRS") ||
+        (write && (copy==="ZRS" || copy==="RA-GRS"));
+      const flags = shared ? {regionalPair:true, sharedSku:"Standard "+(write && copy==="RA-GRS"?"GRS":"LRS")} :
+        op!=="List" && !region.includes("GZRS") ? {regionalPair:true} : {};
+      table(" "+op.toLowerCase(), region+op+" Operations", operations,
+        "Use service-scoped keys only. Divide billed "+op.toLowerCase()+" transactions by 10,000. Keep other operation classes separate.", flags);
+    }
+  }
+
+  // https://azure.microsoft.com/en-us/pricing/details/storage/blobs/
+  // Hot GPv2, flat namespace. API breakpoints are 50 and 500 binary TB.
+  const blobPrimary = Object.freeze({name:"Blob Storage",id:"DZH318Z0BNZJ"});
+  const thresholds = Object.freeze([51200,512000]);
+  for (const copy of copies) {
+    const apiSku = "Hot "+copy;
+    const sku = "Workflow blobs GPv2 "+apiSku;
+    const flags = copy.includes("Z") ? {} : {primaryProduct:blobPrimary};
+    function blob(suffix, meter, unit, note, options) {
+      storage(sku+suffix, "General Block Blob v2", "DZH318Z0BPH7", apiSku, meter, unit, note, options);
+    }
+    blob("", apiSku+" Data Stored", capacity, "Use flat-namespace Hot GPv2 GB-months. Group all usage sharing these bands, including other workloads. If existing usage is unknown, verify a quote.", {...flags, thresholds, sharedVolume:apiSku+" Data Stored"});
+    if (copy==="LRS" || copy==="ZRS") {
+      blob(" read", (copy==="LRS"?"Hot":apiSku)+" Read Operations", operations,
+        "Use only billed flat-namespace GPv2 Hot reads divided by 10,000. Exclude writes and list operations.", flags);
+    }
+    if (!copy.startsWith("RA-")) {
+      blob(" write", apiSku+" Write Operations", operations,
+        "Use only billed flat-namespace GPv2 Hot writes divided by 10,000. Check separate list and other operations.", flags);
+    }
+  }
+
+  // https://azure.microsoft.com/en-us/pricing/details/storage/files/
+  // Transaction optimized pay-as-you-go shares, not provisioned shares.
+  for (const copy of ["LRS","GRS"]) {
+    const sku = "Workflow files transaction optimized "+copy;
+    function file(suffix, meter, unit, note, flags) {
+      storage(sku+suffix, "Files", "DZH318Z0BP0B", "Standard "+copy, meter, unit, note,
+        {regionalPair:true,...flags});
+    }
+    file("", copy+" Data Stored", capacity,
+      "Use billed GB-months for the transaction optimized pay-as-you-go share only. Check snapshots and soft-deleted data separately.");
+    for (const op of ["Write","List","Read"]) {
+      const shared = op!=="Write" && copy!=="LRS";
+      file(" "+op.toLowerCase(), (op==="Write"?copy+" ":"")+op+" Operations", operations,
+        "Use billed "+op.toLowerCase()+" transactions divided by 10,000 for transaction optimized files. Include other classes separately.",
+        shared?{sharedSku:"Standard LRS"}:{});
+    }
+  }
+
   // Match only the explicitly selected CC SKU. The default dedicated tier
   // is a separate meter even when the size matches.
   // https://azure.microsoft.com/en-us/pricing/details/search/

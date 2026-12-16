@@ -23,7 +23,7 @@
   const replica = meter("Replica storage", "GB-month",
     "Enter average billable storage by tier and redundancy. Exclude capacity already counted as disks.", "Blob Storage");
   const transactions = meter("Replication transactions", "10K replication operations",
-    "Group billable storage operations by type and tier in tens of thousands. Confirm the storage quote uses this unit.");
+    "Use the cache account region. Enter reads and writes in separate rows of 10,000 operations. Link existing Blob charges once. Quote other operations, storage types and post-failover transactions separately.", "Blob Storage");
   const disks = meter("Persistent disks", "disk-month",
     "Count OS and data disks by size and tier. Exclude disks already priced with the VM or on a separate row.", "Managed Disks");
 
@@ -32,7 +32,7 @@
     "Bandwidth": guide("bandwidth",
       "Use gross Internet egress by source and route. Apply the eligible first 100 GB once per monthly billing scope. Quote mixed routes or source regions sharing that allowance. Check service-specific pricing.", [
         meter("Inter-region transfer", "GB inter-region outbound",
-          "Use the source and destination rate for separate inter-region traffic. Exclude any GB already covered by peering or another transfer row.")
+          "Choose the source region and confirm the destination is in the same continent before using the regional SKU. Quote other routes. Exclude peering and traffic already on another row.")
       ]),
     "ExpressRoute": guide("expressroute",
       "Quote Standard 1 Gbps metered circuit-months by peering location. The fixed fee covers both ports and inbound data. Local and unlimited circuits have different transfer terms.", [
@@ -166,12 +166,12 @@
         ingestion
       ]),
     "Site Recovery": guide("site-recovery",
-      "Use the monthly average of daily protected instance counts per group, excluding each instance’s first 31 days. Quote replication storage, operations and transfer even during those days.", [
+      "Use the monthly average of daily protected instance counts per group, excluding each instance’s first 31 days. Check replication storage, operations and transfer even during those days.", [
         disks, replica, transactions,
         meter("Recovery point storage", "GB-month",
           "Use consumed snapshot capacity by disk type and redundancy. Keep replica disks separate.", "Disk Snapshots"),
         meter("Replication egress", "GB inter-region outbound",
-          "Use compressed GB sent between regions at the applicable route rate. Check for an existing transfer row."),
+          "Count compressed GB leaving the source region for replication. Link existing inter-region transfer once. Quote cross-continent routes. Exclude inbound and same-region traffic.", "Bandwidth"),
         meter("Recovery compute", "hour",
           "Enter actual or planned VM run hours for drills and failover by target region, size and OS.", "Virtual Machines")
       ], "Count replication groups and enter average paid protected instances per group."),
@@ -314,14 +314,14 @@
 
     // https://azure.microsoft.com/en-us/pricing/details/load-balancer/
     "Entra Domain Services": guide("microsoft-entra-ds",
-      "Quote each managed domain by SKU and hour. The Standard instance includes two domain controllers. Check separately billed IP and Standard load balancer resources.", [
+      "Count each replica set once by SKU, region and hour, including the initial set. Its two domain controllers share one fee. Check IP and Standard Load Balancer charges separately. Link existing network rows to avoid duplicate charges.", [
         publicIP,
         meter("Standard load balancer bundle", "rule bundle-hour",
-          "Count one initial bundle per hour with any billable rules. It covers the first five. Skip hours with only inbound NAT rules."),
+          "Count one bundle for each balancer-hour with any load-balancing or outbound rules. It covers the first five. Skip inbound NAT rules.", "Load Balancer"),
         meter("Additional load balancing rules", "rule-hour",
           "Count billable rules above the first five on each balancer per hour. Exclude inbound NAT rules.", "Load Balancer"),
-        meter("Load balancer traffic", "GB load balanced",
-          "Use billable inbound and outbound GB processed by the load balancer. Check for existing network rows.")
+        meter("Load balancer traffic", "GB processed",
+          "Sum inbound and outbound GB processed by the regional Standard balancer. Link existing processing charges. Check outbound bandwidth separately.", "Load Balancer")
       ]),
     // https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing
     "Entra External ID": guide("microsoft-entra-external-id",

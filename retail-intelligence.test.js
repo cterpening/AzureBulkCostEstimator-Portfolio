@@ -54,6 +54,10 @@ test("AI selectors are price-free, immutable, registered and confined to support
     for (const key of fields) assert.ok(rule[key] && rule[key] === rule[key].trim());
     if (rule.global) fields.push("global");
     if (rule.multiplier) fields.push("multiplier");
+    if (rule.service==="AI Content Understanding" && rule.apiService==="Foundry Models" && rule.unit!=="million embedding tokens") {
+      fields.push("blockedRegions","productId","usageNote");
+      assert.ok(Object.isFrozen(rule.blockedRegions));
+    }
     if (rule.service==="AI Language") {
       fields.push("productId","usageNote");
       assert.equal(rule.productId,"DZH318Z0BQL9");

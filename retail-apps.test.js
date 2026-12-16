@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const {profiles} = require("./docs/plan-services.js");
-const components = require("./docs/plan-components.js");
+const components = require("./docs/plan-review.js").allComponents;
 const extras = require("./docs/retail-extras.js");
 const model = require("./docs/plan-model.js");
 const rules = require("./docs/retail-apps.js");
@@ -27,6 +27,16 @@ test("app retail metadata loads offline with unique guide and API identifiers", 
     const fields = ["service","sku","unit","apiService","product","apiSku","meter","apiUnit"];
     for (const key of fields) assert.ok(typeof r[key] === "string" && r[key].trim() === r[key] && r[key]);
     if (r.multiplier) fields.push("multiplier");
+    if (r.service==="Logic Apps" && r.apiService==="Storage") {
+      fields.push("productId","usageNote");
+      assert.match(r.productId,/^DZH318Z0[A-Z0-9]{4}$/);
+      assert.ok(r.usageNote);
+      for (const key of ["regionalPair","sharedSku","thresholds","primaryProduct","freeMeter","sharedVolume"]) {
+        if (r[key]) fields.push(key);
+      }
+      if (r.primaryProduct) assert.deepEqual(r.primaryProduct,{name:"Blob Storage",id:"DZH318Z0BNZJ"});
+      if (r.thresholds) assert.deepEqual(r.thresholds,[51200,512000]);
+    }
     assert.deepEqual(Object.keys(r).sort(), fields.sort());
     inputs.add(JSON.stringify([r.service,r.sku,r.unit]));
     meters.add(JSON.stringify([r.apiService,r.product,r.apiSku,r.meter,r.apiUnit]));

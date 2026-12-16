@@ -22,28 +22,43 @@ test("storage selectors load offline and identify distinct plan and billing dime
     "disk-month": "1/Month", "server-month": "1/Month", "GB-month": "1 GB/Month",
     "GiB-month": "1 GiB/Month", "GiB-month of capacity-only storage": "1 GiB/Month", "GB retrieved": "1 GB", "10K operations": "10K",
     "10K Class 2 operations": "10K", "10K read operations": "10K",
-    "10K write operations": "10K", "10K transactions": "10K"
+    "10K replication operations": "10K", "10K write operations": "10K", "10K transactions": "10K"
   };
   for (const s of selectors) {
     assert.ok(Object.isFrozen(s));
-    const {productId,usageNote,regionalPair,sharedSku,freeMeter,...fields}=s;
+    const {productId,usageNote,regionalPair,sharedSku,freeMeter,primaryProduct,sharedVolume,thresholds,...fields}=s;
     if (s.service==="Table Storage") {
       assert.equal(productId,"DZH318Z0BNZ5");
       assert.ok(usageNote);
       if (sharedSku) assert.ok(regionalPair && / (LRS|GRS)$/.test(sharedSku));
       if (freeMeter) assert.equal(s.meter,"Account Encrypted Delete Operations");
+    } else if (s.service==="Blob Storage" && productId) {
+      assert.equal(productId,"DZH318Z0BPH7");
+      if (!s.apiSku.includes("Z")) assert.deepEqual(primaryProduct,{name:"Blob Storage",id:"DZH318Z0BNZJ"});
+      if (s.unit==="GB-month") {
+        assert.deepEqual(thresholds,[51200,512000]);
+        assert.equal(sharedVolume,s.meter);
+      }
+      if (s.unit==="10K replication operations") {
+        assert.match(usageNote,/10,000/);
+        const [,base,op]=/^(GPv2 .+) (read|write)$/.exec(s.sku);
+        const same=find("Blob Storage",base,"10K "+op+" operations");
+        assert.equal(same.meter,s.meter);
+        assert.equal(same.apiSku,s.apiSku);
+      }
     } else assert.deepEqual(fields,s);
     assert.deepEqual(Object.keys(fields).sort(), ["apiService", "apiSku", "apiUnit", "meter", "product", "service", "sku", "unit"]);
     assert.ok(Object.values(fields).every(v => typeof v === "string" && v && v.trim() === v));
     const profile = profiles[s.service];
     const others = (components[s.service] || []).filter(m => !m.service).map(m => m.unit);
-    assert.ok([profile.unit, ...others].includes(s.unit));
+    assert.ok([profile.unit,...others].includes(s.unit) ||
+      components["Site Recovery"].some(c=>c.service===s.service && c.unit===s.unit));
     assert.equal(s.apiUnit, units[s.unit]);
     keys.add(JSON.stringify([s.service, s.sku, s.unit]).toLowerCase());
     meters.add(JSON.stringify([s.apiService, s.product, s.apiSku, s.meter, s.apiUnit]));
   }
   assert.equal(keys.size, selectors.length);
-  assert.equal(meters.size, selectors.length);
+  assert.equal(meters.size, selectors.length-8);
 });
 
 test("disk selectors preserve product, size, redundancy and month, including common LRS, ZRS and HDD sizes", () => {
@@ -64,9 +79,9 @@ test("disk selectors preserve product, size, redundancy and month, including com
   assert.equal(find("Elastic SAN", "Premium base unit, LRS").meter, "Premium LRS Provisioned Base Unit");
 });
 
-test("storage excludes tiered hot capacity, unconfirmed units and generic transactions", () => {
+test("storage separates GPv2 hot capacity from Gen2, unconfirmed units and generic transactions", () => {
   assert.equal(find("Data Lake Storage", "Gen2 Hot LRS"), undefined);
-  assert.equal(find("Blob Storage", "GPv2 Hot ZRS"), undefined);
+  assert.deepEqual(find("Blob Storage", "GPv2 Hot ZRS").thresholds,[51200,512000]);
   assert.equal(find("Data Lake Storage", "Gen2 Hot LRS", "10K write operations").meter, "Hot Write Operations");
   assert.equal(find("Blob Storage", "GPv2 Cold LRS", "10K write operations").meter, "Cold LRS Write Operations");
   assert.equal(find("Azure Files", "Provisioned v2, SSD LRS"), undefined);

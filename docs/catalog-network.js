@@ -197,9 +197,9 @@
     },
     {
       name: "Entra Domain Services", category: "Identity", unit: "domain-hour", sku: "Standard",
-      quantity: "Managed domains", usage: "Hours per domain",
-      hint: "Group managed domains by tier. Use provisioned hours even when there are no sign-ins.",
-      check: "Check additional replica sets and charges for the load balancer and IP address.",
+      quantity: "Replica sets", usage: "Hours per replica set",
+      hint: "Group replica sets by domain tier and region. Count each set once, including the first. Use provisioned hours even without sign-ins.",
+      check: "Check each replica set for a Standard load balancer, processed data and public IP charges.",
       aliases: ["Microsoft Entra Domain Services", "Azure AD Domain Services", "AAD DS", "Microsoft.AAD/domainServices"],
       url: pricing("microsoft-entra-ds")
     },

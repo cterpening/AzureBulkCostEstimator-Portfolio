@@ -31,7 +31,7 @@ const expected = owners.flatMap(owner => (parts[owner.service] || []).map(meter 
 
 test("every starting guide exposes only its own pending checks and each accepts an explicit exclusion", () => {
   assert.equal(owners.length, 135);
-  assert.equal(expected.length, 380);
+  assert.equal(expected.length, 382);
   const initial = review.inspect(owners);
   assert.equal(initial.open, expected.length);
   assert.equal(initial.total, initial.open);
@@ -106,10 +106,22 @@ test("alternate guidance is specific to the service and billing unit", () => {
   }
 });
 
+function domainSku(parent,service,unit) {
+  if (parent==="Entra Domain Services" && service==="Load Balancer") {
+    return {"rule bundle-hour":"Standard first 5 rules","rule-hour":"Standard additional rules only","GB processed":"Standard"}[unit];
+  }
+}
+
 test("each optional charge can link to an exact existing meter, with no new quantity or duplicate cost", () => {
-  const targets = expected.map(({service, unit}, i) => row("target-" + i, service, {
-    unit, sku:expected[i].label==="Access reviewers"?"P2":"Example", region: ["Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra","DDoS Protection"].includes(service) ? "eastus" : "westus", quantity: i + 1
-  }));
+  const targets = expected.map(({id, label, service, unit}, i) => {
+    const balancer=domainSku(owners.find(r=>r.id===id).service,service,unit);
+    const sameRegion=["Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra","DDoS Protection"].includes(service) ||
+      unit==="GB inter-region outbound";
+    return row("target-" + i, service, {
+      unit, sku:balancer || (label==="Access reviewers"?"P2":"Example"),
+      region:balancer?"Global":sameRegion?"eastus":"westus", quantity:i+1
+    });
+  });
   const before = Object.freeze([...owners, ...targets]);
   const changes = expected.map(({id, label}, i) => ({id, label, link: targets[i].id}));
   const linked = review.apply(before, changes.reverse());
@@ -141,15 +153,17 @@ test("draft creation preserves every charge's service and unit without copying c
     assert.equal(target.service, service);
     assert.equal(target.unit, unit);
     const calls=service==="Communication Services";
-    const global=calls && ["mixed recording minute","recorded participant-minute","caption minute"].includes(unit);
+    const domain=domainSku(owner.service,service,unit);
+    const global=domain || calls && ["mixed recording minute","recorded participant-minute","caption minute"].includes(unit);
     assert.equal(target.region, global?"Global":service === owner.service ? owner.region : "");
     const sku=calls && ({"recorded participant-minute":"Unmixed audio","caption minute":"Closed captions",
       "chat message sent":"Basic chat messages","email sent":"Email sends","MB of email data":"Email transfer"})[unit];
-    assert.equal(target.sku, expected[index].label === "Access reviewers" ? "P2" : sku||"");
+    assert.equal(target.sku, expected[index].label === "Access reviewers" ? "P2" : domain||sku||"");
     assert.equal(target.source, "missing");
     assert.equal(target.included, 0);
     for (const field of ["quantity", "usage", "rate"]) assert.equal(target[field], null);
-    if (unit === profiles[service].unit) extraChecks += parts[service]?.length || 0;
+    if (unit === profiles[service].unit) extraChecks += domain?1:parts[service]?.length || 0;
+    if (target.service==="Logic Apps" && target.unit==="vCPU-hour") extraChecks+=3;
   }
   // A child billed on a different guide's starting meter can have its own checks.
   const result = review.inspect(rows);

@@ -110,11 +110,13 @@
 
     // https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/pricing-explainer
     "AI Content Understanding": guide("content-understanding",
-      "Quote Standard document extraction per 1,000 pages. Check the analyzer for contextualization and model charges. Use linked model usage only once across this estimate and any separate Foundry or OpenAI rows.", [
+      "Count each page by its actual extraction class. Extraction alone needs no model tokens. For generative analysis add contextualization, then price the linked Foundry deployment once across this estimate and any OpenAI rows.", [
         meter("Context processing", "million context tokens",
           "For an applicable document analyzer use 1,000 context tokens per page. Quote one contextualization level per pass, per million tokens."),
         meter("Generative model input", "million model input tokens",
-          "Use uncached input tokens from the linked model in millions. Price any cached input separately and exclude all input already priced elsewhere."),
+          "Use the linked model’s region, version and deployment type. Subtract cache hits once from total input and divide by one million. Exclude input already priced elsewhere."),
+        meter("Cached model input", "million cached model input tokens",
+          "Use measured cache reads only, divided by one million. Match the same deployment as uncached input. Exclude these reads from other input charges."),
         meter("Generative model output", "million model output tokens",
           "Use the linked deployment’s billed output tokens in millions. Exclude any output already on an OpenAI or other model row."),
         meter("Example embeddings", "million embedding tokens",

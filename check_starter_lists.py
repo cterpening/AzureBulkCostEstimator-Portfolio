@@ -55,10 +55,31 @@ def run_starter_lists(new, upload, download, submit):
         ("language", [200, 150, 100, 100, 50, 20]),
         ("vault", [15, 2.5, 2, 3, 1]),
         ("registry", [30, 45, 12000]),
+        ("recovery", [2.5, 30, 150, 625]),
+        ("workflow", [720, 2520, 500, 120, 51000]),
+        ("documents", [1, 1, 3, 1, 0.5]),
+        ("domain", [720, 720, 340]),
     ]:
         _use(pg, key, len(readings))
         example = _rows(pg, download)
         assert [r["Monthly usage"] for r in example] == readings
+        linked = {"workflow": [1, 2, 3], "documents": [1, 2, 3, 4], "domain": [1, 2], "recovery": [1, 2, 3]}
+        if key in linked:
+            checks = json.loads(example[0]["Related decisions"])
+            actual = [t["link"] for c in checks for t in c.get("links", [c])]
+            assert sorted(actual) == sorted(example[i]["Planner row ID"] for i in linked[key]), key
+            if key == "recovery":
+                operations = next(c for c in checks if c["label"] == "Replication transactions")
+                assert {t["link"] for t in operations["links"]} == {
+                    example[i]["Planner row ID"] for i in (1, 2)
+                }
+            assert all(not r["Related decisions"] for r in example[1:])
+        if key == "workflow":
+            assert example[2]["Pricing group"] == example[4]["Pricing group"] == "Example capacity"
+        if key == "recovery":
+            assert [r["Region"] for r in example] == ["Global", "eastus", "eastus", "eastus"]
+            assert [r["Quantity"] for r in example] == [1] * 4
+            assert [r["SKU"] for r in example[1:3]] == ["GPv2 Hot LRS read", "GPv2 Hot LRS write"]
         if key == "language":
             assert [r["Pricing group"] for r in example] == ["Example text"] * 5 + [None]
         if key == "vault":

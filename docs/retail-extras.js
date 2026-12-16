@@ -18,7 +18,7 @@
     // https://azure.microsoft.com/en-us/pricing/details/logic-apps/
     "Logic Apps": [
       meter("Standard plan CPU", "vCPU-hour",
-        "Count allocated cores times running hours across Standard instances. Count the plan once across workflows."),
+        "Count allocated cores times running hours across Standard instances. Count the shared plan once. Review its own storage account separately."),
       meter("Standard plan memory", "GiB-hour",
         "Multiply allocated GiB by running hours for each Standard instance. Check whether an existing plan row already covers this."),
       meter("Standard connector calls", "standard connector call",
@@ -26,7 +26,7 @@
       meter("Enterprise connector calls", "enterprise connector call",
         "Use billed calls to enterprise managed connectors. Check retries and split out standard calls and built-in operations."),
       meter("Data retention", "GB-month retained",
-        "For separately billed retention, enter average stored GB for the month. Check plan and storage charges for overlap.")
+        "For Consumption only, enter average GB of separately billed retention. For Standard check the storage account instead.")
     ],
 
     // https://azure.microsoft.com/en-us/pricing/details/digital-twins/

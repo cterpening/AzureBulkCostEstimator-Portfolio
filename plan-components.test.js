@@ -80,7 +80,8 @@ test("companions have canonical guides, distinct billing units and no assumed in
       if (service) {
         assert.notEqual(service, parent, context);
         assert.ok(Object.hasOwn(profiles, service), context);
-        assert.equal(profiles[service].unit, unit, context);
+        assert.ok(profiles[service].unit===unit ||
+          require("./docs/plan-retail.js").options(service).some(r=>r.unit===unit),context);
       }
       const key = JSON.stringify([service || parent, unit]);
       assert.ok(!meters.has(key), context);

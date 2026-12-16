@@ -22,11 +22,13 @@ from check_capacity_offers import run_capacity_offers
 from check_catalog import run_catalog, run_mixed_inventory
 from check_communication_calls import run_communication_calls
 from check_companions import run_companions
+from check_content_understanding import run_content_understanding
 from check_cosmos import run_cosmos
 from check_ddos_plans import run_ddos_plans
 from check_defender_cloud import run_defender_cloud
 from check_devops import run_devops
 from check_dns_zones import run_dns_zones
+from check_domain_services import run_domain_services
 from check_edge_windows import run_edge_windows
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
@@ -49,6 +51,7 @@ from check_price_search import run_price_search
 from check_quote_editor import run_quote_editor
 from check_quote_help import run_quote_help
 from check_quote_inventory import run_quote_inventory
+from check_recovery import run_recovery
 from check_redis import run_redis
 from check_retail import run_retail
 from check_reviews import run_reviews
@@ -63,6 +66,7 @@ from check_time_prices import run_time_prices
 from check_traffic_manager import run_traffic_manager
 from check_usage import run_usage
 from check_virtual_wan import run_virtual_wan
+from check_workflow_storage import run_workflow_storage
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
 with sync_playwright() as p:
@@ -113,6 +117,10 @@ with sync_playwright() as p:
     run_ddos_plans(new, upload, download, submit)
     run_communication_calls(new, upload, download, submit)
     run_devops(new, upload, download, submit)
+    run_content_understanding(new, upload, download, submit)
+    run_domain_services(new, upload, download, submit)
+    run_recovery(new, upload, download, submit)
+    run_workflow_storage(new, upload, download, submit)
     run_ai_language(new, upload, download, submit)
     run_key_vault(new, upload, download, submit)
     run_storage_meters(new, upload, download, submit)
