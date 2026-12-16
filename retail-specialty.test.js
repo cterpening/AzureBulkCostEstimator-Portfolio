@@ -25,18 +25,37 @@ test("specialty offers expose distinct retail requests without stored prices", (
     const allowed = ["service", "sku", "unit", "apiService", "product", "apiSku", "meter", "apiUnit"];
     if (rule.global) allowed.push("global");
     if (rule.blockedRegions) allowed.push("blockedRegions");
+    if (rule.usageNote) allowed.push("usageNote");
+    if (rule.regionalPair) {
+      assert.equal(rule.service,"Defender for Cloud");
+      if (rule.pairRegion) {
+        assert.equal(rule.pairRegion,"eastus");
+        allowed.push("pairRegion");
+      } else assert.equal(rule.global,"also");
+      allowed.push("regionalPair");
+    }
+    if (rule.fullMonth) {
+      assert.equal(rule.service,"Defender for Cloud");
+      assert.equal(rule.multiplier,730);
+      allowed.push("fullMonth");
+    }
     if (rule.multiplier) {
       assert.equal(rule.multiplier,730);
       assert.ok(rule.usageNote.includes("730"));
-      allowed.push("multiplier","usageNote");
+      allowed.push("multiplier");
     }
     assert.deepEqual(Object.keys(rule).sort(), allowed.sort());
-    const region = rule.service === recovery ? "Global" : "eastus";
+    const region = rule.global === true ? "Global" : "eastus";
     queries.add(retail.url(retail.request({...rule, region})));
-    assert.throws(() => retail.request({...rule, region:region === "Global" ? "eastus" : "Global"}));
+    if (rule.global==="also") {
+      assert.equal(rule.service,"Defender for Cloud");
+      assert.equal(retail.request({...rule,region:"Global"}).region,"Global");
+    } else {
+      assert.throws(() => retail.request({...rule, region:region === "Global" ? "eastus" : "Global"}));
+    }
   }
-  assert.equal(queries.size, 54);
-  assert.equal(queries.size, rules.length-8);
+  assert.equal(queries.size, 63);
+  assert.equal(queries.size, rules.length-10);
 });
 
 // Use independent expected public dimensions and fictional rates.

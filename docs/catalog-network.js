@@ -94,7 +94,7 @@
       aliases: ["Route Servers"], url: pricing("route-server")
     },
     {
-      name: "Traffic Manager", category: "Networking", unit: "million queries", sku: "DNS queries",
+      name: "Traffic Manager", category: "Networking", unit: "million queries", sku: "Azure Endpoint queries",
       quantity: "Profiles", usage: "Million queries per profile",
       hint: "Read DNS queries received by each profile for the month and divide by 1,000,000. DNS caching affects this count.",
       check: "Check volume bands and add monitored endpoints, HTTPS probes and fast health checks as applicable.",
@@ -120,14 +120,14 @@
       name: "Virtual WAN", category: "Networking", unit: "hub-hour", sku: "Standard virtual hub",
       quantity: "Hubs", usage: "Hours per hub",
       hint: "Count standard virtual hubs in each region. Use their deployment times even when branches send no traffic.",
-      check: "Add hub processing, gateway scale units, branch connections and any firewall deployments.",
+      check: "Check hub processing and branch connections. Split the first five ExpressRoute units per gateway from additional units. Match firewall time and GB by tier.",
       aliases: ["vWAN", "Virtual WAN Hub"], url: pricing("virtual-wan")
     },
     {
       name: "VPN Gateway", category: "Networking", unit: "gateway-hour", sku: "VpnGw1AZ",
       quantity: "Gateways", usage: "Hours per gateway",
       hint: "Count VPN gateways of the same size. Use deployment hours even when no tunnel is active.",
-      check: "Check extra site-to-site tunnels, point-to-site connections and outbound traffic.",
+      check: "For each gateway and hour count extra tunnels above 10 and point-to-site connections above 128. Check outbound traffic separately.",
       aliases: ["Virtual Network VPN Gateway", "VNet VPN Gateway"], url: pricing("vpn-gateway")
     },
     {

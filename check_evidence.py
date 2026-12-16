@@ -128,7 +128,7 @@ def run_evidence(new, upload, download, submit):
             "usage": 1 if rule.get("fullMonth") else (5000 if rule.get("maxUsage") else 5000000)
             + (rule["thresholds"][0] if rule.get("freeFirst") else 0),
             "included": 0,
-            "rate": 0 if rule.get("freeFirst") else 0.000000005 if rule.get("fullMonth") else 0.000000001,
+            "rate": 0 if rule.get("freeMeter") or rule.get("freeFirst") else 0.000000005 if rule.get("fullMonth") else 0.000000001,
             "source": "lookup",
             "checkedAt": checked,
             "validUntil": end,
@@ -158,7 +158,8 @@ def run_evidence(new, upload, download, submit):
     # 5 million billable price packs at one nanodollar or 5,000 at one
     # microdollar for volume-limited schedules both give half a cent.
     # The IP plan uses 500,000 paid IPs at ten nanodollars after the grant.
-    assert pg.inner_text("#monthly") == f"${len(rows) / 100:.2f}"
+    paid = len(rows) - sum(bool(r.get("freeMeter")) for r in rules)
+    assert pg.inner_text("#monthly") == f"${paid / 100:.2f}"
     for fmt in ("csv", "xlsx"):
         pg.click("#input-sheet")
         pg.select_option("#input-format", fmt)

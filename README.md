@@ -24,9 +24,18 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 374 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 375 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 131 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+
+## Try a network inventory
+
+Open [Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) and select **VPN gateways and extra connections**. Choose **Try an example list** and **Apply fictional usage**. Each of three gateways runs 730 hours. For five hours each has 14 site tunnels. Four above the included ten means 20 extra tunnel-hours per gateway, 60 across the inventory. For three hours each has 138 user connections. Ten above 128 gives 30 extra connection-hours per gateway. Leave Included at zero. Export the sheet to check the three readings before pricing.
+
+- [VPN Gateway](https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/) needs a separate concurrency check for each gateway and hour. The helper can match VpnGw1AZ through VpnGw3AZ excess hours to a shared connection meter only with a matching regional record for the selected size. Quote VpnGw4AZ and VpnGw5AZ excess connections, advanced connectivity and inter-VNet transfer separately.
+- **Virtual WAN and ExpressRoute scale** creates five rows. For eight scale units over ten hours, enter 50 in the first five units and 30 in additional units. Follow [Virtual WAN billing guidance](https://learn.microsoft.com/en-us/azure/virtual-wan/pricing-concepts) to exclude unbilled traffic. Price firewall deployment and processing at the same tier. Check extra capacity and paid add-ons separately.
+- [Regional peering](https://azure.microsoft.com/en-us/pricing/details/virtual-network/) charges both ends. Enter outbound GB and link the matching inbound traffic in **Review charges**. Several senders can share one destination reading. A mismatch reopens the review. For cross-region peering, verify the two zones and use separate quotes.
+- **Global** is a billing location for the reviewed Route Server, Virtual Network Manager and regional peering offers. Keep the deployment region on VPN Gateway, Virtual WAN and regional Defender rows. A regional copy requires the same meter, price and dates as its designated primary, which can be Global or East US. Do not switch a rejected location to Global to obtain a price.
 
 ## Start with a rough list
 
@@ -322,7 +331,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 Before requesting prices, check the [related charges that need a quote or exact ID](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit). The list groups missing billing units by guide, including alternate configurations.
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,332 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,384 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. The [six worked examples](QUOTE-SCENARIOS.md) cover the four quote guides, DDoS Protection and Communication Services.

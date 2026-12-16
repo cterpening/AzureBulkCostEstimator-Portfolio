@@ -39,8 +39,41 @@
       "Standard Data Processed - "+flow, "1 GB", [1000000,5000000]);
   }
   // https://azure.microsoft.com/en-us/pricing/details/traffic-manager/
-  add("Traffic Manager", "Azure Endpoint queries", "million queries",
-    "Traffic Manager", "Traffic Manager", "Azure Endpoint", "DNS Queries", "1M", [1000]);
+  // https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-monitoring
+  // https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-faqs
+  // The table gives endpoint-months for API unit "1". Only count an
+  // unchanged population for a full month. Fast and HTTPS are add-ons.
+  function traffic(sku,unit,apiSku,meter,usageNote,extra={}) {
+    offers.push(Object.freeze({
+      service:"Traffic Manager",sku,unit,apiService:"Traffic Manager",product:"Traffic Manager",
+      productId:"DZH318Z0BNXM",apiSku,meter,apiUnit:extra.fullMonth?"1":"1M",global:true,
+      usageNote,...extra
+    }));
+  }
+  traffic("Azure Endpoint queries", "million queries", "Azure Endpoint", "DNS Queries",
+    "Count each DNS query once in the monthly billing group. A parent query answered through a child counts only against the parent.",
+    {thresholds:Object.freeze([1000])});
+  for (const [label,apiSku] of [["Azure","Azure Endpoint"],["External","Non-Azure Endpoint"]]) {
+    const month=" Use one month per "+(label==="Azure"?label:"external")+" endpoint. For changing counts use a verified quote.";
+    traffic(label+" basic checks", "monitored endpoint-month", apiSku, apiSku+" Health Checks",
+      "Count monitored endpoints once. Exclude nested profiles. Fast and HTTPS checks are separate add-ons."+month,
+      {fullMonth:true});
+    traffic(label+" fast checks", "fast check endpoint-month", apiSku, apiSku+" Fast Interval Health Check Add-ons",
+      "Add to basic checks for endpoints with 10-second probing. Exclude standard 30-second checks."+month,
+      {fullMonth:true});
+    traffic(label+" HTTPS checks", "HTTPS check endpoint-month", apiSku, apiSku+" HTTPS Health Check Add-On",
+      "Add to basic checks only for HTTPS monitoring. Count fast probing separately if enabled."+month,
+      {fullMonth:true});
+  }
+  traffic("Nested profiles", "nested endpoint-month", "Nested Endpoint", "Nested Endpoint Nested Endpoint",
+    "Use one month per nested endpoint. Charge monitoring on the child profile’s endpoints only. Do not repeat the parent DNS query. Use a quote for changing counts.",
+    {fullMonth:true,armSkuName:"Nested Endpoint"});
+  // The equally priced Non-Azure Region record is not an eligible offer.
+  traffic("Azure region measurements", "million measurements", "Azure Region", "Azure Region Real User Measurements",
+    "Use millions of reported measurements of Azure regions while enabled. Page views can produce several measurements. Confirm the current zero rate.",
+    {freeMeter:true});
+  traffic("Traffic View", "million data points", "Traffic View", "Traffic View Data Points Processed",
+    "Count millions of query data points processed while Traffic View is enabled, separately from DNS queries.");
 
   // https://azure.microsoft.com/en-us/pricing/details/dns/
   function dns(service, sku, unit, apiSku, meter, apiUnit, thresholds) {

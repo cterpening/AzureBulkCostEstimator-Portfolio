@@ -17,8 +17,8 @@ test("network and security identifiers are immutable offline metadata in both en
   vm.runInNewContext(readFileSync("docs/retail-network.js", "utf8"), context);
   assert.equal(JSON.stringify(context.RetailNetwork), JSON.stringify(rules));
   assert.ok(Object.isFrozen(rules));
-  assert.equal(rules.length, 50);
-  assert.equal(new Set(rules.map(r => r.service)).size, 19);
+  assert.equal(rules.length, 62);
+  assert.equal(new Set(rules.map(r => r.service)).size, 17);
   const plannerKeys = new Set();
   const meterKeys = new Set();
   for (const r of rules) {
@@ -26,7 +26,12 @@ test("network and security identifiers are immutable offline metadata in both en
     const { service, sku, unit, apiService, product, apiSku, meter, apiUnit } = r;
     const fields = { service, sku, unit, apiService, product, apiSku, meter, apiUnit };
     // No price, raw response, region, account or client-specific metadata.
-    assert.deepEqual(r, r.global ? { ...fields, global: r.global } : fields);
+    if (service==="VPN Gateway") {
+      assert.ok(r.regionalPair && r.productId==="DZH318Z0BNXL");
+      assert.equal(r.sharedSku,unit==="gateway-hour"?undefined:"Basic");
+      assert.equal(r.pairRegion,unit==="gateway-hour" && /[45]AZ$/.test(sku)?"eastus":undefined);
+      assert.ok(Object.isFrozen(r.blockedRegions));
+    } else assert.deepEqual(r, r.global ? { ...fields, global: r.global } : fields);
     assert.ok([undefined, true, "also"].includes(r.global));
     for (const value of Object.values(fields)) {
       assert.equal(typeof value, "string");
@@ -35,13 +40,14 @@ test("network and security identifiers are immutable offline metadata in both en
     const profile = profiles[service];
     assert.ok(profile, service);
     assert.ok(unit === profile.unit ||
-      components[service]?.some(c => !c.service && c.unit === unit), `${service} / ${unit}`);
+      (service==="Virtual Network Manager" && unit==="subscription-hour") || components[service]?.some(c => !c.service && c.unit === unit), `${service} / ${unit}`);
     plannerKeys.add(JSON.stringify([service, sku, unit]));
     meterKeys.add(JSON.stringify([apiService, product, apiSku, meter, apiUnit]));
     if (unit.endsWith("-hour")) assert.match(apiUnit, /^1[ /]Hour$/);
+    else if (unit==="reachability analysis run") assert.equal(apiUnit,"1");
     else if (unit === "10K operations") assert.equal(apiUnit, "10K");
     else {
-      assert.match(unit, /^GB( processed)?$/);
+      assert.match(unit, /^GB( processed| peering inbound)?$/);
       assert.equal(apiUnit, "1 GB");
     }
   }
@@ -99,8 +105,6 @@ test("separate security products, operations, plans and protected gateways", () 
   assert.equal(pick("Key Vault", "Standard advanced key operations", "10K operations").meter,
     "Advanced Key Operations");
   assert.equal(pick("Managed HSM", "Standard B1", "pool-hour").product, "Key Vault HSM Pool");
-  assert.equal(pick("Defender for Cloud", "Defender for Servers Plan 2", "server-hour").meter,
-    "Standard P2 Node");
   assert.equal(pick("Entra Domain Services", "Premium resource forest", "domain-hour").meter,
     "Premium Resource Forest");
 });

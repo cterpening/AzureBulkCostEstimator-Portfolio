@@ -36,7 +36,7 @@
     if (row.previousRate?.primaryRegion) return 'Previous lookup · '+row.previousRate.primaryRegion+' primary meter with regional match';
     return row.primaryRegion ? row.primaryRegion+' primary meter · regional match for '+region : '';
   }
-  const pairGuidance='A Global primary meter requires a matching record for the selected region.';
+  const pairGuidance='A Global primary meter requires a matching record for the selected region. Some network offers use East US as the primary instead.';
   const issues = row => {
     const missing=fields.filter(key=>blankField(row,key));
     if (row.scopeIssue && !missing.length) missing.push('scope');

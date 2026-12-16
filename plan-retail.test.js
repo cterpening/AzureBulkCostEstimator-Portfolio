@@ -25,8 +25,8 @@ const globalOnly = retail.rules.find(r => r.global === true && !r.thresholds);
 const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
   region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
-  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || r.service==="Functions" ? 3 : 3.25,
-  included: r.fullMonth || r.thresholds || r.service==="Functions" ? 0 : 0.5,
+  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 3 : 3.25,
+  included: r.fullMonth || r.thresholds || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 0 : 0.5,
   ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
 
@@ -81,7 +81,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
       armRegionName: r.zone === "Nonregional" ? "" : rows[i].region, priceType: "Consumption", serviceName: r.apiService,
       productName: r.product, skuName: r.apiSku, meterName: r.meter
     })) assert.ok(filter.includes(`${field} eq '${value.replaceAll("'", "''")}'`), filter);
-    const initial = r.freeFirst && !r.publishedGrant ? 0 : 0.25;
+    const initial = r.freeMeter || r.freeFirst && !r.publishedGrant ? 0 : 0.25;
     const tiers = r.publishedGrant ? [] : r.thresholds || [];
     const response = page({ ...item(r,i), unrelated:"do not retain", unitPrice:initial, retailPrice:initial },
       ...tiers.map(start=>({...item(r,i),tierMinimumUnits:start*(r.multiplier||1)})));
@@ -89,7 +89,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.deepEqual(wire(web.select(request, response, checkedAt, now)), result);
     const direct = web.read(rows[i], JSON.stringify(response), now);
     assert.equal(direct.matchedMeter, guid(i));
-    assert.equal(direct.rate, r.freeFirst ? 0 : 0.25 * (r.multiplier ?? 1));
+    assert.equal(direct.rate, r.freeMeter || r.freeFirst ? 0 : 0.25 * (r.multiplier ?? 1));
     assert.equal(Date.parse(direct.checkedAt), now);
     assert.ok(!Object.hasOwn(result.item, "unrelated"));
     return result;
@@ -113,9 +113,9 @@ test("every curated selector crosses the Node helper and standalone browser in b
     const free = rules[i].freeFirst ? rules[i].thresholds[0] : 0;
     const billed = Math.max(6-free,0);
     assert.equal(row.billed, billed);
-    assert.equal(row.rate, free ? 0 : 0.25 * multiplier);
+    assert.equal(row.rate, free || rules[i].freeMeter ? 0 : 0.25 * multiplier);
     assert.equal(row.priceUnits,rules[i].priceUnits);
-    const cost = Math.round(25 * multiplier * billed / (rules[i].priceUnits || 1));
+    const cost = rules[i].freeMeter ? 0 : Math.round(25 * multiplier * billed / (rules[i].priceUnits || 1));
     assert.equal(row.cost, cost);
     expected += cost;
   }

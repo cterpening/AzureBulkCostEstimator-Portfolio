@@ -36,6 +36,9 @@
   }
   const otherUnits = Object.freeze({
     __proto__:null,
+    "Virtual Network Manager":alternate("subscription-hour","Managed subscriptions","Hours per subscription",
+      "Use the subscription model only where it still applies. Count a subscription with deployed configurations once per hour.",
+      "Choose one billing model for each manager. Review IP, verifier and peering charges separately."),
     "Stream Analytics":alternate("cluster SU-hour","Dedicated clusters","V2 SU-hours per cluster",
       "Sum peak provisioned streaming units in each billed hour, with at least 12 SUs per cluster.",
       "Dedicated capacity covers its jobs. Exclude these jobs from Standard V2. Group monthly tier usage separately."),
@@ -215,12 +218,28 @@
   // Only carry an exact tier to its unambiguous companion meters. In
   // particular, never copy a capacity SKU onto outbound bandwidth.
   const sameRegion = new Set(["Azure Files","Container Instances","Container Apps","Functions","NetApp Files","Static Web Apps","Service Bus","Relay","Notification Hubs","Monitor","Application Insights","Log Analytics"]);
+  const networkGuides=new Set(["Virtual WAN","VPN Gateway","Virtual Network Manager","Virtual Network Peering","Route Server","Traffic Manager","Defender for Cloud"]);
+  function networkParent(row) {
+    if (!networkGuides.has(row.service) || row.meterId || !row.sku) return;
+    const retail=globalThis.PlanRetail || require("./plan-retail.js");
+    return retail.options(row.service).find(r=>r.sku===row.sku && r.unit===row.unit);
+  }
   const sameTier = new Set([...sameRegion,"SignalR Service","Front Door","Managed Grafana","Logic Apps"]);
   function tierLinked(row) {
     return sameTier.has(row.service) || capacityGuides[row.service]?.unit===row.unit;
   }
   function companionSku(row,unit) {
     if (row.meterId || !row.sku) return "";
+    const parent=networkParent(row);
+    if (parent) {
+      if (row.service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(unit)) return row.sku;
+      if (row.service==="Route Server" && unit==="NVA route map connection-hour" && row.sku!=="Deployment with route maps") return "";
+      const retail=globalThis.PlanRetail || require("./plan-retail.js");
+      const offers=retail.options(row.service).filter(r=>r.unit===unit);
+      // Never infer a firewall tier or whether an endpoint is external.
+      if (offers.length===1) return offers[0].sku;
+      return offers.find(r=>r.sku===row.sku)?.sku || "";
+    }
     // These selected starting SKUs have one named storage companion,
     // even when the storage meter uses a different API SKU.
     if (row.service==="DDoS Protection" && row.sku==="Network Protection (730 h)" &&
@@ -282,6 +301,14 @@
         "chat message sent":"Basic chat messages","email sent":"Email sends","MB of email data":"Email transfer"}[meter.unit]||"";
       return {region:globalUnit?"Global":row.region,sku};
     }
+    if (!meter.service && networkParent(row)) {
+      const sku=companionSku(row,meter.unit);
+      const retail=globalThis.PlanRetail || require("./plan-retail.js");
+      const offers=retail.options(row.service).filter(r=>r.unit===meter.unit);
+      const global=offers.length && offers.every(r=>r.global===true);
+      const regional=offers.length && offers.every(r=>!r.global);
+      return {sku,region:global?"Global":regional && row.region==="Global"?"":row.region};
+    }
     if (meter.service) {
       return {region:"",sku:""};
     }
@@ -303,6 +330,12 @@
     if (cassandra && (linkedDisk || row.service===item.row.service) && row.region!==item.row.region) return false;
     if (item.row.service==="DDoS Protection" && row.region!==item.row.region) return false;
     const base=baseFor(item.row);
+    if (base===peerBase && item.unit==="GB") {
+      return row.unit==="GB" && row.sku==="Regional peering outbound" && row.region===item.row.region;
+    }
+    if (base===firewallBase && item.unit==="secured hub firewall-hour") {
+      return row.unit===item.unit && row.sku===item.row.sku && row.region===item.row.region;
+    }
     if (base===protectionBase && item.unit==="plan-month") {
       return row.unit===item.unit && row.region===item.row.region && row.sku==="Network Protection (730 h)";
     }
@@ -316,7 +349,16 @@
       return row.region===item.row.region && ((row.sku==="Hybrid Connections" && row.unit===item.unit) ||
         (row.sku==="Hybrid Connections (whole hours)" && row.unit==="listener-hour"));
     }
-    if (item.unit!==row.unit) return false;
+    // The hourly and 730-hour plans have different prices and readings,
+    // but either can document coverage for the corresponding workload.
+    const hourlyDefender=item.row.service==="Defender for Cloud" && row.service===item.row.service &&
+      ["storage account-month","protected vault-month"].includes(item.unit) && row.unit===item.unit.replace("-month","-hour");
+    if (item.unit!==row.unit && !hourlyDefender) return false;
+    if (item.row.service===row.service && networkParent(item.row)) {
+      if (["Virtual WAN","VPN Gateway"].includes(row.service) && row.region!==item.row.region) return false;
+      const expected=companionSku(item.row,row.unit);
+      if (expected && row.sku!==expected && (networkParent(row) || row.service==="VPN Gateway" && /^VpnGw/.test(row.sku))) return false;
+    }
     if (item.service==="DNS" && item.row.service==="DNS" && item.row.unit==="zone-month" &&
         (item.row.sku==="Private zones (full month)" && row.sku==="Public queries" ||
          item.row.sku==="Public zones (full month)" && row.sku==="Private queries")) return false;
@@ -362,14 +404,58 @@
     item.state="linked";
     item.detail=check.links ? check.links.length+" linked rows" : name;
   }
+  // An aggregate receiving line can cover several senders, and a sender
+  // can split its traffic. Compare each connected set once, counting every
+  // row by ID so a shared link cannot silently double the one-way volume.
+  function reconcilePeers(result,byId) {
+    const groups=new Map();
+    function component(id) {
+      if (!groups.has(id)) groups.set(id,{ids:new Set([id]),items:[]});
+      return groups.get(id);
+    }
+    for (const item of result.items) {
+      if (item.state!=="linked" || item.row.service!=="Virtual Network Peering" || !networkParent(item.row)) continue;
+      let group=component(item.row.id);
+      for (const target of linkIds(item)) {
+        let other=component(target);
+        if (other===group) continue;
+        if (other.ids.size>group.ids.size) [other,group]=[group,other];
+        for (const id of other.ids) {
+          group.ids.add(id);
+          groups.set(id,group);
+        }
+        group.items.push(...other.items);
+      }
+      group.items.push(item);
+    }
+    for (const {ids,items} of new Set(groups.values())) {
+      let balance=0n;
+      for (const id of ids) {
+        const row=byId.get(id);
+        if (row.usage==null || row.quantity==null) { balance=null; break; }
+        const units=BigInt(Math.round(row.usage*1e6))*BigInt(row.usageBasis==="combined"?1:row.quantity);
+        balance+=row.unit==="GB"?units:-units;
+      }
+      if (!balance) continue;
+      for (const item of items) {
+        item.state="open";
+        item.detail="The linked ingress and egress volumes differ. Check the one-way GB, quantities and usage basis.";
+        result.linked--;
+        result.open++;
+      }
+    }
+  }
   // An imported usage meter may be the only row in the plan. A charge
   // linked from the normal base checklist already has an owner. Otherwise
   // review its fixed cost once per group, never once per usage line.
   const busBase="Standard subscription base", relayBase="Hybrid Connections listeners";
   const notificationBase="Notification Hubs namespace fee";
   const protectionBase="Network Protection plan fee";
-  const isBase=label=>label===protectionBase || label===busBase || label===relayBase || label===notificationBase;
+  const peerBase="Source peering traffic", firewallBase="Secured hub firewall deployment";
+  const isBase=label=>label===peerBase || label===firewallBase || label===protectionBase || label===busBase || label===relayBase || label===notificationBase;
   function baseFor(row) {
+    if (row.service==="Virtual Network Peering" && row.unit==="GB peering inbound" && row.sku==="Regional peering inbound") return peerBase;
+    if (row.service==="Virtual WAN" && row.unit==="GB secured hub firewall processing" && networkParent(row)) return firewallBase;
     if (row.service==="DDoS Protection" && row.unit==="protected IP-month" && row.sku==="All protected IPs (730 h)") return protectionBase;
     if (row.service==="Notification Hubs" && row.unit==="million pushes" &&
         (row.sku==="Basic pushes" || row.sku==="Standard pushes")) return notificationBase;
@@ -390,7 +476,7 @@
     }
     if (!groups.size) return owners;
     for (const row of rows) {
-      if (!row.checks || !["Service Bus","Relay","Notification Hubs","DDoS Protection"].includes(row.service)) continue;
+      if (!row.checks || !["Service Bus","Relay","Notification Hubs","DDoS Protection","Virtual Network Peering"].includes(row.service)) continue;
       for (const meter of choices(row)) {
         const record=row.checks.find(check=>check?.label===meter.label);
         if (!record || record.owner!==stamp(row,meter.label)) continue;
@@ -406,7 +492,11 @@
       ids.sort();
       const first=byId.get(ids[0]), label=baseFor(first);
       const scope=first.scope ? "Group "+first.scope+" · "+ids.length.toLocaleString("en-US")+(ids.length===1?" row. ":" rows. ") : "";
-      const hint=scope+(label===protectionBase ?
+      const hint=scope+(label===peerBase ?
+        "Link the outbound row for this same-region transfer. The two ends bill the same one-way volume. Check reverse traffic separately." :
+        label===firewallBase ?
+        "Processing requires a secured hub firewall. Link the deployment for this region and tier, or explain where it is covered." :
+        label===protectionBase ?
         "The first 100 IPs are included with one Network Protection plan. Link the plan in its billing region or confirm where its fee is covered. Keep each IP in only one plan." :
         label===notificationBase ?
         "Check the base fee for every namespace using this tier. Link existing namespace-months or explain where they are billed. Check zone redundancy and Private Link separately." :
@@ -414,7 +504,7 @@
         "Check the Standard base fee once per Azure subscription. Link the subscription hours or explain where the fee is covered. Check both operations and connections." :
         "Transfer excludes the listener fee. Link the billed listener-months or listener-hours, or confirm where the fee is covered.");
       const token=fingerprint(JSON.stringify(ids.map(id=>stamp(byId.get(id),label))));
-      const unit=label===protectionBase?"plan-month":label===notificationBase?"namespace-month":label===busBase?"subscription-hour":"listener-month";
+      const unit=label===peerBase?"GB":label===firewallBase?"secured hub firewall-hour":label===protectionBase?"plan-month":label===notificationBase?"namespace-month":label===busBase?"subscription-hour":"listener-month";
       owners.set(first.id,{label,unit,hint,token});
     }
     return owners;
@@ -429,10 +519,13 @@
   }
   const dnsScope="DNS volume bands";
   const periodOverlap="Potential duplicate time";
-  const overlapLabels=new Set(["Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap]);
+  const firewallOverlap="Potential duplicate firewall";
+  const overlapLabels=new Set([firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap]);
   // Both units can describe the same consumption. Keep distinct charges
   // (e.g. hot and cool capacity) in separate comparisons.
   const timeUnits=new Map([
+    ["Defender for Cloud",[["storage account-hour","storage account-month"],["protected vault-hour","protected vault-month"]]],
+    ["Virtual Network Manager",[["subscription-hour","network-hour"]]],
     ["Integration Accounts",[["account-hour","account-month"]]],
     ["Firewall Manager",[["policy-hour","policy-month"]]],
     ["DDoS Protection",[["plan-hour","plan-month"]]],
@@ -448,7 +541,11 @@
     for (const row of rows) {
       if (!(row.usage>0)) continue;
       let label, kind;
-      if (model.meterService(row)==="Analytics Logs") {
+      if (row.service==="Firewall" && ["deployment-hour","GB processed"].includes(row.unit) ||
+          row.service==="Virtual WAN" && ["secured hub firewall-hour","GB secured hub firewall processing"].includes(row.unit)) {
+        label=firewallOverlap;
+        kind=row.service;
+      } else if (model.meterService(row)==="Analytics Logs") {
         label="Potential duplicate telemetry";
         kind=row.service;
       } else if (row.service==="Notification Hubs" &&
@@ -462,7 +559,9 @@
         label=periodOverlap;
         kind=row.unit;
       } else continue;
-      const key=label===periodOverlap ?
+      const key=label===firewallOverlap ?
+        JSON.stringify([label,row.region,row.unit.startsWith("GB")?"traffic":"deployment"]) :
+        label===periodOverlap ?
         JSON.stringify([label,row.service,row.region,timeUnits.get(row.service).findIndex(pair=>pair.includes(row.unit))]) :
         JSON.stringify([label,label===dnsScope?row.unit:row.region]);
       if (!groups.has(key)) groups.set(key,{label,kinds:new Set(),members:[]});
@@ -476,7 +575,9 @@
       const first=members[0];
       const token=fingerprint(JSON.stringify(members.map(row=>[stamp(row,label),row.usage,row.usageBasis])));
       const count=members.length.toLocaleString("en-US");
-      const hint=label===periodOverlap ?
+      const hint=label===firewallOverlap ?
+        "These "+count+" rows include standalone Firewall and Virtual WAN secured hub charges in the same region. Check that the same firewall hours or processed GB are not billed twice." :
+        label===periodOverlap ?
         "These "+count+" "+first.service+" rows use both "+[...kinds].sort().join(" and ")+
         ". Keep a single reading for the same resource and time span. Confirm separate resources or non-overlapping periods." :
         label===dnsScope ?
@@ -650,6 +751,7 @@
         result.open++;
       }
     }
+    reconcilePeers(result,byId);
     result.total=result.items.length;
     return result;
   }

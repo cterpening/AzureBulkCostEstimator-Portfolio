@@ -93,6 +93,7 @@ def run_groups(new, upload, download, submit):
         _price(123, 0.25),
         serviceName="Traffic Manager",
         productName="Traffic Manager",
+        productId="DZH318Z0BNXM",
         skuName="Azure Endpoint",
         meterName="DNS Queries",
         armRegionName="Global",

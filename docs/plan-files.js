@@ -59,9 +59,10 @@
       retail.request(row);
       retail.checkScope(row);
       const rule = !row.meterId && retail.options(row.service,row.region).find(r => r.sku === row.sku && r.unit === row.unit);
-      if (row.primaryRegion && !rule?.regionalPair) return false;
+      if (row.primaryRegion && (!rule?.regionalPair || row.primaryRegion!==(rule.pairRegion||"Global") ||
+          row.primaryRegion===row.region)) return false;
       if (row.priceUnits !== rule?.priceUnits) return false;
-      if ((row.rate === 0) !== !!rule?.freeFirst) return false;
+      if ((row.rate === 0) !== !!(rule?.freeFirst || rule?.freeMeter)) return false;
       if (rule?.thresholds || row.bands) {
         if (!row.matchedMeter || !rule?.thresholds || !row.bands) return false;
         const bands = row.bands.split(" | ").map(pair => pair.split("=").map(Number));

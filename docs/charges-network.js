@@ -64,7 +64,7 @@
     "Public IP": guide("ip-addresses",
       "Standard static IPv4 has one address-hour fee from the second hour until deletion, even on a deallocated VM. Quote prefixes separately per IP from creation and check the BYOIP exemption."),
     "Route Server": guide("route-server",
-      "Quote deployment hours per Route Server. If route maps are deployed, check the applicable deployment SKU before pricing. Verify software version for branch and circuit connections.", [
+      "Choose one deployment rate per Route Server. With route maps deployed, replace the base rate. Confirm the software upgrade before adding site or circuit connections.", [
         meter("Additional routing infrastructure", "routing unit-hour",
           "Sum extra unit-hours above 4,000 VMs across the local and peered networks. Check each additional 1,000-VM block."),
         meter("NVA route maps", "NVA route map connection-hour",
@@ -83,14 +83,14 @@
         meter("HTTPS health checks", "HTTPS check endpoint-month",
           "Use the HTTPS add-on rate for each endpoint with HTTPS monitoring, split by endpoint type."),
         meter("Nested profiles", "nested endpoint-month",
-          "Count nested profiles used as endpoints. Review queries billed on the child profiles separately."),
+          "Count nested endpoints separately. Exclude basic checks on the child profile itself. Count each DNS request once at the parent."),
         meter("Real User Measurements", "million measurements",
-          "Count millions of regional measurements only if Real User Measurements is enabled."),
+          "Count reported measurements in millions while enabled. A page view can generate several measurements."),
         meter("Traffic View", "million data points",
-          "Enter millions of data points processed for Traffic View, separate from DNS queries.")
+          "Count millions of data points processed while Traffic View is enabled, separately from DNS queries.")
       ]),
     "Virtual Network Manager": guide("virtual-network-manager",
-      "Quote VNet-hours only for managed networks with deployed configurations. Check older managers for subscription-based billing, which replaces this meter.", [
+      "Count only networks with deployed configurations. If an older manager bills by subscription, select Subscription billing instead. Check verifier and IP usage separately.", [
         meter("Network verifier", "reachability analysis run",
           "Count each reachability analysis run in the verifier workspace."),
         meter("IP address management", "active IP-hour",
@@ -104,9 +104,9 @@
           "Use the same one-way volume at the destination ingress rate. Check for an existing inbound row at that peer.")
       ]),
     "Virtual WAN": guide("virtual-wan",
-      "Price each Standard hub-hour once. Check the hub offer for route maps or third-party integration. Quote hub gateways, network appliances and secured hub meters by region and tier.", [
+      "Basic hubs have no fixed hub fee. Price each Standard hub-hour once. Check the hub offer for route maps or third-party integration. Quote hub gateways, network appliances and secured hub meters by region and tier.", [
         meter("Hub data processing", "GB hub processing",
-          "Use GB processed by the Standard hub. Check separate regional transfer and peering charges."),
+          "Exclude traffic between a VNet and branch or two branches on the same hub. Basic hubs have no hub processing fee. Check peering and transfer separately."),
         meter("Site-to-site gateway scale", "S2S scale unit-hour",
           "Sum provisioned 500 Mbps scale units across hours for aggregate branch site bandwidth."),
         meter("Site-to-site connections", "S2S connection-hour",
@@ -116,7 +116,9 @@
         meter("Point-to-site connections", "P2S connection-hour",
           "Use billed point-to-site connection units for each deployment hour."),
         meter("ExpressRoute gateway scale", "ExpressRoute scale unit-hour",
-          "Sum 2 Gbps units by hour. Check the incremental price for units six through ten separately."),
+          "Sum the first five 2 Gbps scale units per gateway for each hour. Enter units six to ten separately."),
+        meter("ExpressRoute additional scale", "ExpressRoute additional scale unit-hour",
+          "Sum only units six through ten per gateway each hour. For eight units over ten hours, enter 50 base and 30 additional unit-hours."),
         meter("ExpressRoute connections", "ExpressRoute connection-hour",
           "Sum connection units per deployment hour. Review any separately billed ExpressRoute circuits."),
         meter("Additional routing infrastructure", "routing unit-hour",
@@ -131,11 +133,11 @@
           "Use GB processed by the secured hub firewall at its own tier rate. Exclude traffic already priced on a firewall row.")
       ]),
     "VPN Gateway": guide("vpn-gateway",
-      "Price VpnGw1AZ gateway-hours while provisioned. Check each hour for concurrent tunnel overages per gateway before summing. Other SKUs can have different tunnel limits.", [
+      "Price provisioned gateway-hours by SKU. For each gateway, count simultaneous overages each hour before adding them. Quote VpnGw4AZ and VpnGw5AZ excess connections and any advanced connectivity add-on separately.", [
         meter("Additional site-to-site tunnels", "S2S tunnel-hour",
-          "Sum only simultaneous tunnels above the first 10 in each hour on VpnGw1AZ, up to 30 total."),
+          "Sum tunnels above 10 each hour per gateway. VpnGw1AZ to 3AZ support 30 total, 4AZ and 5AZ support 100. For 14 tunnels over 5 hours enter 20."),
         meter("Additional point-to-site connections", "P2S connection-hour",
-          "Sum only simultaneous connections above 128 each hour on VpnGw1AZ, up to 250 total."),
+          "Sum connections above 128 each hour per gateway. VpnGw1AZ through 5AZ limits are 250, 500, 1,000, 5,000 and 10,000 respectively."),
         meter("Inter-VNet transfer", "GB outbound inter-VNet",
           "Sum outbound GB between VPN-connected networks by source zone. Exclude inbound traffic."),
         meter("Point-to-site egress", "GB",
@@ -252,10 +254,10 @@
           "Enter all eligible IP-months for one Network Protection plan in one pricing group. For the 730-hour offer use constant counts, one full month each. The first 100 are included once. Quote variable IPs or partial periods. Exclude separate IP Protection coverage.")
       ]),
     "Defender for Cloud": guide("defender-for-cloud",
-      "Quote protected server-hours under Plan 1 or Plan 2 for each server. Check trials and prepaid commitments first. Verify each additional workload plan and its own billing unit.", [
+      "Enter billable hours under one server plan after trials. Check covered operating systems, Endpoint eligibility and prepaid commitments. Leave Included at zero for net usage.", [
         // https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-storage-introduction
         meter("Defender for Storage", "storage account-month",
-          "Count protected account-months on the current per-account plan. Check separately for classic transaction pricing."),
+          "Use one 730-hour period per protected account or select storage account-hours. Check classic transaction pricing separately."),
         meter("High-volume storage transactions", "million excess storage transactions",
           "Sum only the excess above 73 million monthly transactions for each protected account, in millions."),
         meter("Blob malware scanning", "GB scanned",
@@ -265,7 +267,7 @@
         meter("Excess image assessments", "image digest scan",
           "Count scans above the monthly allowance of 20 per charged vCore based on prior-month usage. Check zero-core environments."),
         meter("Defender for Key Vault", "protected vault-month",
-          "Count protected vaults for the selected month. Check existing coverage and any trial allowance."),
+          "Use one 730-hour period per protected vault or select protected vault-hours. Exclude hours covered by a trial."),
         meter("Defender for AI Services", "1K protected tokens",
           "Group protected tokens by the thousand under the selected plan. Verify trial limits and exclude model inference fees.")
       ]),

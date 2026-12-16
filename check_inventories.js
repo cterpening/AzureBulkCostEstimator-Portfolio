@@ -30,8 +30,10 @@ function fixture(service) {
     const id = "line-" + i;
     const quantity = 2 + i % 3;
     const combined = i % 2 === 1;
-    const usage = i % 101 === 100 ? 0 : base + i % 4 * 125;
-    const included = i % 5 * 25;
+    // Match the first source's per-network GB to the combined receiving end.
+    const peer = service === "Virtual Network Peering" && i === 1;
+    const usage = peer ? examples[0] * 2 : i % 101 === 100 ? 0 : base + i % 4 * 125;
+    const included = peer ? 0 : i % 5 * 25;
     const price = i % 97 === 96 ? 0 : 125000 + i;
     const gross = combined ? usage : usage * quantity;
     const billed = Math.max(gross - included, 0);

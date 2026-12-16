@@ -7,8 +7,8 @@
   // https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices
   const rules = [];
   function group(service, apiService, product, global) {
-    return (sku, unit, apiSku, meter, apiUnit) => {
-      const rule = { service, sku, unit, apiService, product, apiSku, meter, apiUnit };
+    return (sku, unit, apiSku, meter, apiUnit, options={}) => {
+      const rule = { service, sku, unit, apiService, product, apiSku, meter, apiUnit, ...options };
       if (global) rule.global = global;
       rules.push(Object.freeze(rule));
     };
@@ -47,8 +47,24 @@
     express(sku, "gateway-hour", sku, sku + " Gateway", "1 Hour");
   }
   const vpn = group("VPN Gateway", "VPN Gateway", "VPN Gateway");
-  for (const sku of ["VpnGw1AZ", "VpnGw2AZ", "VpnGw3AZ", "VpnGw4AZ", "VpnGw5AZ"]) {
-    vpn(sku, "gateway-hour", sku, sku, "1 Hour");
+  // https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/
+  // A shared connection rate is usable only with a matching record for
+  // the selected gateway SKU, including the same meter ID and dates.
+  const gateway = {regionalPair:true, productId:"DZH318Z0BNXL",
+    blockedRegions:Object.freeze(["brazilsoutheast","saudiarabiaeast","southeastasia3"])};
+  for (const [i,max] of [250,500,1000,5000,10000].entries()) {
+    const sku = "VpnGw"+(i+1)+"AZ";
+    vpn(sku, "gateway-hour", sku, sku, "1 Hour", i<3 ? gateway : {...gateway, pairRegion:"eastus"});
+    // The API lists non-AZ 4 and 5 connection rows only. Do not
+    // substitute those names or reuse a lower tier's connection rate.
+    if (i>=3) continue;
+    for (const [meter,unit,first,limit] of [
+      ["S2S Connection","S2S tunnel-hour",10,30],
+      ["P2S Connection","P2S connection-hour",128,max]
+    ]) {
+      vpn(sku, unit, sku, meter, "1 Hour", {...gateway, sharedSku:"Basic",
+        usageNote:"For each "+sku+" gateway and hour count connections above "+first+" only. Maximum "+limit+" total per gateway. Add those excess hours and leave Included at zero."});
+    }
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/azure-nat-gateway/
@@ -73,17 +89,27 @@
     "Private endpoint", "endpoint-hour", "Standard", "Standard Private Endpoint", "1 Hour");
   group("Public IP", "Virtual Network", "IP Addresses", "also")(
     "Standard static IPv4", "address-hour", "Standard", "Standard IPv4 Static Public IP", "1 Hour");
-  group("Virtual Network Manager", "Virtual Network", "Azure Virtual Network Manager", true)(
-    "Virtual network billing", "network-hour", "Standard", "Standard Virtual Network", "1 Hour");
-  group("Virtual Network Peering", "Virtual Network", "Virtual Network Peering", true)(
-    "Regional peering outbound", "GB", "Intra-Region", "Intra-Region Egress", "1 GB");
+  // These public intra-region meters bill under Global, even though the
+  // two endpoints must be in the same deployment region.
+  const manager = group("Virtual Network Manager", "Virtual Network", "Azure Virtual Network Manager", true);
+  manager("Virtual network billing", "network-hour", "Standard", "Standard Virtual Network", "1 Hour");
+  manager("Subscription billing", "subscription-hour", "Standard", "Standard Subscription", "1 Hour");
+  manager("Network verifier", "reachability analysis run", "Reachability Analysis", "Reachability Analysis Diagnostic Tool API", "1");
+  manager("IP address management", "active IP-hour", "Managed IP", "Managed IP Management", "1 Hour");
+  const peer = group("Virtual Network Peering", "Virtual Network", "Virtual Network Peering", true);
+  peer("Regional peering outbound", "GB", "Intra-Region", "Intra-Region Egress", "1 GB");
+  peer("Regional peering inbound", "GB peering inbound", "Intra-Region", "Intra-Region Ingress", "1 GB");
 
   // https://azure.microsoft.com/en-us/pricing/details/route-server/
   // https://azure.microsoft.com/en-us/pricing/details/virtual-wan/
-  group("Route Server", "Azure Route Server", "Azure Route Server", true)(
-    "Route Server deployment", "server-hour", "Basic", "Basic Gateway", "1 Hour");
-  group("Virtual WAN", "Virtual WAN", "Virtual WAN", "also")(
-    "Standard virtual hub", "hub-hour", "Standard Hub", "Standard Hub Unit", "1 Hour");
+  // https://azure.microsoft.com/en-us/pricing/details/route-server/
+  const route = group("Route Server", "Azure Route Server", "Azure Route Server", true);
+  route("Route Server deployment", "server-hour", "Basic", "Basic Gateway", "1 Hour");
+  route("Deployment with route maps", "server-hour", "Basic Gateway with Route Maps", "Basic Gateway with Route Maps Unit", "1 Hour");
+  route("Additional routing units", "routing unit-hour", "Routing Infrastructure Unit", "Routing Infrastructure Unit", "1 Hour");
+  route("NVA route maps", "NVA route map connection-hour", "NVA Connection with Route Maps", "NVA Connection with Route Maps Unit", "1 Hour");
+  route("VPN S2S connections", "S2S connection unit-hour", "VPN S2S Connection Unit", "VPN S2S Connection Unit", "1 Hour");
+  route("ExpressRoute connections", "ExpressRoute connection unit-hour", "ExpressRoute Connection Unit", "ExpressRoute Connection Unit", "1 Hour");
 
   // https://azure.microsoft.com/en-us/pricing/details/azure-firewall/
   // Standalone firewall only. Secured virtual hubs have distinct meters.
@@ -103,13 +129,6 @@
   vault("Standard advanced key operations", "10K operations", "Standard", "Advanced Key Operations", "10K");
   group("Managed HSM", "Key Vault", "Key Vault HSM Pool")(
     "Standard B1", "pool-hour", "Standard B1", "Standard B1 Instance", "1 Hour");
-
-  // https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/
-  // Select the plan-based hourly node, excluding DWU and benefit meters.
-  const servers = group("Defender for Cloud", "Microsoft Defender for Cloud", "Microsoft Defender for Servers", true);
-  for (const plan of ["1", "2"]) {
-    servers("Defender for Servers Plan " + plan, "server-hour", "Standard P" + plan, "Standard P" + plan + " Node", "1/Hour");
-  }
 
   // https://azure.microsoft.com/en-us/pricing/details/microsoft-entra-ds/
   const domain = group("Entra Domain Services", "Microsoft Entra Domain Services", "Microsoft Entra Domain Services", "also");

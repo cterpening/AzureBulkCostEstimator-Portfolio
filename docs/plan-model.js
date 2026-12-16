@@ -135,7 +135,9 @@
   }
 
   function fixedPriceMismatch(row) {
-    if (row.source!=="lookup" || row.meterId || row.bands || fullMonth(row)) return false;
+    if (row.source!=="lookup" || row.meterId) return false;
+    if ((row.service==="Defender for Cloud" || row.service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(row.unit)) && row.included) return true;
+    if (row.bands || fullMonth(row)) return false;
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
     return retail.options(row.service).some(r=>r.fullMonth && r.sku===row.sku && r.unit===row.unit);
   }
@@ -241,8 +243,8 @@
 
   function primaryRegion(input, price) {
     if (input.primaryRegion === undefined) return;
-    if (input.primaryRegion !== "Global" || price.source !== "lookup" || !price.matchedMeter || !price.checkedAt) {
-      throw Error("A Global primary requires evidence of a dated meter lookup.");
+    if (!["Global","eastus"].includes(input.primaryRegion) || price.source !== "lookup" || !price.matchedMeter || !price.checkedAt) {
+      throw Error("A primary region requires evidence of a dated meter lookup.");
     }
     price.primaryRegion = input.primaryRegion;
   }

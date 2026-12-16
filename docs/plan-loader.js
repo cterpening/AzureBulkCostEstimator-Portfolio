@@ -29,6 +29,8 @@
             <option value="logs">Shared log ingestion</option>
             <option value="pushes">Notification Hubs</option>
             <option value="dns">DNS zones and queries</option>
+            <option value="vpn">VPN gateways and extra connections</option>
+            <option value="wan">Virtual WAN and ExpressRoute scale</option>
             <option value="hours">Policies and integration accounts</option>
             <option value="storage">NetApp hot and cool capacity</option>
             <option value="cassandra">Cassandra nodes and backups</option>
@@ -617,6 +619,16 @@
         lines:'2 Notification Hubs | eastus | Basic base charge | namespace-month',
         extras:['Notification Hubs','Additional pushes'],
         hint:'Confirm two namespaces and one month each. Use one pricing group for the pushes. If the namespaces send 5 and 9 million, enter 14 as combined usage before the allowance.'
+      },
+      vpn:{
+        lines:'3 VPN Gateway | eastus | VpnGw1AZ | gateway-hour\n3 VPN Gateway | eastus | VpnGw1AZ | S2S tunnel-hour\n3 VPN Gateway | eastus | VpnGw1AZ | P2S connection-hour',
+        readings:[730,20,30],
+        hint:'Each gateway runs for 730 hours. For 5 hours it has 14 site tunnels, so 4 above 10 gives 20 extra tunnel-hours. For 3 hours it has 138 user connections, so 10 above 128 gives 30 extra connection-hours. Other hours stay within both allowances. Check egress and public IPs separately.'
+      },
+      wan:{
+        lines:'1 Virtual WAN | eastus | Standard virtual hub | hub-hour',
+        extras:['Virtual WAN','Hub data processing','ExpressRoute gateway scale','ExpressRoute additional scale','ExpressRoute connections'],
+        hint:'Confirm one Standard hub. For a gateway with eight scale units over ten hours, enter 50 base and 30 additional unit-hours. Check connection hours, processed GB and any circuit fees separately.'
       },
       dns:{
         lines:'20 DNS | Nonregional | Public zones (full month) | zone-month | | Example zones\n8 DNS | Nonregional | Public zones (full month) | zone-month | | Example zones\n1 DNS | Nonregional | Public queries | million queries | | Example queries',

@@ -31,7 +31,7 @@ const expected = owners.flatMap(owner => (parts[owner.service] || []).map(meter 
 
 test("every starting guide exposes only its own pending checks and each accepts an explicit exclusion", () => {
   assert.equal(owners.length, 135);
-  assert.equal(expected.length, 374);
+  assert.equal(expected.length, 375);
   const initial = review.inspect(owners);
   assert.equal(initial.open, expected.length);
   assert.equal(initial.total, initial.open);

@@ -23,6 +23,7 @@ from check_communication_calls import run_communication_calls
 from check_companions import run_companions
 from check_cosmos import run_cosmos
 from check_ddos_plans import run_ddos_plans
+from check_defender_cloud import run_defender_cloud
 from check_dns_zones import run_dns_zones
 from check_edge_windows import run_edge_windows
 from check_evidence import run_evidence, run_repricing
@@ -38,6 +39,7 @@ from check_list_usage import run_list_usage
 from check_managed_nodes import run_managed_nodes
 from check_messaging import run_messaging
 from check_messaging_base import run_messaging_base
+from check_network_charges import run_network_charges
 from check_offer_search import run_file_shares, run_offer_search
 from check_overlap import run_overlap
 from check_price_search import run_price_search
@@ -54,7 +56,9 @@ from check_split_links import run_split_links
 from check_starter_lists import run_starter_lists
 from check_static_web import run_static_web
 from check_time_prices import run_time_prices
+from check_traffic_manager import run_traffic_manager
 from check_usage import run_usage
+from check_virtual_wan import run_virtual_wan
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
 with sync_playwright() as p:
@@ -104,6 +108,10 @@ with sync_playwright() as p:
     run_edge_windows(new, upload, download, submit)
     run_ddos_plans(new, upload, download, submit)
     run_communication_calls(new, upload, download, submit)
+    run_network_charges(new, upload, download, submit)
+    run_traffic_manager(new, upload, download, submit)
+    run_defender_cloud(new, upload, download, submit)
+    run_virtual_wan(new, upload, download, submit)
     run_dns_zones(new, upload, download, submit)
     run_managed_nodes(new, upload, download, submit)
     run_usage(new, upload, download, submit)

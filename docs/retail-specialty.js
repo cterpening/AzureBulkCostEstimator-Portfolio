@@ -96,6 +96,70 @@
   pool("Backup", "GiB-month of backup", "Backup", "Capacity", "1 GiB/Month");
   pool("Volume restore", "GiB restored", "Volume Restore", "Capacity", "1 GiB");
 
+  // https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/
+  // https://learn.microsoft.com/en-us/azure/defender-for-cloud/faq-defender-for-servers
+  // These are pay-as-you-go meters. No coverage, trial or reservation
+  // is inferred from a protected resource or its historical charges.
+  // No published match, or a different effective date on the regional
+  // copy. Keep in sync with check_defender_prices.py --live.
+  const defenderExclusions=["austriaeast","belgiumcentral","chilecentral","denmarkeast",
+    "indiasouthcentral","saudiarabiaeast","southeastasia3","germanynorth","indonesiacentral",
+    "israelcentral","italynorth","malaysiawest","mexicocentral","newzealandnorth",
+    "polandcentral","qatarcentral","southafricawest","spaincentral","taiwannorth","westus3"];
+  const serverConflicts=["brazilsoutheast","germanywestcentral"];
+  const norway=["norwayeast","norwaywest"];
+  function defender(sku, unit, plan, apiSku, meter, apiUnit, usageNote, options={}) {
+    const conflicts=plan==="Containers" ? norway :
+      apiSku==="Standard P1" ? serverConflicts :
+      apiSku==="Standard P2" ? [...serverConflicts,...norway,"swedencentral","uaecentral","uaenorth"] :
+      [...serverConflicts,...norway,"southafricanorth"];
+    const location=options.global ? {} : {
+      regionalPair:true,blockedRegions:Object.freeze([...defenderExclusions,...conflicts])
+    };
+    if (plan==="Key Vault") location.pairRegion="eastus";
+    if (!options.global && plan!=="Key Vault") {
+      location.global="also";
+      usageNote+=" Use Global only for Global billing, never as a regional fallback.";
+    }
+    add("Defender for Cloud", sku, unit, "Microsoft Defender for Cloud",
+      "Microsoft Defender for " + plan, apiSku, meter, apiUnit, {...location,usageNote,...options});
+  }
+  for (const plan of ["1","2"]) {
+    const apiSku = "Standard P" + plan;
+    defender("Defender for Servers Plan " + plan,"server-hour","Servers",apiSku,apiSku+" Node","1/Hour",
+      "Use the exact billing region. Use eligible server-hours after trial and other coverage. Count stopped, allocated Azure VMs. Exclude deallocated hours. "+
+      (plan==="1"?"Check OS and Endpoint agent eligibility.":"Check bundled benefits before pricing Arc or updates separately."));
+  }
+
+  // Only the current per-account and per-vault plans. The monthly
+  // choices are explicitly 730 billable hours, never a calendar month.
+  for (const [label, unit, plan, apiSku, note] of [
+    ["Storage per account","storage account","Storage","Standard",
+      "Current per-account plan only. Exclude classic transactions. Check excess and malware scanning separately."],
+    ["Key Vault per vault","protected vault","Key Vault","Per node Std",
+      "Check the per-vault plan. Exclude legacy transaction pricing and price key operations separately."]
+  ]) {
+    const meter=apiSku+" Node";
+    defender(label,unit+"-hour",plan,apiSku,meter,"1/Hour","Enter billable hours after trial. "+note);
+    defender(label+" (730 h)",unit+"-month",plan,apiSku,meter,"1/Hour",
+      "Exactly 730 billable hours per item after trial. Use 1 per item and zero Included. Use hours for other periods. "+note,
+      {multiplier:730,fullMonth:true});
+  }
+  defender("Storage excess above 73M per account","million excess storage transactions","Storage",
+    "Standard","Standard Transactions","1M",
+    "Subtract 73 million transactions per protected account per month before summing excess in millions. Leave Included at zero.");
+  // https://learn.microsoft.com/en-us/azure/defender-for-cloud/faq-defender-for-storage
+  defender("Blob malware scanning","GB scanned","Storage","Malware Scanning","Malware Scanning Data Ingested","1 GB",
+    "Optional add-on to current Storage. Count blob GB scanned from day one, including the trial. Check the monthly cap.");
+  defender("Containers worker protection","worker vCore-hour","Containers","Standard vCore","Standard vCore vCore Pack","1/Hour",
+    "Count supported Kubernetes worker vCore-hours after trial. Exclude the control plane and legacy plans.");
+  defender("Containers excess image assessments","image digest scan","Containers","Standard Images","Standard Images","1",
+    "Use only excess image digest scans after the monthly 20 per charged vCore based on prior-month usage. With no worker vCores count every scan. Leave Included at zero.");
+  // https://learn.microsoft.com/en-us/azure/defender-for-cloud/ai-threat-protection
+  defender("AI Services after trial","1K protected tokens","AI Services","Standard","Standard Tokens","1K",
+    "Enter protected tokens in thousands after the earlier of 30 trial days or 75 billion scanned tokens. Leave Included at zero. Price inference separately.",
+    {global:true});
+
   globalThis.RetailSpecialty = Object.freeze(rules);
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.RetailSpecialty;
 })();

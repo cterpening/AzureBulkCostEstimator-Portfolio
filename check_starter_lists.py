@@ -51,6 +51,19 @@ def run_starter_lists(new, upload, download, submit):
         if key == "cassandra":
             assert not rows[1]["SKU"] and rows[2]["SKU"] == "Backup beyond two included copies"
         pg.click("#example-clear")
+    _use(pg, "vpn", 3)
+    gateways = _rows(pg, download)
+    assert [r["Monthly usage"] for r in gateways] == [730, 20, 30]
+    assert all(r["Quantity"] == 3 and r["SKU"] == "VpnGw1AZ" for r in gateways)
+    pg.click("#example-clear")
+    _use(pg, "wan", 5, apply=False)
+    hub = _rows(pg, download)
+    assert [r["SKU"] for r in hub] == [
+        "Standard virtual hub", "Standard virtual hub", "ExpressRoute Scale Unit",
+        "ExpressRoute Additional Scale Unit", "ExpressRoute Connection Unit",
+    ]
+    assert all(r["Monthly usage"] is None and r["Region"] == "eastus" for r in hub)
+    pg.click("#example-clear")
     _use(pg, "hours", 2)
     assert [r["Monthly usage"] for r in _rows(pg, download)] == [137, 365]
     pg.click("#example-clear")

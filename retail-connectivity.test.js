@@ -27,7 +27,7 @@ function response(r, bands) {
 const price = (draft, data) => ({...draft, ...retail.read(draft, JSON.stringify(data), now)});
 
 test("connectivity filters require the verified Global meter and units", () => {
-  const globalRules = rules.filter(r => r.service !== "DDoS Protection");
+  const globalRules = rules.filter(r => r.global === true);
   assert.equal(globalRules.length, 26);
   assert.equal(new Set(rules.map(r => r.meter)).size, rules.length-2);
   assert.equal(new Set(rules.map(r => r.meter+" / "+r.unit)).size, rules.length);

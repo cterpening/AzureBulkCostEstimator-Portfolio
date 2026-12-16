@@ -67,7 +67,11 @@
     "Entra ID":"Check the license commitment and bundled user rights. Count paid seats once.",
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
   });
-  function quoteAdvice({service,unit,meterId}) {
+  function quoteAdvice({service,unit,meterId,sku}) {
+    if (!meterId && service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(unit) &&
+        ["VpnGw4AZ","VpnGw5AZ"].includes(sku)) {
+      return "Use a verified "+sku+" quote for excess connection-hours. The public connection records for the non-AZ sizes cannot establish this price.";
+    }
     if (meterId || !quoteNotes[service] || unit!==catalog.profiles[service].unit) return "";
     return "For "+unit+", use a verified USD quote or an exact meter ID. "+quoteNotes[service];
   }
@@ -104,7 +108,7 @@
     // A primary price can exist in a preview location or disagree with
     // Microsoft's public table. Require an independently checked location
     // for the guides that record these exceptions.
-    if (rule?.blockedRegions) {
+    if (rule?.blockedRegions && !(region==='Global' && rule.global==='also')) {
       const loc=(globalThis.PlanRegions || require('./plan-regions.js')).find(region);
       if (!loc || loc.code!==region || rule.blockedRegions.includes(region)) {
         throw Error('No verified public price for this offer in that region. Check availability and use a verified quote.');
@@ -121,13 +125,15 @@
     // Some primary DNS meters use an explicitly empty API region.
     // Only the curated Nonregional label can request that exact value.
     const fields={armRegionName:req.region==='Nonregional'?'':req.region,priceType:'Consumption'};
-    let regionalPair=false;
+    let regionalPair=false, partner='Global', sharedSku;
     if (req.meterId) fields.meterId=model.meterId(req.meterId);
     else {
       const target=request(req);
       if (linux(target)) return catalog.query(target.region,vmSize(target));
       const rule=pricingRule(target);
       regionalPair=rule.regionalPair===true;
+      partner=rule.pairRegion||partner;
+      sharedSku=rule.sharedSku;
       Object.assign(fields,{serviceName:rule.apiService,productName:rule.product,skuName:rule.apiSku,meterName:rule.meter});
     }
     const out=new URL('https://prices.azure.com/api/retail/prices');
@@ -136,7 +142,11 @@
     if (!regionalPair) out.searchParams.set('meterRegion',"'primary'");
     out.searchParams.set('$filter',Object.entries(fields).map(([k,v])=>{
       const clause=`${k} eq '${v.replaceAll("'","''")}'`;
-      return regionalPair && k==='armRegionName'?"("+clause+" or armRegionName eq 'Global')":clause;
+      if (sharedSku && k==='armRegionName') return "("+clause+" or armRegionName eq 'Global')";
+      if (sharedSku && k==='skuName') {
+        return "(("+clause+" and armRegionName eq '"+req.region+"') or (skuName eq '"+sharedSku+"' and isPrimaryMeterRegion eq true))";
+      }
+      return regionalPair && k==='armRegionName' && partner!==req.region?"("+clause+" or armRegionName eq '"+partner+"')":clause;
     }).join(' and '));
     return out.href;
   }
@@ -151,6 +161,10 @@
     const rule=!row.meterId && pricingRule(row);
     if (rule?.service==='Functions' && rule.apiSku==='Always Ready' && row.included) {
       throw Error('Flex Always Ready has no free grant. Set included units to zero.');
+    }
+    if (rule?.sharedSku && row.included) throw Error("Enter excess connection-hours only. Leave included units at zero.");
+    if (rule?.service==="Defender for Cloud" && row.included) {
+      throw Error("Use billable Defender usage after any trial and allowances. Leave included units at zero.");
     }
     if (rule?.fullMonth && !model.fullMonth(row)) {
       if (rule.service!=="DNS") {
@@ -361,18 +375,22 @@
     url(req);
     const fetched=utc(checkedAt);
     if (fetched>now || now-fetched>=86400000) throw Error('Refresh the lookup. Results must be less than 24 hours old.');
-    const paired=regionalItem!==undefined;
-    if (paired && (req.meterId || !pricingRule(req)?.regionalPair ||
+    const paired=regionalItem!==undefined, rule=!req.meterId && pricingRule(req);
+    const shared=paired && rule?.sharedSku;
+    if (paired && (!rule?.regionalPair ||
         regionalItem?.armRegionName!==req.region || regionalItem.isPrimaryMeterRegion!==false ||
-        pairFields.some(k=>regionalItem[k]!==item?.[k]))) {
-      throw Error('The regional record must match the Global primary meter, price and validity period.');
+        (shared && regionalItem.skuName!==rule.apiSku) ||
+        pairFields.some(k=>!(shared && k==='skuName') && regionalItem[k]!==item?.[k]))) {
+      throw Error('The regional record must match the Global or designated primary meter, price and validity period.');
     }
-    const region=paired?'Global':req.region==='Nonregional'?'':req.region;
-    const quote=primaryPrice(req,item,region,checkedAt,fetched,now,minimum);
-    if (paired) quote.primaryRegion=region;
+    const partner=rule?.pairRegion||'Global';
+    const region=paired?(shared && item?.armRegionName===req.region?req.region:partner):req.region==='Nonregional'?'':req.region;
+    if (paired && region===req.region && !shared) throw Error('The primary location cannot be paired with itself.');
+    const quote=primaryPrice(req,item,region,checkedAt,fetched,now,minimum,shared);
+    if (paired && region!==req.region) quote.primaryRegion=region;
     return quote;
   }
-  function primaryPrice(req,item,region,checkedAt,fetched,now,minimum) {
+  function primaryPrice(req,item,region,checkedAt,fetched,now,minimum,shared) {
     if (!item || item.armRegionName!==region || item.type!=='Consumption' ||
         item.currencyCode!=='USD' || item.isPrimaryMeterRegion!==true || item.reservationTerm!=null ||
         item.tierMinimumUnits!==minimum || item.retailPrice!==item.unitPrice ||
@@ -392,13 +410,16 @@
       // Use the same positive Linux PAYG match as the individual VM editor.
       catalog.readQuote(JSON.stringify(envelope(item)),req.region,vmSize(req),fetched);
     } else if(item.serviceName!==rule.apiService || item.productName!==rule.product ||
-      item.skuName!==rule.apiSku || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit ||
+      item.skuName!==(shared || rule.apiSku) || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit ||
       (rule.productId && rule.productId!==item.productId) || (rule.armSkuName && rule.armSkuName!==item.armSkuName)) {
       throw Error('Product, SKU, meter or billing unit differs from the requested offer.');
     }
-    // Zero is valid only at the declared start of a reviewed free band.
-    // validateSchedule must also find the paid tier on that same meter.
-    const zero=minimum===0 && rule?.freeFirst && !rule.publishedGrant;
+    // The explicitly free measurement offer still requires both matching
+    // retail prices and its exact product, SKU, unit and primary region.
+    // Meter-ID requests can never opt in to this exception.
+    const freeMeter=!req.meterId && rule?.freeMeter===true;
+    if (freeMeter && item.retailPrice!==0) throw Error('The published free meter has changed. Verify the new charge.');
+    const zero=minimum===0 && (freeMeter || rule?.freeFirst && !rule.publishedGrant);
     if (zero && item.retailPrice!==0) throw Error('Expected a free first tier. Check the scope and offer.');
     const quote={rate:zero?0:scale(item.retailPrice,rule?.multiplier),source:'lookup',checkedAt,matchedMeter};
     if (rule?.priceUnits) quote.priceUnits=rule.priceUnits;
@@ -470,9 +491,29 @@
       return false;
     }) : page.Items;
     let candidates=records.filter(row=>row?.isPrimaryMeterRegion!==false);
-    if (schedule?.regionalPair) {
+    if (schedule?.sharedSku && records.some(r=>r?.skuName===schedule.sharedSku)) {
+      // The AZ connection record points to a shared VPN meter. Some
+      // regions also return an unrelated Global primary. Check it before
+      // accepting the single primary for the selected gateway's ID.
+      const local=records.filter(r=>r?.skuName===schedule.apiSku);
+      const primaries=records.filter(r=>r?.skuName===schedule.sharedSku);
+      if (local.length!==1 || records.length!==primaries.length+1 ||
+          new Set(primaries.map(r=>r.armRegionName)).size!==primaries.length) {
+        throw Error('Expected one gateway connection record and distinct primary regions.');
+      }
+      regionalItem=local[0];
+      for (const p of primaries) {
+        if (![req.region,'Global'].includes(p.armRegionName)) throw Error('Unexpected shared meter region.');
+        primaryPrice(req,p,p.armRegionName,checkedAt,utc(checkedAt),now,0,schedule.sharedSku);
+      }
+      candidates=primaries.filter(p=>model.meterId(p.meterId)===model.meterId(regionalItem.meterId));
+      if (candidates.length!==1 || primaries.some(p=>p.armRegionName===req.region && p!==candidates[0])) {
+        throw Error('Expected one matching shared connection meter.');
+      }
+    } else if (schedule?.regionalPair) {
+      const partner=schedule.pairRegion||'Global';
       const local=records.filter(row=>row?.armRegionName===req.region);
-      const global=records.filter(row=>row?.armRegionName==='Global');
+      const global=partner===req.region ? [] : records.filter(row=>row?.armRegionName===partner);
       const starts=[0,...(schedule.publishedGrant?[]:(schedule.thresholds||[]))];
       if (local.length!==starts.length || (global.length && global.length!==starts.length) ||
           local.length+global.length!==records.length) {
@@ -482,7 +523,7 @@
       local.sort(ascending);
       global.sort(ascending);
       if (local[0].isPrimaryMeterRegion===false) {
-        if (!global.length) throw Error('Missing Global primary for the regional billing record.');
+        if (!global.length) throw Error('Missing '+partner+' primary for the regional billing record.');
         regionalItem=local[0];
         if (schedule.thresholds && !schedule.publishedGrant) regionalTiers=local.slice(1);
         candidates=global;
@@ -490,7 +531,7 @@
         // A distinct Global price can coexist with a direct regional one.
         // Check its identity before discarding the entire unused schedule.
         for (const [i,other] of global.entries()) {
-          const price=primaryPrice(req,other,'Global',checkedAt,utc(checkedAt),now,starts[i]);
+          const price=primaryPrice(req,other,partner,checkedAt,utc(checkedAt),now,starts[i]);
           if (price.matchedMeter===model.meterId(local[0].meterId) ||
               price.matchedMeter!==model.meterId(global[0].meterId) ||
               other.effectiveStartDate!==global[0].effectiveStartDate ||
