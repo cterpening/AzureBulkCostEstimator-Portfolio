@@ -1,0 +1,132 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { readFileSync } = require("node:fs");
+const { runInNewContext } = require("node:vm");
+const databaseRules = require("./docs/retail-databases.js");
+const { profiles } = require("./docs/plan-services.js");
+const components = require("./docs/plan-components.js");
+const retail = require("./docs/plan-retail.js");
+const model = require("./docs/plan-model.js");
+
+const pg = "PostgreSQL Flexible Server", mysql = "MySQL Flexible Server";
+const pgApi = "Azure Database for PostgreSQL", myApi = "Azure Database for MySQL";
+const now = Date.parse("2026-04-01T00:00:00.000Z");
+const checkedAt = new Date(now).toISOString();
+const plan = rows => ({ name: "Synthetic databases", rows, budget: null });
+
+function row(service, sku = profiles[service].sku, unit = profiles[service].unit, region = "eastus") {
+  return { id: "db", name: service, service, sku, unit, region, quantity: 1, usage: 100, included: 0,
+    rate: null, source: "missing" };
+}
+
+// Fictional prices. Spell the expected public identifiers independently of
+// the selector so changes to a family or meter cannot pass by construction.
+function page(serviceName, productName, skuName, meterName, unitOfMeasure, rate, armRegionName = "eastus") {
+  const item = { serviceName, productName, skuName, meterName, unitOfMeasure, armRegionName,
+    effectiveStartDate: "2026-01-01T00:00:00Z", unitPrice: rate, retailPrice: rate, tierMinimumUnits: 0,
+    meterId: "123abcde-1234-4bcd-b123-000000000001", isPrimaryMeterRegion: true, type: "Consumption", currencyCode: "USD" };
+  return { BillingCurrency: "USD", CustomerEntityType: "Retail", CustomerEntityId: "Default",
+    NextPageLink: null, Count: 1, Items: [item] };
+}
+const quote = (input, response) => retail.read(input, JSON.stringify(response), now);
+
+test("the offline database catalog contains distinct, immutable SKU and unit choices without prices", () => {
+  const sandbox = {};
+  runInNewContext(readFileSync(require.resolve("./docs/retail-databases.js"), "utf8"), sandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.RetailDatabases)), databaseRules);
+  assert.ok(Object.isFrozen(databaseRules));
+  const keys = new Set();
+  for (const rule of databaseRules) {
+    const { service, sku, unit } = rule;
+    assert.ok(Object.isFrozen(rule));
+    assert.ok(retail.options(service).includes(rule));
+    assert.ok(unit === profiles[service].unit || components[service]?.some(m => !m.service && m.unit === unit) ||
+      (service === "Cosmos DB" && unit === "million RUs"), service + " / " + unit);
+    assert.ok(!Object.hasOwn(rule, "rate") && !Object.hasOwn(rule, "retailPrice"));
+    const key = JSON.stringify([service, sku, unit]);
+    assert.ok(!keys.has(key), key);
+    keys.add(key);
+    if (rule.multiplier) {
+      assert.equal(rule.apiSku, "1 vCore", key);
+      assert.equal(rule.apiUnit, "1 Hour", key);
+      assert.equal(Number(sku.match(/\d+(?= vCores)|(?<=[A-Z])\d+/)[0]), rule.multiplier, key);
+    }
+  }
+});
+
+test("flexible servers turn an explicit core price into one server-hour and keep a single B1ms intact", () => {
+  const burstable = page(pgApi, pgApi + " Flexible Server Burstable Batsv2", "1 vCore", "1 vCore", "1 Hour", 0.125);
+  const small = page(myApi, myApi + " Flexible Server Burstable BS Series Compute", "B1MS", "B1MS", "1 Hour", 0.125);
+  const primary = row(pg), replica = row(mysql);
+  const rows = [
+    { ...primary, ...quote(primary, burstable), quantity: 2 },
+    { ...replica, ...quote(replica, small), id: "mysql" }
+  ];
+  assert.deepEqual(rows.map(r => r.rate), [0.25, 0.125]);
+  assert.equal(model.calculate(plan(rows)).total, 6250);
+  assert.throws(() => quote(primary, small), /differs/);
+  const large = row(pg, "General Purpose D128s v6");
+  const p = page(pgApi, pgApi + " Flexible Server General Purpose Dsv6 Series Compute", "1 vCore", "1 vCore", "1 Hour", 0.000000011);
+  assert.equal(quote(large, p).rate, 0.000001408);
+  p.Items[0].skuName = "128 vCore";
+  assert.throws(() => quote(large, p), /differs/);
+});
+
+test("SQL compute reuses one raw meter across sizes and counts separate licensed core-hours once", () => {
+  const gp = "SQL Database Single/Elastic Pool General Purpose";
+  const inputs = [
+    row("SQL Database", "General Purpose Gen5, 2 vCores, compute only"),
+    { ...row("SQL Elastic Pool", "General Purpose Gen5, 8 vCores, compute only"), id: "pool" }
+  ];
+  const requests = inputs.map(retail.request);
+  assert.equal(retail.url(requests[0]), retail.url(requests[1]));
+  const compute = page("SQL Database", gp + " - Compute Gen5", "1 vCore", "vCore", "1 Hour", 0.125);
+  const first = retail.select(requests[0], compute, checkedAt, now);
+  const results = [first, { ...first, request: requests[1] }];
+  const preview = retail.preview(inputs, { kind: retail.resultsKind, results }, now);
+  const priced = retail.apply(inputs, preview.matched, now);
+  assert.deepEqual(priced.map(r => r.rate), [0.25, 1]);
+  const software = row("SQL Database", "General Purpose SQL Server license", "licensed vCore-hour", "Global");
+  const license = page("SQL Database", gp + " - SQL License", "vCore", "vCore", "1 Hour", 0.01, "Global");
+  const entitlement = { ...software, ...quote(software, license), quantity: 10, id: "licenses" };
+  assert.equal(model.calculate(plan([...priced, entitlement])).total, 13500);
+  assert.throws(() => retail.request({ ...software, region: "eastus" }), /Global/);
+  assert.throws(() => quote(inputs[0], license), /region/);
+  const instance = row("SQL Managed Instance", "Business Critical Gen5, 8 vCores, compute only");
+  const managed = page("SQL Managed Instance", "SQL Managed Instance Business Critical - Compute Gen5",
+    "1 vCore", "vCore", "1 Hour", 0.3);
+  assert.equal(quote(instance, managed).rate, 2.4);
+  assert.throws(() => quote(instance, compute), /differs/);
+});
+
+test("data storage cannot silently take a backup, retention, or different byte unit price", () => {
+  const postgres = row(pg, "Premium SSD v2 storage", "GiB-month of data");
+  const ssd = page(pgApi, pgApi + " Flex Server Storage", "Premium SSD v2 Storage",
+    "Premium SSD v2 Storage Data Stored", "1 GiB/Month", 0.125);
+  assert.equal(quote(postgres, ssd).rate, 0.125);
+  ssd.Items[0].unitOfMeasure = "1 GB/Month";
+  assert.throws(() => quote(postgres, ssd), /differs/);
+  const backup = row("SQL Elastic Pool", "PITR backup ZRS", "GB-month of backup");
+  const pitr = page("SQL Database", "SQL Database Single/Elastic Pool PITR Backup Storage", "Backup ZRS",
+    "ZRS Data Stored", "1 GB/Month", 0.02);
+  assert.equal(quote(backup, pitr).rate, 0.02);
+  pitr.Items[0].productName = "SQL Database - LTR Backup Storage";
+  assert.throws(() => quote(backup, pitr), /differs/);
+});
+
+test("serverless request units and two-node Standard caches keep their native charging basis", () => {
+  const requests = row("Cosmos DB", "Serverless", "million RUs");
+  const responses = page("Azure Cosmos DB", "Azure Cosmos DB serverless", "RUs", "1M RUs", "1M", 0.6);
+  const cache = row("Cache for Redis");
+  const standard = page("Redis Cache", "Azure Redis Cache Standard", "C1", "C1 Cache Instance", "1 Hour", 0.5);
+  assert.equal(model.calculate(plan([
+    { ...requests, ...quote(requests, responses), usage: 2.5 },
+    { ...cache, ...quote(cache, standard), id: "cache" }
+  ])).total, 5150);
+  for (const service of ["Cosmos DB", "SQL Database", "SQL Managed Instance", "SQL Elastic Pool",
+    "DocumentDB", "Managed Instance for Apache Cassandra", "Managed Redis"]) {
+    assert.throws(() => retail.request(row(service)), /quote/, service);
+  }
+});

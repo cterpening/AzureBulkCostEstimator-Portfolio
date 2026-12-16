@@ -13,7 +13,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import setup_prices as setup
 
-
 REGION = "eastus"
 SIZE = "Standard_D2s_v5"
 NOW = datetime(2025, 6, 1, tzinfo=UTC)
@@ -136,8 +135,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(query["meterRegion"], ["'primary'"])
         self.assertEqual(query["currencyCode"], ["'USD'"])
         self.assertEqual(query["$filter"], [
-            "serviceName eq 'Virtual Machines' and armRegionName eq 'eastus' "
-            "and priceType eq 'Consumption' and armSkuName eq 'Standard_D2s_v5'"
+            ("serviceName eq 'Virtual Machines' and armRegionName eq 'eastus' "
+             "and priceType eq 'Consumption' and armSkuName eq 'Standard_D2s_v5'")
         ])
         result = json.loads(self.path.read_text())
         self.assertLessEqual(setup.timestamp(result.pop("fetchedAt")), datetime.now(UTC))

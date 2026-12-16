@@ -374,3 +374,69 @@ test("a meter ID requires an exact SKU, API unit, service and region, including 
   assert.equal(changed[0].previousRate.reason, "meter");
   assert.equal(changed[0].matchedMeter, undefined);
 });
+
+test("SQL uses only the matching primary record and scales each selected size independently", () => {
+  const [two,four] = retail.options("SQL Database");
+  const rows = [projectRow(two), projectRow(four,1)];
+  const [a,b] = retail.makeRequests(rows).meters;
+  assert.equal(retail.url(a), retail.url(b));
+  const primary = item(two);
+  const copy = {...primary, isPrimaryMeterRegion:false, retailPrice:8, unitPrice:8};
+  const match = (...items) => retail.select(a, page(...items), checkedAt, now);
+  for (const records of [[copy,primary],[primary,copy]]) {
+    const first = match(...records);
+    const next = retail.preview(rows,resultFile([first,{...first,request:b}]),now);
+    const priced = retail.apply(rows,next.matched,now);
+    assert.deepEqual(priced.map(row=>row.rate),[0.5,1]);
+    assert.deepEqual(priced.map(row=>row.matchedMeter),[primary.meterId,primary.meterId]);
+    assert.equal(model.calculate(plan(priced)).total,900);
+  }
+  for (const change of [{isPrimaryMeterRegion:true},{isPrimaryMeterRegion:undefined},
+    {isPrimaryMeterRegion:"false"},{armRegionName:"westus"},{meterId:guid(3)},
+    {meterName:"other"},{skuName:"other"},{unitOfMeasure:"1/Month"},{tierMinimumUnits:1}]) {
+    assert.throws(()=>match(primary,{...copy,...change}));
+  }
+  assert.throws(()=>match(copy));
+  assert.throws(()=>match(primary,copy,primary));
+});
+
+test("choosing an offer in bulk preserves each reading and refuses unsafe or stale groups", () => {
+  const service = "SQL Database";
+  const offer = retail.options(service)[0];
+  const row = {...projectRow(offer),sku:"General Purpose",usageBasis:"combined"};
+  const other = {...row,id:"other",quantity:60,usage:23};
+  const before = wire([row,other]);
+  assert.ok(retail.alternatives(row).includes(offer));
+  assert.deepEqual(retail.assignOffer([row,other],[other],offer.sku),[row,{...other,sku:offer.sku}]);
+  assert.deepEqual([row,other],before);
+  assert.throws(()=>retail.assignOffer([row],[row,row],offer.sku));
+  assert.throws(()=>retail.assignOffer([row,row],[row],offer.sku));
+  assert.throws(()=>retail.assignOffer([other],[row],offer.sku));
+  assert.throws(()=>retail.assignOffer([row],[row],"Arbitrary SKU"));
+  for (const patch of [
+    {source:"manual",rate:0},{meterId:guid(1)},{previousRate:{rate:2}},{scope:"team"},
+    {matchedMeter:guid(1)},{region:""},{region:"Global"},{sku:offer.sku},{unit:"hour"}
+  ]) {
+    const changed = {...row,...patch};
+    assert.deepEqual(retail.alternatives(changed),[]);
+    assert.throws(()=>retail.assignOffer([changed],[row],offer.sku));
+  }
+  for (const patch of [{region:"westus"},{sku:"another"},{unit:"licensed vCore-hour"},{service:"SQL Elastic Pool"}]) {
+    assert.throws(()=>retail.assignOffer([row,{...other,...patch}],[row,other],offer.sku));
+  }
+});
+
+test("bulk SKU replacement reopens license decisions without losing their recorded reason", () => {
+  const review = require("./docs/plan-review.js");
+  const offer = retail.options("SQL Database")[0];
+  const draft = {...projectRow(offer),sku:"General Purpose"};
+  const reason = "License included in the previous quote";
+  const rows = review.apply([draft],[{id:draft.id,label:"SQL Server license",reason}]);
+  assert.equal(review.inspect(rows).excluded,1);
+  const changed = retail.assignOffer(rows,rows,offer.sku);
+  assert.equal(review.inspect(changed).excluded,0);
+  const license = review.inspect(changed).items.find(i=>i.label==="SQL Server license");
+  assert.equal(license.state,"open");
+  assert.equal(license.reason,reason);
+  assert.equal(changed[0].rate,null);
+});

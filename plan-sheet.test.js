@@ -19,6 +19,20 @@ function returned(input,rows=[]) {
   return review(rows,input.headers,input.records.map((cells,i)=>({number:i+6,cells})));
 }
 
+test('alternate starting units retain count checks and the appropriate linked charges on paste',()=>{
+  const extras=new Map(['Cosmos DB','Relay'].map(name=>[name,new Set([components[name][0].label])]));
+  const {rows,review}=make('3 Cosmos DB | eastus | Serverless | million RUs\n2 Relay | Global | | listener-hour',extras);
+  assert.equal(rows.length,4);
+  for (const i of [0,2]) {
+    assert.equal(rows[i].quantity,null);
+    assert.equal(rows[i].checks[0].link,rows[i+1].id);
+    assert.equal(rows[i+1].parentService,rows[i].service);
+  }
+  assert.match(review[0].hint,/2,500,000/);
+  assert.match(review[2].hint,/whole hours/);
+  assert.equal(make('Cosmos DB | eastus | | GB-month of data',extras).rows.length,1);
+});
+
 test('all Microsoft service, ARM, singular and plural labels can be pasted in one workbook',()=>{
   assert.equal(new Set(names.types.map(([type])=>type.toLowerCase())).size,2082);
   assert.equal(names.services.length,160);

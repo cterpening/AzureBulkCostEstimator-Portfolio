@@ -31,7 +31,7 @@ const expected = owners.flatMap(owner => (parts[owner.service] || []).map(meter 
 
 test("every starting guide exposes only its own pending checks and each accepts an explicit exclusion", () => {
   assert.equal(owners.length, 135);
-  assert.equal(expected.length, 361);
+  assert.equal(expected.length, 366);
   const initial = review.inspect(owners);
   assert.equal(initial.open, expected.length);
   assert.equal(initial.total, initial.open);
@@ -48,6 +48,62 @@ test("every starting guide exposes only its own pending checks and each accepts 
   assert.deepEqual(review.apply(next, changes.map(reset)), owners);
   assert.equal(cost(next).total, cost(owners).total);
   assert.equal(review.inspect(owners).open, expected.length);
+});
+
+test("serverless request units and hourly listeners retain their storage and transfer checks", () => {
+  const cosmos = row("cosmos", "Cosmos DB", {sku:"Serverless", unit:"million RUs", quantity:2, usage:2.5});
+  const relay = row("relay", "Relay", {sku:"Hybrid Connections (whole hours)", unit:"listener-hour",
+    region:"Global", quantity:2, usage:120, usageBasis:"combined", rate:0.25});
+  const inputs = [cosmos, relay];
+  const checks = review.inspect(inputs);
+  assert.equal(checks.open, 3);
+  assert.deepEqual(checks.items.map(c => [c.row.id, c.label, c.unit]), [
+    ["cosmos", "Transactional storage", "GB-month of data"],
+    ["cosmos", "Analytical storage", "GB-month of analytical data"],
+    ["relay", "Hybrid data overage", "GB of hybrid transfer overage"]
+  ]);
+  for (const input of inputs) {
+    assert.equal(review.choices(input), parts[input.service]);
+    assert.equal(review.alternative({...input, unit:profiles[input.service].unit}), null);
+  }
+  const drafts = review.apply(inputs, checks.items.map(({row, label}, i) => ({id:row.id, label, add:"draft-"+i})));
+  assert.equal(review.inspect(drafts).linked, 3);
+  assert.equal(review.inspect(drafts).open, 0);
+  assert.equal(cost(drafts).total, null);
+  assert.equal(cost(drafts).known, 4000);
+  assert.deepEqual(drafts.slice(2).map(d => [d.region, d.included, d.usage, d.rate]), [
+    ["eastus", 0, null, null], ["eastus", 0, null, null], ["Global", 0, null, null]
+  ]);
+  // A fictional listener group used 7 GB with 5 GB included. Enter the
+  // excess once and leave the transfer row's included units at zero.
+  const transfer = {...drafts[4], quantity:1, usage:2, rate:0.2, source:"manual"};
+  const linked = review.apply([relay, transfer], [{id:relay.id, label:"Hybrid data overage", link:transfer.id}]);
+  assert.equal(cost(linked).total, 3040);
+  assert.equal(review.inspect(linked).linked, 1);
+  const changed = [{...linked[0], unit:"listener-month"}, transfer];
+  assert.equal(review.inspect(changed).open, 1);
+  assert.equal(review.inspect(changed).items[0].retired, undefined);
+  const storage = {...drafts[0], unit:"GB-month of data"};
+  assert.ok(review.inspect([storage]).items.every(check => check.retired));
+});
+
+test("alternate guidance is specific to the service and billing unit", () => {
+  const serverless = review.alternative({service:"Cosmos DB", unit:"million RUs"});
+  assert.match(serverless.quantity, /accounts/);
+  assert.match(serverless.hint, /1,000,000/);
+  assert.match(serverless.combinedHint, /across all accounts/);
+  const hourly = review.alternative({service:"Relay", unit:"listener-hour"});
+  assert.match(hourly.hint, /billed whole hours/);
+  assert.match(hourly.combinedHint, /billed whole hours/);
+  assert.match(hourly.caution, /5 GB/);
+  assert.match(hourly.caution, /Included per row at zero/);
+  for (const [service, unit] of [
+    ["Cosmos DB","listener-hour"], ["Relay","million RUs"], ["Relay","GB of hybrid transfer overage"],
+    ["Service Bus","messaging unit-hour"], ["Event Hubs","processing unit-hour"], ["Unknown","million RUs"]
+  ]) {
+    assert.equal(review.alternative({service,unit}), null);
+    assert.deepEqual(review.choices({service,unit}), []);
+  }
 });
 
 test("each optional charge can link to an exact existing meter, with no new quantity or duplicate cost", () => {

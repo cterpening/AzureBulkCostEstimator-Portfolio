@@ -23,6 +23,8 @@
     "Sum rule hours by load balancer. Check the initial rule bundle before pricing individual additional rules.", "Load Balancer");
   const storage = meter("Data storage", "GB-month of data",
     "Use billable data capacity for the selected tier. Deduct bundled capacity only once and keep backups separate.");
+  const license = meter("SQL Server license", "licensed vCore-hour",
+    "Multiply licensed vCores by hours. Use Global for the SQL retail license. Exclude licenses in your quote or covered by Azure Hybrid Benefit.");
   const backups = meter("Excess backup storage", "GB-month of backup",
     "Use automated backup storage above the included amount. Split by redundancy and exclude long-term retention.");
   const retention = meter("Additional log retention", "GB-month retained",
@@ -96,12 +98,12 @@
       meter("Cached input tokens", "million cached input tokens",
         "Use cache hits in millions for the same model. Subtract those tokens from total input before pricing uncached input.")
     ],
-    "SQL Database": [storage, backups],
-    "SQL Managed Instance": [storage, backups],
+    "SQL Database": [storage, backups, license],
+    "SQL Managed Instance": [storage, backups, license],
     "SQL Elastic Pool": [
       meter("Pool data storage", "GB-month of data",
         "Price data capacity beyond the pool allowance. Do not add storage again for databases sharing that pool."),
-      backups
+      backups, license
     ],
     "PostgreSQL Flexible Server": [
       meter("Provisioned storage", "GiB-month of data",
@@ -138,13 +140,17 @@
       meter("Copy activity data movement", "DIU-hour",
         "Use billed data integration units times copy duration on Azure integration runtime. Exclude self-hosted runtime hours."),
       meter("Mapping data flows", "vCore-hour",
-        "Sum billed cluster cores times duration for each compute type. Check for debug sessions already in the total.")
+        "Sum billed cluster cores times duration for each compute type. Check for debug sessions already in the total."),
+      meter("Pipeline activities", "pipeline runtime-hour",
+        "Sum billed pipeline activity time by runtime. Keep copy, data flow and externally dispatched activities separate."),
+      meter("External activities", "external runtime-hour",
+        "Use billed external activity runtime by integration runtime. Price the external service itself separately.")
     ],
     "Event Hubs": [
       meter("Ingress events", "million ingress events",
         "Use billable ingress in millions after message-size adjustments. Exclude consumer reads and tiers bundling ingress."),
-      meter("Capture", "throughput unit-month",
-        "Use billed throughput units over time for namespaces with Capture. Skip tiers that include Capture.")
+      meter("Capture", "capture throughput unit-hour",
+        "Count purchased throughput units for each hour Capture is enabled, once per namespace. Skip tiers that include Capture.")
     ],
     "Service Bus": [
       meter("Messaging operations", "million operations",
@@ -233,7 +239,8 @@
     __proto__: null,
     ...countPrompts,
     "App Service": "Count running plan instances. Several apps can share one plan, and a plan can scale out.",
-    "Cosmos DB": "Check provisioned throughput for each account. Enter the number of 100 RU/s blocks.",
+    "Cosmos DB": "Use 100 RU/s blocks for provisioned throughput. For serverless use consumed RUs in millions instead.",
+    "Service Bus": "Count each Azure subscription once for the Standard base fee. Namespaces share the charge.",
     "Load Balancer": "Count billable rules across the load balancers. Check whether the quoted rate covers a bundle.",
     "Virtual Machine Scale Sets": "Count VM instances inside each scale set. Group instances with similar runtimes.",
     "Batch": "Count allocated nodes across the account’s pools. Separate VM sizes and runtimes.",

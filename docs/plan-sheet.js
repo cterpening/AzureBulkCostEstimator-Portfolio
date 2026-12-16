@@ -9,6 +9,7 @@
   const model = globalThis.PlanModel || require('./plan-model.js');
   const countChecks = globalThis.PlanCountChecks;
   const locations = globalThis.PlanRegions || require('./plan-regions.js');
+  const reviewApi = globalThis.PlanReview || require('./plan-review.js');
   const key = value => value.trim().toLowerCase().replace(/\s+/g,' ');
   const types = new Map(), labels = new Map();
   const products = new Map(catalog.services.map(name=>[key(name),name]));
@@ -115,7 +116,8 @@
     if (choice==='Custom meter' && !m.guide) row.service=base.service;
     if (m.suppliedUnit) row.unit=m.suppliedUnit;
     if (region && !row.region && !locations.fixedLocation(row)) row.region=region;
-    const standard=Object.hasOwn(services,row.service) && row.unit===services[row.service][0];
+    const standard=Object.hasOwn(services,row.service) &&
+      (row.unit===services[row.service][0] || !!reviewApi.alternative(row));
     const check=standard && Object.hasOwn(countChecks,row.service) ? countChecks[row.service] : '';
     const needsUnit=!m.suppliedUnit && row.unit==='unit';
     if (needsUnit) row.unit='';
@@ -145,7 +147,8 @@
     }
     for (const [i,m] of draft.matches.entries()) {
       const {row,standard,check,needsUnit}=resolve(draft,i,choices.get(m.number)?.service,region);
-      const hint=standard && row.service!=='Custom meter' ? globalThis.PlanChargeGuides[row.service]?.scope || services[row.service][3] :
+      const hint=standard && row.service!=='Custom meter' ? reviewApi.alternative(row)?.hint ||
+        globalThis.PlanChargeGuides[row.service]?.scope || services[row.service][3] :
         'Confirm the billable service and unit on the offer. Some resources have no separate charge.';
       const owner=add(m,row,'',[check,hint].filter(Boolean).join(' '),needsUnit);
       if (!standard || !Object.hasOwn(components,row.service)) continue;
@@ -160,7 +163,6 @@
         links.push({id:owner,label:meter.label,link:target});
       }
     }
-    const reviewApi=globalThis.PlanReview || require("./plan-review.js");
     return {rows:links.length?reviewApi.apply(rows,links):rows,review};
   }
 

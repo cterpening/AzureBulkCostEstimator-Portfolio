@@ -124,8 +124,9 @@
         const updated=PlanModel.validateRow(get());
         if (original?.origin && !copy) updated.origin=original.origin;
         let rows=original&&!copy?project.rows.map(item=>item.id===updated.id?updated:item):[...project.rows,updated];
+        const available=PlanReview.choices(updated);
         const changes=Array.from($('companion-options').querySelectorAll('input:checked'),choice=>({
-          id:updated.id,label:PlanComponents[updated.service][Number(choice.value)].label,add:id()
+          id:updated.id,label:available[Number(choice.value)].label,add:id()
         }));
         if (changes.length) rows=PlanReview.apply(rows,changes);
         const again=$('again').checked;
@@ -212,16 +213,18 @@
       text('b-label',b);$('factor-a').value=x;$('factor-b').value=y;
       calculation();
     }
+    function entryGuide() {
+      const service=key('service'), unit=key('unit');
+      return PlanReview.alternative({service,unit}) || PlanGuide.guides[o(service,0)===unit?service:'Custom meter'];
+    }
     function usageGuidance(basisChanged=false) {
-      const service=key('service');
-      const standard=o(service,0)===key('unit');
-      const guide=PlanGuide.guides[standard?service:'Custom meter'];
+      const guide=entryGuide();
       text('q-label',guide.quantity);
       text('u-label',combined()?'Combined monthly usage'+(key('unit')?' ('+key('unit')+')':''):guide.usage+' / month');
       text('tip',combined()?
-        'Add up usage across all resources on this row for one month. Group only matching billing units, regions and rates.':guide.hint);
+        guide.combinedHint || 'Add up usage across all resources on this row for one month. Group only matching billing units, regions and rates.':guide.hint);
       $('suggestions').replaceChildren();
-      if (standard) {
+      if (guide.options && o(key('service'),0)===key('unit')) {
         $('suggestions').append(combined()?'Examples per resource × quantity ':'Examples per resource ');
         for (const choice of guide.options) {
           const b=document.createElement('button');
@@ -250,7 +253,7 @@
     function guidance() {
       const service=key('service');
       const standard=o(service,0)===key('unit');
-      const guide=PlanGuide.guides[standard?service:'Custom meter'];
+      const guide=entryGuide();
       const profile=PlanServices.profiles[service];
       const link=$('service-help');
       link.hidden=!profile;
@@ -265,7 +268,7 @@
         `<option value="${i}">${esc(rule.sku)} · ${esc(rule.unit)}${rule.zone?' · '+esc(rule.zone):rule.global===true?' · Global':''}${rule.thresholds?' · graduated':''}</option>`).join('');
       updateLookup();
       $('sku').placeholder=o(service,2)?'e.g. '+o(service,2):'Optional';
-      const extras=standard&&!row.parentService?PlanComponents[service]||[]:[];
+      const extras=row.parentService?[]:PlanReview.choices({service,unit:key('unit')});
       $('companions').hidden=!extras.length;
       text('companion-count','Add related charges · '+extras.length+' to check');
       const existing=new Set(project.rows.filter(r=>r.id!==row.id).map(r=>JSON.stringify([r.service,r.unit])));
@@ -279,9 +282,15 @@
       }).join('');
       const info=globalThis.PlanChargeGuides?.[service];
       const companion=PlanComponents[row.parentService||service]?.find(c=>(c.service||row.parentService||service)===service && c.unit===key('unit'));
-      text('caution',companion?.hint || (standard?(info?.scope||o(service,3)):'Use the exact unit on your price sheet. Check whether quantities are monthly totals or per resource.'));
+      const tierNote={
+        'API Management|gateway unit-hour':'Use billed first-unit hours. Quote extra units and requests above the allowance separately. Consumption operations use another unit.',
+        'Event Hubs|processing unit-hour':'Use Premium processing units times billed hours. Ingress and Capture are included. Review extra retention separately.',
+        'Event Hubs|capacity unit-hour':'Use Dedicated capacity units times billed hours. Check the four-hour minimum. Ingress and Capture are included.',
+        'Service Bus|messaging unit-hour':'Use Premium messaging units across partitions at the daily peak. Exclude the Standard subscription fee.'
+      }[service+'|'+key('unit')];
+      text('caution',tierNote || companion?.hint || guide.caution || (standard?(info?.scope||o(service,3)):'Use the exact unit on your price sheet. Check whether quantities are monthly totals or per resource.'));
       // A vCore-hour total for a pool needs the core count as well as time.
-      const runtime=key('unit')==='hour' || standard && /^Hours per /i.test(guide.usage);
+      const runtime=key('unit')==='hour' || /^Hours per /i.test(guide.usage);
       const kind=runtime?'runtime':service==='Bandwidth' && standard?'transfer':'daily';
       const applicable=['daily','sample'];
       if (kind!=='daily') applicable.unshift(kind);

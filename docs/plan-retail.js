@@ -6,6 +6,10 @@
   const compute=globalThis.RetailCompute || require('./retail-compute.js');
   const rules=Object.freeze([
     ...compute.rules,
+    ...(globalThis.RetailAnalytics || require('./retail-analytics.js')),
+    ...(globalThis.RetailDatabases || require('./retail-databases.js')),
+    ...(globalThis.RetailIntegration || require('./retail-integration.js')),
+    ...(globalThis.RetailOperations || require('./retail-operations.js')),
     ...(globalThis.RetailBands || require('./retail-bands.js')),
     ...(globalThis.RetailNetwork || require('./retail-network.js')),
     ...(globalThis.RetailData || require('./retail-data.js')),
@@ -96,6 +100,38 @@
     }
     return {ready:[...found.values()],unsupported:[...unsupported.values()],priced};
   }
+  // A repeated draft SKU can be resolved in one step, without converting
+  // usage, replacing evidence or implicitly moving charges to another region.
+  const canAssign=row=>row.rate===null && row.source==='missing' && !row.previousRate &&
+    !row.scope && !row.meterId && !row.matchedMeter;
+  function alternatives(row) {
+    if (!canAssign(row) || !row.unit || !row.region || linux(row)) return [];
+    const offers=options(row.service).filter(rule=>rule.unit===row.unit);
+    if (offers.some(rule=>rule.sku===row.sku)) return [];
+    return offers.filter(rule=>{
+      if (rule.thresholds) return false;
+      try { request({...row,sku:rule.sku}); return true; }
+      catch { return false; }
+    });
+  }
+  function assignOffer(rows,originals,sku) {
+    const first=originals[0];
+    if (!first || !alternatives(first).some(rule=>rule.sku===sku)) throw Error('Choose a compatible retail offer.');
+    const ids=new Set(originals.map(row=>row.id));
+    if (ids.size!==originals.length) throw Error('Duplicate selected row ID.');
+    const seen=new Set();
+    const updated=rows.map(row=>{
+      if (seen.has(row.id)) throw Error('Duplicate planner row ID.');
+      seen.add(row.id);
+      if (!ids.delete(row.id)) return row;
+      if (!canAssign(row) || key(row)!==key(first)) throw Error('The plan changed. Review the rows again.');
+      const next={...row,sku};
+      request(next);
+      return next;
+    });
+    if (ids.size) throw Error('The selected rows are no longer in this plan.');
+    return updated;
+  }
   function makeRequests(rows) {
     const meters=groups(rows).ready.map(group=>group.req);
     if (!meters.length) throw Error('No unpriced meters have enough details for a lookup.');
@@ -123,10 +159,10 @@
     return Date.parse(value);
   };
   const dimensions=['serviceName','productName','skuName','meterName','unitOfMeasure'];
-  // Public rates can be quoted per pack. Move decimal places exactly,
+  // Convert API packs and per-vCore compute to the selected offer exactly,
   // rejecting unrepresentable rates instead of rounding them to zero.
   function scale(rate,multiplier=1) {
-    if (!Number.isFinite(rate) || rate<=0 || ![1,1000,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
+    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,32,40,48,64,80,96,128,1000,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
     const [whole,fraction='']=model.decimalText(rate).split('.');
     const digits=BigInt(whole+fraction)*BigInt(multiplier);
     const units=10n**BigInt(fraction.length);
@@ -192,8 +228,22 @@
       throw Error('Use one complete page of public USD retail prices.');
     }
     let item, tiers;
+    // Even a primary-only SQL query can return a nonprimary copy of the
+    // same meter. Only the primary is billable. Do not discard conflicting
+    // dimensions, another ID, a missing flag or an unpaired price tier.
+    const candidates=page.Items.filter(row=>row?.isPrimaryMeterRegion!==false);
+    if (!linux(req) && candidates.length!==page.Items.length) {
+      const same=['meterId','armRegionName','armSkuName','type','currencyCode','reservationTerm',
+        'tierMinimumUnits',...dimensions];
+      for (const row of page.Items) {
+        if (row?.isPrimaryMeterRegion===false && !candidates.some(primary=>
+          primary?.isPrimaryMeterRegion===true && same.every(key=>row[key]===primary[key]))) {
+          throw Error('Nonprimary record has no matching primary meter and tier.');
+        }
+      }
+    }
     if (!req.meterId && byKey.get(signature(req))?.thresholds) {
-      [item,...tiers]=page.Items.slice().sort((a,b)=>a.tierMinimumUnits-b.tierMinimumUnits);
+      [item,...tiers]=candidates.sort((a,b)=>a.tierMinimumUnits-b.tierMinimumUnits);
     } else if(linux(req)) {
       catalog.readQuote(JSON.stringify(page),req.region,req.sku,utc(checkedAt));
       // The page has exactly one conforming VM and may also contain Spot,
@@ -202,8 +252,8 @@
         try {validateItem(req,candidate,checkedAt,now);return true;} catch {return false;}
       });
     } else {
-      if (page.Items.length!==1) throw Error('No single flat rate. Check availability, tiers and multiple offers.');
-      [item]=page.Items;
+      if (candidates.length!==1) throw Error('No single flat rate. Check availability, tiers and multiple offers.');
+      [item]=candidates;
     }
     validateSchedule(req,item,tiers,checkedAt,now);
     // Only retain the matching offer's validation fields, never the raw response.
@@ -282,6 +332,6 @@
     return next;
   }
   globalThis.PlanRetail=Object.freeze({rules,linuxUnits:compute.linux,linux,options,request,url,groups,makeRequests,
-    checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
+    alternatives,assignOffer,canAssign,checkRequests,checkScope,select,preview,apply,read,scale,resultsKind});
   if(typeof module!=='undefined' && module.exports) module.exports=globalThis.PlanRetail;
 })();

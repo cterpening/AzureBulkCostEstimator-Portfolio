@@ -142,13 +142,13 @@
       "Basic has one rate per million operations. Count publishes, delivery attempts and paid filters in 64 KB increments. Apply the monthly 0.1 million allowance once. Quote Standard and MQTT separately.", []),
 
     "App Configuration": guide("app-configuration",
-      "Use the Standard daily rate for the original store. Replicas have a separate daily charge. Compute excess requests for each store and replica each day before summing. The hourly quota is a throughput limit.", [
+      "Daily store allowances are 3,000 requests for Developer, 200,000 for Standard and 800,000 for Premium, plus 800,000 with the included Premium replica. Check daily usage before summing excess.", [
         meter("Store request overage", "10K excess store requests",
-          "For each Standard store-day count requests beyond 200,000. Sum only the excess and divide by 10,000. Exclude replica requests."),
+          "Subtract the daily allowance for the chosen tier per store. Divide only the excess by 10,000. Exclude replica requests."),
         meter("Geographic replicas", "replica-day",
-          "Count each configured Standard replica by region and billed days. Exclude the original store from the replica count."),
+          "Count billed replica-days by region. Exclude the original store and the first included Premium replica."),
         meter("Replica request overage", "10K excess replica requests",
-          "Apply 200,000 included requests per Standard replica-day. Divide the remaining requests by 10,000 and use the replica quote.")
+          "Deduct 200,000 per Standard replica-day or 800,000 per Premium replica-day. Divide excess requests by 10,000.")
       ]),
 
     "Static Web Apps": guide("app-service/static",

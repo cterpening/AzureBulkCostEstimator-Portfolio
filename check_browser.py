@@ -9,6 +9,7 @@ from pathlib import Path
 import openpyxl
 from playwright.sync_api import sync_playwright
 
+from check_bulk_offers import run_bulk_offers
 from check_bulk_regions import run_regions
 from check_catalog import run_catalog, run_mixed_inventory
 from check_companions import run_companions
@@ -73,6 +74,7 @@ with sync_playwright() as p:
     run_evidence(new, upload, download, submit)
     run_expiry(new, upload, download, submit)
     run_retail(new, upload, download, submit)
+    run_bulk_offers(new, upload, download, submit)
     run_sheet(new, upload, download, submit)
     pg = new(390)
     pg.click("#paste")

@@ -16,7 +16,7 @@ def run_mixed_inventory(new, upload, download, submit):
       ...Object.entries(PlanComponents).flatMap(([parent, charges]) =>
         charges.map(c => [c.service || parent,c.unit,parent]))
     ]""")
-    assert len(meters) == 135 + 361
+    assert len(meters) == 135 + 366
     data = StringIO()
     writer = csv.writer(data)
     writer.writerow(

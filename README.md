@@ -20,9 +20,9 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 361 additional charges across 126 guides. The other nine describe specific single-meter scenarios.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 366 additional charges across 126 guides. The other nine describe specific single-meter scenarios.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 51 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 84 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -183,6 +183,22 @@ One plan represents one month. Use separate plans for different months. Check ac
 
 Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced offer is matched against the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices). Check the billing details and obtain a fresh response using either workflow below. Complete usage and check any extra charges before relying on the subtotal. For example, a gateway also needs a capacity check and the separate VM and disk counts may differ.
 
+### Set one offer on a group of similar rows
+
+Paste a short list or import up to 10,000 inventory rows. For example, paste these two lines to try the bulk picker.
+
+```text
+2 SQL Database | eastus | General Purpose
+4 SQL Database | eastus | General Purpose
+```
+
+1. Select **Add to plan** and **Find retail rates**. Open **Missing details or quote** and choose **Choose offer** for the matching group.
+2. Select the exact SKU. For example, choose **General Purpose Gen5, 4 vCores, compute only** if each database has four vCores. Review the selected rows across pages. Uncheck exceptions and confirm the change.
+3. Select **Set SKU**. Both rows now share one price query. Enter hours per database or the combined hours for each row. The planner multiplies the per-core rate by four, so leave the quantity as the database count.
+4. Check storage, excess backup and SQL licensing. For a separate license charge, use the **Global** billing location and enter licensed vCore-hours. Exclude licenses already covered by a quote or benefit. Review decisions again after a SKU change.
+
+The picker only offers compatible flat prices for the same service, billing unit and region. It skips existing prices, held prices, exact meter IDs and named pricing groups. Use the individual editor to change units or billing location. A billing location such as Global can differ from where the workload runs.
+
 ### One query in the browser
 
 1. Expand a group, open the Microsoft query and paste the entire fresh JSON response. Choose **Review this price**. Check the product, meter, region, unit scale and price before selecting it. **Apply rates** updates the matching unpriced rows. Previously priced rows are skipped.
@@ -203,7 +219,7 @@ Use **Load results** in the same plan to open `.price-cache/azure-results.json`.
 
 ### Price checks and limits
 
-- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, unrecognized or incomplete pricing bands, incomplete responses, incompatible offers and rates that cannot be represented exactly. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
+- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, unrecognized or incomplete pricing bands, incomplete responses, incompatible offers and rates that cannot be represented exactly. If Microsoft also returns a nonprimary record for the same meter ID, dimensions and tier, only the matching primary can be used. Multiple primary records for a flat price still block the lookup. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
 - A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
 - A retail lookup expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
 - Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history. The planner compares saved lookups against their original meter details, rates and dates. Changed or missing details, including lookups saved before this check was added, require review. This check helps catch accidental edits. Use only trusted files.

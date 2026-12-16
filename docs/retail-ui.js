@@ -4,6 +4,73 @@
   const api=PlanRetail;
   const name=({service,unit,sku,region})=>[service,sku||'No SKU',region||'No region',unit||'No unit'].join(' · ');
   const label=g=>`${qty(g.rows.length)} ${g.rows.length===1?'row':'rows'} · ${g.rows[0].name}`;
+  function chooseOffer(group) {
+    const rows=group.rows.filter(api.canAssign);
+    const choices=api.alternatives(rows[0]);
+    const selected=new Set(rows);
+    const size=6;
+    let offset=0;
+    dialog('Choose a retail offer',`<div class="retail-group">
+      <strong>${esc(name(rows[0]))}</strong>
+      <p>Replace this SKU on selected unpriced rows across the plan. The region, units, quantities and usage stay the same. Check sizing, licensing and any allowances first. Related charge decisions on changed rows will reopen for review.</p>
+      <label>New SKU<select id="offer-choice" required>
+        <option value="">Choose an offer…</option>
+        ${choices.map(rule=>`<option value="${esc(rule.sku)}">${esc(rule.sku)}</option>`).join('')}
+      </select></label>
+      <p id="offer-detail"></p>
+      <label class="inline"><input id="offer-all" type="checkbox" checked>Select all ${qty(rows.length)} eligible rows across pages</label>
+      <div id="offer-rows"></div>
+      <div class="bar table-end" ${rows.length<=size?'hidden':''}>
+        <span id="offer-range"></span><div class="row">
+          <button class="btn" id="offer-prev" type="button">Previous</button>
+          <button class="btn" id="offer-next" type="button">Next</button>
+        </div>
+      </div>
+      <div class="preview-box" role="status" id="offer-preview"></div>
+      <label class="inline"><input id="offer-confirm" type="checkbox" required>I checked that this offer fits every selected row.</label>
+      <button class="text-button" type="button" id="offer-back">Back to requests</button>
+      </div>`,'Set SKU',()=>{
+        const next=api.assignOffer(current().rows,[...selected],$('offer-choice').value);
+        commitRows(next);
+        openRetail();
+        toast(`Set SKU for ${qty(selected.size)} rows. Review the price lookup next.`);
+      },true);
+    function preview() {
+      const rule=choices.find(c=>c.sku===$('offer-choice').value);
+      text('offer-detail',rule?`${rule.product} · ${rule.meter} · ${rule.apiUnit}${rule.multiplier?' × '+qty(rule.multiplier):''} per ${rule.unit}`:'');
+      text('offer-preview',`${qty(selected.size)} of ${qty(group.rows.length)} rows selected. Prices stay blank until you verify a match.`);
+      $('offer-all').checked=selected.size===rows.length;
+      $('offer-all').indeterminate=selected.size>0 && selected.size<rows.length;
+      $('submit').disabled=!rule || !selected.size || !$('offer-confirm').checked;
+    }
+    function render() {
+      $('offer-rows').innerHTML=rows.slice(offset,offset+size).map((row,i)=>
+        `<label class="inline"><input type="checkbox" data-row="${offset+i}" ${selected.has(row)?'checked':''}>
+          <span>${esc(row.name)}<small>${esc(row.id)} · Qty ${row.quantity??'—'} · ${row.usage===null?'Missing usage':qty(row.usage)+' '+esc(row.unit)+(row.usageBasis==='combined'?' combined':' each')}</small></span>
+        </label>`).join('');
+      text('offer-range',`${qty(offset+1)}–${qty(Math.min(rows.length,offset+size))} of ${qty(rows.length)}`);
+      $('offer-prev').disabled=!offset;
+      $('offer-next').disabled=offset+size>=rows.length;
+      preview();
+    }
+    function reset() { $('offer-confirm').checked=false;preview(); }
+    $('offer-choice').onchange=reset;
+    $('offer-confirm').onchange=preview;
+    $('offer-rows').onchange=e=>{
+      const row=rows[Number(e.target.dataset.row)];
+      if (e.target.checked) selected.add(row); else selected.delete(row);
+      reset();
+    };
+    $('offer-all').onchange=e=>{
+      selected.clear();
+      if(e.target.checked) for(const row of rows) selected.add(row);
+      reset();render();
+    };
+    click('offer-next',()=>{offset+=size;render();});
+    click('offer-prev',()=>{offset-=size;render();});
+    click('offer-back',openRetail);
+    render();
+  }
   function openRetail() {
     const plan=current();
     const {ready,unsupported,priced}=api.groups(plan.rows);
@@ -16,6 +83,7 @@
         <span><strong>${qty(plan.rows.length-total-priced)}</strong> missing details or quote</span>
         <span><strong>${qty(priced)}</strong> priced rows skipped</span>
       </div>
+      <button id="retail-missing" type="button" class="text-button">Review missing details and choose offers in bulk →</button>
       <div id="retail-start" ${ready.length?'':'hidden'}>
         <p>For one query, open Microsoft below and paste its complete response. For many, use the local helper.</p>
         <div class="row">
@@ -56,7 +124,7 @@
       $('retail-all').checked=!!selected.size && selected.size===results?.matched.length;
       $('retail-all').indeterminate=!!selected.size && !$('retail-all').checked;
       if (!results) {
-        text('retail-summary',ready.length?'Lookup results are valid for up to 24 hours. Open only fresh responses.':'No eligible unpriced rows. Edit a charge to check available offers or enter a quote.');
+        text('retail-summary',ready.length?'Lookup results are valid for up to 24 hours. Open only fresh responses.':'Choose an offer for matching rows, edit a charge or enter a quote. No prices will be added without review.');
         return;
       }
       if (!selected.size) {
@@ -76,6 +144,7 @@
     const list=()=>({ready,missing:unsupported,matched:results?.matched,failed:results?.failures})[tab]||[];
     function render() {
       const items=list();
+      $('retail-missing').hidden=!!results || !unsupported.length || tab==='missing';
       $('retail-all-wrap').hidden=tab!=='matched';
       $('retail-pages').hidden=items.length<=limit;
       text('retail-range',`${qty(offset+1)}–${qty(Math.min(items.length,offset+limit))} of ${qty(items.length)}`);
@@ -84,8 +153,13 @@
       $('retail-list').innerHTML=items.slice(offset,offset+limit).map((group,i)=>{
         const pos=offset+i;
         const title=`<strong>${esc(name(group.rows[0]))}</strong><small>${esc(label(group))}</small>`;
-        if (group.reason) return `<div class="retail-group">${title}<p>${esc(group.reason)}</p>
-          ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
+        if (group.reason) {
+          const first=group.rows.find(api.canAssign);
+          const choose=!results && first && api.alternatives(first).length;
+          return `<div class="retail-group">${title}<p>${esc(group.reason)}</p>
+            ${choose?`<button type="button" class="btn" data-choose="${pos}">Choose offer · ${qty(group.rows.filter(api.canAssign).length)} eligible</button> `:''}
+            ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
+        }
         const vm=api.linux(group.req);
         if(!results) return `<details class="retail-group"><summary>${title}</summary>
           <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
@@ -135,7 +209,8 @@
       } finally {field.value='';}
     };
     $('retail-list').onclick=e=>{
-      const {fix,read}=e.target.dataset;
+      const {fix,read,choose}=e.target.dataset;
+      if(choose!==undefined) return chooseOffer(list()[Number(choose)]);
       if(fix!==undefined) return PlanEntry.show(list()[Number(fix)].rows[0].id);
       if(read===undefined) return;
       try {
@@ -161,6 +236,12 @@
     click('retail-prev',()=>{offset-=limit;render();$('retail-tab').focus();});
     click('retail-next',()=>{offset+=limit;render();$('retail-tab').focus();});
     click('retail-reset',()=>update(null));
+    click('retail-missing',()=>{
+      $('retail-tab').value=tab='missing';
+      offset=0;
+      render();
+      $('retail-tab').focus();
+    });
     update(null);
   }
   click('retail',openRetail);

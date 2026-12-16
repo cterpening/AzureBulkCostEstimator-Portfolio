@@ -11,7 +11,6 @@ from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlencode
 
-
 CACHE = Path(__file__).resolve().parent / ".price-cache" / "compute.json"
 CACHE_LIFETIME = timedelta(hours=24)
 MAX_BYTES = 256 * 1024
@@ -152,14 +151,16 @@ def fresh(region, sku, now):
 
 def save(entry):
     CACHE.parent.mkdir(mode=0o700, exist_ok=True)
-    temporary = tempfile.NamedTemporaryFile("w", dir=CACHE.parent, encoding="utf-8", delete=False)
+    pending = None
     try:
-        with temporary:
+        with tempfile.NamedTemporaryFile("w", dir=CACHE.parent, encoding="utf-8", delete=False) as temporary:
+            pending = Path(temporary.name)
             json.dump(entry, temporary, indent=2, allow_nan=False)
             temporary.write("\n")
-        Path(temporary.name).replace(CACHE)
+        pending.replace(CACHE)
     finally:
-        Path(temporary.name).unlink(missing_ok=True)
+        if pending is not None:
+            pending.unlink(missing_ok=True)
 
 
 def main(argv=None):

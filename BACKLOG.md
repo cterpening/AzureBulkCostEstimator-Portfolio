@@ -16,12 +16,12 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 361 extra charges for 126 guides, with 58 quantity checks. The
+- [x] Offer 366 extra charges for 126 guides, with 59 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
-- [x] Exercise all 135 starting meters and 361 optional charges in a
+- [x] Exercise all 135 starting meters and 366 optional charges in a
   [10,000-row browser test](check_catalog.py). Synthetic inputs produced
   the same $15,149.32 monthly total in CSV and Excel with every ID intact.
 - [x] Check mismatched currencies, usage units and billing quantities on
@@ -37,10 +37,21 @@ private inventories, credentials and price data outside the repository.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
-- [x] Match 288 SKU and unit combinations for 45 guides plus Linux VM
+- [x] Match 708 SKU and unit combinations for 78 guides plus Linux VM
   compute on six guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
+- [x] Choose one offer for matching rows across pages. The
+  [10,000-row browser test](check_bulk_offers.py) prepares one query for
+  9,940 SQL database rows. It preserves the other 60, including free and
+  manually priced rows, and checks the saved plan and editable CSV return.
+- [x] Add 420 mappings for database, analytics, integration and operations
+  meters. Verify that one per-core response can safely price distinct sizes.
+  A matching nonprimary copy cannot override a primary billing record.
+- [ ] Expand coverage for the 51 guides without built-in offers and the
+  12 that only cover another unit. Prioritize grant and tier calculations,
+  deployment-specific AI prices and explicit capacity sizing. Keep quotes
+  available for negotiated, restricted and unverified prices.
 - [ ] Verify more live combinations by service and region, including
   databases and AI deployments. Collect explicit pricing evidence for each
   profile. Keep ambiguous, throttled and unsupported requests unpriced.
@@ -155,7 +166,7 @@ Blob Storage
 
   Passed in [Chromium](check_usage.py) and [10,000 reordered rows](usage-answers.test.js).
   A missing or unconfirmed count also requires a choice for ambiguous readings.
-  The [mixed inventory](check_catalog.py) exercises both bases for all 496 meters.
+  The [mixed inventory](check_catalog.py) exercises both bases for all 501 meters.
 
 - [x] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each
@@ -164,7 +175,7 @@ Blob Storage
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
 
-  Verified all 361 decisions in [model tests](plan-review.test.js), including
+  Verified all 366 decisions in [model tests](plan-review.test.js), including
   changed or missing targets. [Browser tests](check_reviews.py) cover shared
   links, bulk exclusions, per-row drafts, reports and repeated imports.
   The [10,000-row review workbook](review-workbook.test.js) includes 50,000

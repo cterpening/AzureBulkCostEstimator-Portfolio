@@ -15,7 +15,7 @@
     'Cosmos DB': ['100 RU/s-hour', 730, 'Provisioned', 'Match the throughput unit to the offer and account for each region.'],
     'Key Vault': ['10K operations', 1, 'Standard', 'Enter groups of operations in the exact units billed.'],
     'Backup': ['instance-month', 1, 'Protected instance', 'Check capacity bands. Add backup storage and replication as separate charges.'],
-    'Service Bus': ['namespace-hour', 730, 'Standard', 'Choose the billed unit for your tier. Account for any separately charged operations.'],
+    'Service Bus': ['subscription-hour', 730, 'Standard', 'Apply the Standard base charge once per subscription across namespaces. Count separately billed operations once.'],
     'Container Registry': ['day', 30, 'Standard', 'Include extra storage and transfer separately.'],
     'Load Balancer': ['rule-hour', 730, 'Standard', 'Add billable data processing separately and check rule bundles.'],
     'Custom meter': ['unit', 1, '', 'Copy the unit, usage and rate from your offer. Use one row per billable band.']

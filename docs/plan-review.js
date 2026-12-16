@@ -8,8 +8,26 @@
   const idPattern = /^[a-zA-Z0-9_-]{1,64}$/;
   const validId = id => typeof id === "string" && idPattern.test(id);
   const validStamp = s => typeof s === "string" && /^[0-9a-f]{16}$/.test(s);
-  const choices = row => Object.hasOwn(parts,row.service) && services[row.service][0]===row.unit
-    ? parts[row.service] : [];
+  // These alternative starting meters share their guide's related costs.
+  // Other units can describe add-ons or plans that already include them.
+  const serverless = Object.freeze({
+    quantity:"Serverless accounts", usage:"Million RUs per account",
+    hint:"Divide the monthly request units consumed by each account by 1,000,000. Enter 2.5 for 2,500,000 RUs.",
+    combinedHint:"Add the monthly request units consumed across all accounts on this row and divide by 1,000,000 once.",
+    caution:"Check the account count. Serverless replaces provisioned throughput. Check storage charges separately."
+  });
+  // https://azure.microsoft.com/en-us/pricing/details/service-bus/
+  const hourlyRelay = Object.freeze({
+    quantity:"Connected listeners", usage:"Hours per listener",
+    hint:"Enter billed whole hours for each Hybrid Connections listener. Count running listener instances separately.",
+    combinedHint:"Sum the billed whole hours across all Hybrid Connections listeners on this row for the month.",
+    caution:"Check how the included 5 GB applies across listeners. Enter only excess GB on the transfer row and leave Included per row at zero."
+  });
+  const alternative = ({service,unit}) =>
+    service==="Cosmos DB" && unit==="million RUs" ? serverless :
+    service==="Relay" && unit==="listener-hour" ? hourlyRelay : null;
+  const choices = row => Object.hasOwn(parts,row.service) &&
+    (services[row.service][0]===row.unit || alternative(row)) ? parts[row.service] : [];
 
   // Compact change detector for a local review, not proof of authenticity.
   // Prices, readings and display names can change without changing coverage.
@@ -143,6 +161,6 @@
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate});
+  globalThis.PlanReview=Object.freeze({inspect,apply,matches,validate,choices,alternative});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();
