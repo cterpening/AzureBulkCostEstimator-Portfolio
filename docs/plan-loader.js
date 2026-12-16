@@ -369,6 +369,7 @@
     }
     return best;
   }
+  const basisLabel=basis=>basis==='combined'?'combined':'each';
   function previewAnswers(header, records) {
     const plan=current();
     const before=new Map(plan.rows.map(row=>[row.id,row]));
@@ -416,6 +417,7 @@
       $('submit').disabled=!!changes() && !!$('confirm-samples') && !$('confirm-samples').checked;
     }
     const value=v=>v==null||v===''?'Blank':typeof v==='number'?qty(v):esc(v);
+    const reading=(field,v,basis)=>value(v)+(field==='usage' && v!=null?' '+basisLabel(basis):'');
     const label=k=>esc(PlanImport.fields[k]||k);
     const groupButtons=document.querySelectorAll('.return-summary button');
     let group=first;
@@ -429,12 +431,14 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} ${esc(row.beforeBands)} → <strong>${value(row.after)} ${esc(row.afterSource)} ${esc(row.afterBands)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis)} ${esc(row.beforeSource)} ${esc(row.beforeBands)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+
-          fields.filter(k=>old[k]!==row[k]).map(k=>`${label(k)} · ${value(old[k])} → ${value(row[k])}`).join('<br>'):
-          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} each · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
+          fields.filter(k=>old[k]!==row[k]).map(k=>k==='usageBasis'?
+            `${label(k)} · ${basisLabel(old[k])} → ${basisLabel(row[k])}`:
+            `${label(k)} · ${reading(k,old[k],old.usageBasis)} → ${reading(k,row[k],row.usageBasis)}`).join('<br>'):
+          `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} ${basisLabel(row.usageBasis)} · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included${row.scope?'<br>Group '+esc(row.scope)+' · '+esc(row.bands||'no additional tiers'):''}`;
         return `<div class="answer-line">${name}<div>${detail}</div></div>`;
       }).join('');
       $('return-pages').hidden=items.length<=size;
@@ -466,7 +470,18 @@
         <p>Choose which columns to use. Leave unknown fields unmapped. A missing rate or usage leaves the row open for review.</p>
         <div class="form-grid mapping" id="mapping"></div>
         <label class="inline" id="default-count"><input type="checkbox" id="single" checked> Count one resource per row when there is no quantity column</label>
-        <small>Monthly usage is per resource. A blank allowance means zero. Review inferred units and confirm prices are in USD.</small>
+        <small>A blank allowance means zero. Review inferred units and confirm prices are in USD.</small>
+        <div id="usage-choice" class="preview-box" hidden>
+          <label>How is monthly usage measured?
+            <select id="import-basis" aria-describedby="import-basis-preview">
+              <option value="">Choose a usage basis</option>
+              <option value="each">Each resource</option>
+              <option value="combined">Combined for the whole row</option>
+            </select>
+          </label>
+          <div id="import-basis-preview" role="status"></div>
+          <small>This choice applies where the sheet leaves the basis blank. For mixed readings, map a Usage basis column containing each or combined.</small>
+        </div>
         <div id="import-review" role="status"></div>
       </div>`,'Import rows',()=>{
         if (!pending) return;
@@ -499,6 +514,8 @@
       heading.innerHTML=records.slice(0,50).map(({number,cells},i)=>
         `<option value="${i}" ${i===best?'selected':''}>${number} · ${esc(cells.filter(Boolean).slice(0,3).join(' / ').slice(0,65))}</option>`).join('');
       function map() {
+        $('import-basis').value='';
+        $('usage-choice').hidden=true;
         const head=records[Number(heading.value)].cells;
         const guessed=PlanImport.guess(head);
         const width=records.reduce((max,r)=>Math.max(max,r.cells.length),0);
@@ -511,6 +528,7 @@
         error();
         $('import-review').replaceChildren();
         $('submit').disabled=true;
+        text('submit','Import rows');
         const mapping=Object.fromEntries(fields.map(k=>[k,Number($('map-'+k).value)]));
         $('default-count').hidden=mapping.quantity>=0;
         try {
@@ -520,7 +538,22 @@
           const report=header[0]==='Project' && header[1]==='Record' && header[2]==='ID' && header.includes('KnownMonthlyUSD');
           let data=records.slice(offset+1);
           if(report) data=data.filter(r=>r.cells[1]==='Item');
-          const parsed=PlanImport.convert(data,mapping,{header,service:$('fallback').value,onePerRow:$('single').checked});
+          const parsed=PlanImport.convert(data,mapping,{header,service:$('fallback').value,onePerRow:$('single').checked,
+            usageBasis:$('import-basis').value});
+          $('usage-choice').hidden=!parsed.usageReview;
+          if (parsed.usageReview) {
+            const {count,number,quantity,usage,unit,required}=parsed.usageReview;
+            // Multiply in millionths, consistent with the model's six usage places.
+            const each=quantity===null?null:Number(`${BigInt(usage.toFixed(6).replace('.',''))*BigInt(quantity)}e-6`);
+            $('import-basis-preview').innerHTML=`
+              <strong>${qty(count)} ${count===1?'row':'rows'} with no usage basis in the sheet</strong>
+              <small>Row ${number} · Each resource · ${quantity===null?'Count pending':qty(quantity)} × ${qty(usage)}${each===null?'':' = '+qty(each)} ${esc(unit)}</small>
+              <small>Row ${number} · Combined · ${qty(usage)} ${esc(unit)} across ${quantity===null?'all':qty(quantity)} resources</small>`;
+            if (required) {
+              text('submit','Choose a usage basis');
+              return;
+            }
+          }
           const append=$('mode')?.value==='append';
           if (append && parsed.rows.length+current().rows.length>10000) throw Error('The combined plan would exceed 10,000 rows. Replace the plan or split the file.');
           const summary=PlanModel.calculate({name:'Import',budget:null,rows:parsed.rows});
@@ -534,8 +567,11 @@
             ${problems.length?`<div class="issues"><strong>${qty(problems.length)} inputs need review.</strong>
             ${problems.slice(0,3).map(i=>`<small>Row ${i.number} · ${esc(i.message)}</small>`).join('')}
             <button type="button" class="text-button" id="issue-list">Download all issues</button></div>`:''}
-            <div class="scroll"><table><thead><tr><th>First ${list.length} rows</th><th>Qty</th><th>Usage each</th><th>USD/unit</th></tr></thead>
-            <tbody>${list.map(r=>`<tr><td>${esc(r.name)}<small>${esc(r.service)}</small></td><td>${qty(r.quantity)}</td><td>${qty(r.usage)} ${esc(r.unit)}</td><td>${qty(r.rate)}</td></tr>`).join('')}</tbody></table></div>`;
+            <div class="scroll"><table><thead><tr><th>First ${list.length} rows</th><th>Qty</th><th>Monthly usage before allowances</th><th>USD/unit</th></tr></thead>
+            <tbody>${list.map(r=>`<tr><td>${esc(r.name)}<small>${esc(r.service)}</small></td><td>${qty(r.quantity)}</td>
+              <td>${r.usageBasis==='combined'?`${qty(r.usage)} ${esc(r.unit)} combined`:
+                r.gross==null?`${qty(r.usage)} ${esc(r.unit)} each`:`${qty(r.quantity)} × ${qty(r.usage)} = ${qty(r.gross)} ${esc(r.unit)}`}</td>
+              <td>${qty(r.rate)}</td></tr>`).join('')}</tbody></table></div>`;
           if (problems.length) click('issue-list',()=>download('import-issues.csv','Row,Field,Issue\r\n'+problems.map(i=>`${i.number},${i.field},"${i.message.replaceAll('"','""')}"`).join('\r\n')));
           const source=book.kind==='xlsx'?'Excel '+sheet.slice(0,40):sheet;
           pending={...parsed,origins:data.map(record=>source+' row '+record.number)};
@@ -544,7 +580,11 @@
         } catch(e) {error(e.message);}
       }
       heading.onchange=map;
-      $('mapping').onchange=$('single').onchange=$('fallback').onchange=preview;
+      $('mapping').onchange=e=>{
+        if (['map-usage','map-usageBasis','map-quantity'].includes(e.target.id)) $('import-basis').value='';
+        preview();
+      };
+      $('import-basis').onchange=$('single').onchange=$('fallback').onchange=preview;
       if ($('mode')) $('mode').onchange=preview;
       map();
     } catch(e) {

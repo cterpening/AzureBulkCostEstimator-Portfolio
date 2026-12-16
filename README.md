@@ -81,7 +81,7 @@ A returned price with lookup evidence stays on hold unless the original plan alr
 
 1. Drop a UTF-8 CSV or a values-only Excel workbook on **Import an inventory**. For copied cells choose **Paste a list → Spreadsheet rows with a header**. For a new workbook, choose **Blank Excel template** and select the services you need. The second sheet explains each input.
 2. Select a worksheet and header row. Match existing columns such as **Resource type**, **Location**, **Size**, **Count** or **Monthly hours**. You can leave fields unmapped. Use one resource per row if your inventory lists individual resources.
-3. Check the preview. Unreadable quantities, usage and rates become missing values, with a downloadable issue list. Invalid labels, unsafe spreadsheet text or malformed included amounts need correction before import.
+3. Check the preview. For usage columns such as Hours, confirm whether the reading is per resource or combined across the row. For a mix of both, use a **Monthly usage** column and a **Usage basis** column with `each` or `combined` on every populated row. Older **Usage each** sheets still work. Unreadable quantities, usage and rates become missing values, with a downloadable issue list. Invalid labels, unsafe spreadsheet text or malformed included amounts need correction before import.
 4. Choose **Needs input** to see unfinished rows. Use **Bulk edit** to fill matching service, region, SKU and unit combinations across filtered pages. By default it fills blanks only. Check the affected row count and subtotal before applying.
 5. Choose **Export** for Excel or CSV. The Excel report contains a summary, filterable charges and an optional comparison. It is a snapshot. To keep an editable plan including its baseline, choose **Save plan** for a private JSON file.
 
@@ -101,9 +101,14 @@ The planner checks for overlapping charges in the list and in bulk edits. If a V
 
 ## Calculation and review
 
-Each row represents one billable meter. Enter **usage per resource per month**. If your file already contains combined usage, set quantity to 1.
+Each row represents one billable meter. Keep the actual quantity. Choose a **Usage basis** in the editor or spreadsheet. Enter the reading in **Monthly usage**.
 
-- Gross units = quantity × monthly usage per resource.
+| Four identical VMs | Quantity | Monthly usage | Gross hours | Cost at a fictional $0.25 per hour |
+| --- | ---: | ---: | ---: | ---: |
+| `each` | 4 | 176 | 4 × 176 = 704 | $176 |
+| `combined` | 4 | 704 | 704 | $176 |
+
+- Gross units equal quantity × monthly usage for `each`. For `combined`, the planner uses the reading once, even when you edit the quantity.
 - Billed units = gross units minus the included units for that row, with a minimum of zero. A blank allowance defaults to zero. Allocate any shared allowance only once.
 - At a flat rate, monthly cost = billed units × USD per unit. Usage allows six decimal places and USD rates allow nine. Each independent line or pricing group rounds half up to the nearest cent before summing.
 - Annual estimate = monthly cost × 12. Average daily cost = annual estimate ÷ 365.

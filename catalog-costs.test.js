@@ -127,7 +127,8 @@ test("accepting one returned usage change reprices only the matching guide after
   });
   const preview = review(project.rows, headers, records);
   assert.deepEqual(preview.conflicts, [
-    { id: row.id, name: row.name, field: "usage", before: row.usage, after: row.usage + 2 }
+    { id: row.id, name: row.name, field: "usage", before: row.usage, after: row.usage + 2,
+      beforeBasis: "each", afterBasis: "each" }
   ]);
   checkCatalog(apply(preview));
   const updated = apply(preview, new Set([0]));

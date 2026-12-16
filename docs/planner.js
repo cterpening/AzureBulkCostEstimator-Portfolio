@@ -215,7 +215,7 @@
         <td><div class="resource"><i class="c${ordering.indexOf(r.service)%7}"></i><div><button data-do="edit">${esc(r.name)}</button>
         <small>${esc(r.service)}${label?' · '+esc(label):''}</small>${r.scope?'<small>Group · '+esc(r.scope)+'</small>':''}</div></div></td>
         <td>${esc(r.region)||'—'}<small>${esc(r.sku)||'—'}</small></td>
-        <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${qty(r.quantity)} × ${qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
+        <td>${r.billed===null?'—':qty(r.billed)+' '+esc(r.unit)}<small>${r.usageBasis==='combined'?qty(r.usage)+' combined for '+qty(r.quantity):qty(r.quantity)+' × '+qty(r.usage)}${r.included?' − '+qty(r.included):''}</small></td>
         <td>${r.rate===null?'—':'$'+qty(r.rate)}<small>${r.previousRate?'on hold':esc(r.source)}${r.bands?' · first tier':''}</small>${r.bands?'<small>'+esc(r.bands)+'</small>':''}</td>
         <td>${r.cost===null?`<button data-do="edit" class="incomplete">${issues(r)[0]==='scope'?'Review group':'Add '+issues(r).join(', ')}</button>${r.scopeIssue?'<small>'+esc(r.scopeIssue)+'</small>':''}`:`<b>${money(r.cost)}</b>${r.scope?'<small>Share of '+money(r.scopeCost)+'</small>':''}`}</td>
         <td><div class="table-actions">${action('edit','Edit')+action('copy','Duplicate')+action('remove','Remove')}</div></td>
@@ -359,7 +359,8 @@
     function preview() {
       const {headers,records}=sheet;
       // Keep the price decision visible even in the narrow preview.
-      const columns=[0,8,9,4,6,5,7,1,2,3,10,...headers.slice(11).map((_,i)=>11+i)];
+      const basis=headers.indexOf('Usage basis');
+      const columns=[0,8,9,4,6,basis,5,7,1,2,3,10,...headers.slice(11).map((_,i)=>11+i).filter(i=>i!==basis)];
       const cell=v=>v==null||v===''?'—':esc(typeof v==='number'?PlanModel.decimalText(v):v);
       $('sheet-table').innerHTML=`<thead><tr>${columns.map(i=>`<th>${esc(headers[i])}</th>`).join('')}</tr></thead>
         <tbody>${records.slice(offset,offset+size).map(line=>`<tr>${columns.map(i=>`<td>${cell(line[i])}</td>`).join('')}</tr>`).join('')}</tbody>`;

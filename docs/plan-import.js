@@ -11,7 +11,7 @@
   const maxRows = 10_000;
   const fields = Object.freeze({
     name: "Resource name", service: "Service", region: "Region", sku: "SKU / tier",
-    quantity: "Quantity", unit: "Billing unit", usage: "Usage per resource",
+    quantity: "Quantity", unit: "Billing unit", usage: "Monthly usage", usageBasis: "Usage basis",
     included: "Included units", rate: "USD unit price", source: "Rate source", meterId: "Retail meter ID",
     scope: "Pricing group", bands: "Additional tiers"
   });
@@ -97,8 +97,12 @@
     return records;
   }
 
-  // Prefer an explicit unit price over a generic price, and ARM identifiers
-  // over display labels. Never infer a unit price from a total cost column.
+  const readings = ["usage", "monthlyusage", "hours", "monthlyhours"];
+  const eachHeaders = readings.flatMap(key => [key + "each", key + "perresource", key + "perinstance"]);
+  const combinedHeaders = readings.flatMap(key => ["total" + key, "combined" + key, key + "total", key + "combined"]);
+
+  // Prefer explicit usage headings, unit prices and ARM identifiers.
+  // Never infer a unit price from a total cost column.
   const headers = {
     name: ["resourcename", "name", "resource", "vmname", "servername", "hostname", "charge"],
     service: ["service", "servicename", "resourcetype", "type", "serviceid"],
@@ -106,8 +110,8 @@
     sku: ["armskuname", "armsku", "sku", "skutier", "skuname", "vmsize", "size", "tier"],
     quantity: ["quantity", "qty", "instancecount", "resourcecount", "vmcount", "count", "instances"],
     unit: ["billingunit", "unit", "unitofmeasure", "meterunit"],
-    usage: ["usageperresource", "usageperinstance", "usageeach", "usage", "monthlyusage", "monthlyhours",
-      "hourspermonth", "hours", "usagequantity"],
+    usage: [...eachHeaders, ...combinedHeaders, ...readings, "hourspermonth", "usagequantity"],
+    usageBasis: ["usagebasis"],
     included: ["includedunits", "included", "includedusage", "freeunits", "allowance"],
     rate: ["usdunitprice", "unitpriceusd", "usdperunit", "rateusd", "usdprice", "priceusd", "unitprice",
       "unitrate", "retailprice", "hourlyrate", "rate", "price"],
@@ -188,7 +192,13 @@
     const names = head.map(heading);
     const currenciesAt = names.flatMap((name,i) => currencyColumns.has(name) ? [i] : []);
     const price = rateHeader(head[mapping.rate]);
-    const hours = ["monthlyhours","hourspermonth","hours"].includes(names[mapping.usage]);
+    const usageHeading = names[mapping.usage];
+    const explicitBasis = eachHeaders.includes(usageHeading) ? "each" :
+      combinedHeaders.includes(usageHeading) ? "combined" : "";
+    const hours = usageHeading?.includes("hours");
+    const choice = options.usageBasis ?? "";
+    if (!["", "each", "combined"].includes(choice)) throw Error("Choose each or combined for the usage basis.");
+    let usageReview;
     const countsResources = ["instancecount","resourcecount","vmcount","count","instances"].includes(names[mapping.quantity]);
     // Components load after this file in the browser. A rough list has
     // its own match and count review in PlanSheet before any rows are added.
@@ -266,6 +276,14 @@
         issue("usage", "The source value of " + usage + " hours does not match the billing unit. Enter usage in the quoted unit.");
         usage = null;
       }
+      const suppliedBasis = values.usageBasis?.toLowerCase() || "";
+      if (suppliedBasis && !["each", "combined"].includes(suppliedBasis)) {
+        throw Error(`Row ${number}. Usage basis must be each or combined.`);
+      }
+      if (explicitBasis && suppliedBasis && explicitBasis !== suppliedBasis) {
+        throw Error(`Row ${number}. Usage basis conflicts with the usage column heading. Use Monthly usage for mixed readings.`);
+      }
+      const basis = suppliedBasis || explicitBasis || choice;
       const hourlyMismatch = price.hourly && !hourly;
       if (!notUSD && rate !== null && hourlyMismatch) {
         issue("rate", "An hourly price requires an hourly billing unit. Check the quoted rate.");
@@ -276,10 +294,19 @@
         issue("quantity", origin + " " + countChecks[service]);
         quantity = null;
       }
+      // A sheet-wide answer applies only to readings that lack their own basis.
+      // Keep an ambiguous draft unpriced until the original data is re-read
+      // with a selection, even when the first ambiguous row is far down a file.
+      if (!explicitBasis && !suppliedBasis && quantity !== 1 && usage !== null) {
+        usageReview ??= {count: 0, number, quantity, usage, unit, required: !choice};
+        usageReview.count++;
+        if (!choice) usage = null;
+      }
       try {
         let row = {
           id: "row-" + number, name: values.name || "Resource",
           service, region: values.region || "", sku: values.sku || "", unit,
+          ...(basis === "combined" ? {usageBasis: basis} : {}),
           meterId: values.meterId, scope: values.scope || undefined, bands: !notUSD && values.bands || undefined, quantity, usage, included, rate: notUSD ? null : rate,
           source: notUSD || rate === null ? "missing" : source
         };
@@ -294,7 +321,7 @@
         throw new Error(`Row ${number}. ${cause.message}`, { cause });
       }
     }
-    return { rows, issues };
+    return usageReview ? { rows, issues, usageReview } : { rows, issues };
   }
 
   // Workspace is ambiguous. These choices label custom meters. They do not

@@ -34,13 +34,13 @@
       "Read the stored GB each day in your storage metrics. Add the readings and divide by the number of days.",
       [["50 GB all month", 50], ["500 GB all month", 500], ["1,000 GB all month", 1000]]),
     "Bandwidth": guide("Traffic sources", "Outbound GB per source",
-      "Sum outbound data in your traffic logs or multiply downloads by average MB and divide by 1,000. Use one source for a combined total.",
+      "Sum outbound data in your traffic logs or multiply downloads by average MB and divide by 1,000. Choose combined for a total across all sources.",
       [["10,000 × 2 MB", 20], ["100,000 × 5 MB", 500], ["1 million × 1 MB", 1000]]),
     "Log Analytics": guide("Workspaces", "GB ingested per workspace",
       "Check each workspace’s daily ingestion. Multiply a typical day by the days in the month, allowing for busier days.",
       [["1 GB × 30 days", 30], ["5 GB × 30 days", 150], ["50 GB × 30 days", 1500]]),
     "Functions": guide("Function apps", "Millions of runs per app",
-      "Read the monthly execution count in each app’s metrics and divide by 1,000,000. For a combined count, use one app.",
+      "Read the monthly execution count in each app’s metrics and divide by 1,000,000. Choose combined for a total across apps.",
       [["100,000 runs", 0.1], ["1 million runs", 1], ["5 million runs", 5]]),
     "Application Gateway": guide("Gateways", "Hours per gateway",
       "Count the gateways in your deployment. Use the start and end times in your deployment records to estimate hours per gateway."),
@@ -63,7 +63,7 @@
       "Match the rules in your configuration to the units in your quote. Group rules with the same active schedule."),
     ...additional,
     "Custom meter": guide("Items", "Units per item",
-      "Match the unit in your quote to the usage counter or invoice. Use one item if you have a combined usage total.",
+      "Match the unit in your quote to the usage counter or invoice. Choose combined if your reading covers all items.",
       [["One unit", 1], ["1 unit × 30 days", 30]])
   });
 
@@ -125,7 +125,7 @@
       add("unit", "Which billing unit appears on the offer?", "Confirm the service, tier and unit before pricing this row.");
       add("quantity", `How many ${guide.quantity==='VMs'?'VMs':guide.quantity[0].toLowerCase()+guide.quantity.slice(1)} are in this group?`,
         "Count matching resources in your inventory or deployment design. Separate different regions, SKUs and units.");
-      add("usage", `What is the monthly usage per resource (${row.unit || 'confirm unit'})?`, guide.hint);
+      add("usage", `What is the ${row.usageBasis === "combined" ? "combined monthly usage for the whole row" : "monthly usage per resource"} (${row.unit || 'confirm unit'})?`, row.usageBasis === "combined" ? "Use the total across all items in this row. The count will be kept separately." : guide.hint);
       add("rate", `What is the USD price per ${row.unit || 'billing unit'}?`,
         "Check the price sheet or pricing calculator for the same region, SKU, billing unit and tier. Enter zero only for a confirmed free rate.");
     });

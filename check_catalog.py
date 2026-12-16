@@ -28,7 +28,8 @@ def run_mixed_inventory(new, upload, download, submit):
             "SKU",
             "Quantity",
             "Billing unit",
-            "Usage each",
+            "Monthly usage",
+            "Usage basis",
             "Included units",
             "USD per unit",
             "Rate source",
@@ -42,6 +43,9 @@ def run_mixed_inventory(new, upload, download, submit):
         service, unit, parent = meters[i % len(meters)]
         key = f"charge-{i:05d}"
         quantity, cents = i % 3 + 1, i % 100 + 1
+        combined = (i // len(meters)) % 2 == 1
+        reading = quantity * 2 if combined else 2
+        basis = "combined" if combined else "each"
         total += (quantity * 2 - 1) * cents
         writer.writerow(
             [
@@ -52,7 +56,8 @@ def run_mixed_inventory(new, upload, download, submit):
                 f"{i:05d}",
                 quantity,
                 unit,
-                2,
+                reading,
+                basis,
                 1,
                 f"{cents / 100:.2f}",
                 "manual",
@@ -60,7 +65,7 @@ def run_mixed_inventory(new, upload, download, submit):
                 parent,
             ]
         )
-        expected[key] = (service, unit, parent, f"{i:05d}", quantity, cents / 100)
+        expected[key] = (service, unit, parent, f"{i:05d}", quantity, cents / 100, reading, basis)
 
     def verify():
         pg.wait_for_selector("#return-list", timeout=45000)
@@ -70,7 +75,7 @@ def run_mixed_inventory(new, upload, download, submit):
         rows = json.loads(download(pg, "#save"))["project"]["rows"]
         assert len(rows) == len(expected)
         assert all(r["checkedAt"] == stamp and r["source"] == "manual" for r in rows)
-        assert all(r["usage"] == 2 and r["included"] == 1 for r in rows)
+        assert all(r["included"] == 1 for r in rows)
         actual = {
             r["id"]: (
                 r["service"],
@@ -79,6 +84,8 @@ def run_mixed_inventory(new, upload, download, submit):
                 r["sku"],
                 r["quantity"],
                 r["rate"],
+                r["usage"],
+                r.get("usageBasis", "each"),
             )
             for r in rows
         }
@@ -117,7 +124,7 @@ def _complete_inputs(workbook, drafts):
         assert row["Service"].value == draft["service"]
         assert row["Billing unit"].value == draft["unit"]
         assert all(
-            row[k].value is None for k in ("Quantity", "Usage each", "USD per unit")
+            row[k].value is None for k in ("Quantity", "Monthly usage", "USD per unit")
         )
 
         # Fictional prices in 64ths exercise six decimal places and half-cent ties.
@@ -128,7 +135,10 @@ def _complete_inputs(workbook, drafts):
         rate = Decimal("0.07") if i == 1 else Decimal(i + 1) / 64
         replacements += int(included > 0)
         row["Quantity"].value = quantity
-        row["Usage each"].value = usage
+        basis = "combined" if i % 2 else "each"
+        reading = usage * quantity if basis == "combined" else usage
+        row["Usage basis"].value = basis
+        row["Monthly usage"].value = reading
         row["Included units"].value = included
         row["USD per unit"].value = rate
         gross = quantity * usage
@@ -139,7 +149,8 @@ def _complete_inputs(workbook, drafts):
             "Service": draft["service"],
             "Unit": draft["unit"],
             "Quantity": quantity,
-            "Usage each": usage,
+            "Monthly usage": reading,
+            "Usage basis": basis,
             "Included units": included,
             "USD per unit": float(rate),
             "Rate source": "manual",

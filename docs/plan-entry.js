@@ -6,6 +6,25 @@
   const numeric = k=>$(k).value===''?null:$(k).valueAsNumber;
   const key = k=>$(k).value.trim();
   const numericBox=(k,n,step='0.000001',min=0,max=1000000000)=>`<input id="${k}" type="number" min="${min}" max="${max}" step="${step}" value="${n??''}" placeholder="Unknown">`;
+  const usageBasis=row=>row.usageBasis||'each';
+  const basisSelect=(prefix,basis)=>`<label class="full">Monthly usage basis
+    <select id="${prefix}usage-basis">
+      ${prefix?'<option value="">Mixed · choose before entering usage</option>':''}
+      <option value="each" ${basis==='each'?'selected':''}>Per resource</option>
+      <option value="combined" ${basis==='combined'?'selected':''}>Combined for all resources in ${prefix?'each':'this'} row</option>
+    </select></label>`;
+  function usageMath(row) {
+    const combined=usageBasis(row)==='combined';
+    if (row.quantity===null) return 'Enter the resource count, even for a combined total.';
+    if (!row.unit) return 'Enter a billing unit to check monthly usage.';
+    if (row.usage===null) return combined?
+      'Enter the monthly total for the whole row once. Changing quantity leaves that total unchanged.':
+      'Monthly total = quantity × usage for one resource.';
+    const total=combined?
+      `${qty(row.usage)} combined for ${qty(row.quantity)} ${row.quantity===1?'resource':'resources'} · counted once`:
+      `${qty(row.quantity)} × ${qty(row.usage)} = ${qty(row.gross)} total`;
+    return total+` (${row.unit})`+(row.included?` · ${qty(row.included)} included once · ${qty(row.billed)} billed`:'');
+  }
   function scopeFields(prefix='',row={}) {
     return `<details id="${prefix}group-options" ${row.scope?'open':''}>
       <summary>Shared usage and graduated prices</summary>
@@ -54,8 +73,10 @@
       </label>
       <div class="help-box"><strong>What to enter</strong><p id="tip"></p><p id="caution"></p><a id="service-help" target="_blank" rel="noopener noreferrer" hidden></a></div>
       <div class="form-grid">
+        ${basisSelect('',usageBasis(row))}
         <label><span id="q-label">Quantity</span>${numericBox('quantity',row.quantity,1,1,1e6)}</label>
         <label><span id="u-label">Monthly usage each</span>${numericBox('usage',row.usage)}</label>
+        <small class="full" id="usage-math" role="status"></small>
       </div>
       <div class="suggestions" id="suggestions"></div>
       <details id="helper"><summary>Estimate usage from a schedule or sample</summary>
@@ -125,7 +146,7 @@
       const rate=numeric('rate');
       return {id:row.id,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,parentService:row.parentService,meterId:key('meter-id')||undefined,
         matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,name:key('resource')||charge,region:key('region'),sku:key('sku'),
-        quantity:numeric('quantity'),usage:numeric('usage'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
+        quantity:numeric('quantity'),usage:numeric('usage'),usageBasis:key('usage-basis'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
         rate,source:rate===null?'missing':source==='missing'?'manual':source,
         checkedAt:rate===null?undefined:checkedAt,validUntil:rate===null?undefined:validUntil,
         previousRate:rate===null?previousRate:undefined};
@@ -149,12 +170,13 @@
         const peers=candidate.scope ? current().rows.filter(r=>r.id!==row.id && r.scope?.toLowerCase()===candidate.scope.toLowerCase()) : [];
         const result=PlanModel.calculate({name:'Preview',budget:null,rows:[candidate,...peers]});
         const r=result.rows[0];
+        text('usage-math',usageMath(r));
         explain('',result.pricingGroups?.[0]);
         if (r.scopeIssue) return text('preview','Group pending · '+r.scopeIssue);
         if (r.scope) return text('preview',`${qty(r.scopeUnits)} ${r.unit} across ${qty(r.scopeCount)} rows · ${money(r.scopeCost)} / month · this row ${money(r.cost)}`);
         text('preview',r.cost===null?'Draft · still needed: '+issues(r).join(', '):
           `${qty(r.billed)} ${r.unit} × $${qty(r.rate)} = ${money(r.cost)} / month · ${r.source} rate`);
-      } catch(e) { explain('');text('preview',e.message); }
+      } catch(e) { explain('');text('usage-math','');text('preview',e.message); }
     }
     function invalidateRate() {
       if(numeric('rate')!==null) {
@@ -165,19 +187,69 @@
     }
     const methods={runtime:['Hours per day','Active days',8,22],daily:['Units per day','Days per month',1,30],
       sample:['Measured units','Days sampled',10,7],transfer:['Downloads / month','MB per download',10000,2]};
+    const combined=()=>key('usage-basis')==='combined';
+    // Guide examples and schedules always describe one resource. Measured
+    // samples, daily totals and downloads can already cover the entire row.
+    function fromEach(value) {
+      if (!combined()) return value;
+      if (!$('quantity').value || !$('quantity').validity.valid) throw Error('Enter a valid quantity first.');
+      const scaled=Math.round(value*1e6)*numeric('quantity');
+      if (scaled>1e15) throw Error('Combined usage exceeds 1,000,000,000 units. Split this row.');
+      return scaled/1e6;
+    }
     let calculated;
     function calculation() {
       try {
-        calculated=PlanGuide.compute(key('method'),numeric('factor-a'),numeric('factor-b'));
-        text('answer',qty(calculated)+' '+key('unit'));
+        const value=PlanGuide.compute(key('method'),numeric('factor-a'),numeric('factor-b'));
+        const runtime=key('method')==='runtime';
+        calculated=runtime?fromEach(value):value;
+        const math=runtime && combined()?`${qty(numeric('quantity'))} × ${qty(value)} = `:'';
+        text('answer',math+qty(calculated)+' '+key('unit')+(combined()?' combined':' each'));
         $('apply-usage').disabled=false;
       } catch(e) {text('answer',e.message);$('apply-usage').disabled=true;}
     }
     function method() {
       const [a,b,x,y]=methods[key('method')];
-      text('a-label',a);text('b-label',b);$('factor-a').value=x;$('factor-b').value=y;
+      const perResource=!combined() || key('method')==='runtime';
+      text('a-label',a+(perResource?' per resource':' for all resources'));
+      text('b-label',b);$('factor-a').value=x;$('factor-b').value=y;
       calculation();
     }
+    function usageGuidance(basisChanged=false) {
+      const service=key('service');
+      const standard=o(service,0)===key('unit');
+      const guide=PlanGuide.guides[standard?service:'Custom meter'];
+      text('q-label',guide.quantity);
+      text('u-label',combined()?'Combined monthly usage'+(key('unit')?' ('+key('unit')+')':''):guide.usage+' / month');
+      text('tip',combined()?
+        'Add up usage across all resources on this row for one month. Group only matching billing units, regions and rates.':guide.hint);
+      $('suggestions').replaceChildren();
+      if (standard) {
+        $('suggestions').append(combined()?'Examples per resource × quantity ':'Examples per resource ');
+        for (const choice of guide.options) {
+          const b=document.createElement('button');
+          b.type='button';b.textContent=choice.label;
+          b.onclick=()=>{
+            try { $('usage').value=fromEach(choice.value);preview(); }
+            catch(e) { error(e.message); }
+          };
+          $('suggestions').append(b);
+        }
+      }
+      // Runtime factors always describe one schedule, so the same inputs
+      // can be projected again when switching to a combined amount.
+      if (basisChanged && key('method')==='runtime') calculation();
+      else method();
+      preview();
+    }
+    $('usage-basis').onchange=()=>{
+      // Never silently reinterpret a previously entered amount.
+      if (numeric('quantity')!==1 && numeric('usage')!==null) {
+        $('usage').value='';
+        confirmUsage=true;
+      }
+      usageGuidance(true);
+    };
     function guidance() {
       const service=key('service');
       const standard=o(service,0)===key('unit');
@@ -196,9 +268,6 @@
         `<option value="${i}">${esc(rule.sku)} · ${esc(rule.unit)}${rule.zone?' · '+esc(rule.zone):rule.global===true?' · Global':''}${rule.thresholds?' · graduated':''}</option>`).join('');
       updateLookup();
       $('sku').placeholder=o(service,2)?'e.g. '+o(service,2):'Optional';
-      text('q-label',guide.quantity);
-      text('u-label',guide.usage+' / month');
-      text('tip',guide.hint);
       const extras=standard&&!row.parentService?PlanComponents[service]||[]:[];
       $('companions').hidden=!extras.length;
       text('companion-count','Add related charges · '+extras.length+' to check');
@@ -212,23 +281,13 @@
       const info=globalThis.PlanChargeGuides?.[service];
       const companion=PlanComponents[row.parentService||service]?.find(c=>(c.service||row.parentService||service)===service && c.unit===key('unit'));
       text('caution',companion?.hint || (standard?(info?.scope||o(service,3)):'Use the exact unit on your price sheet. Check whether quantities are monthly totals or per resource.'));
-      $('suggestions').replaceChildren();
-      if (standard) {
-        $('suggestions').append('Examples ');
-        for (const choice of guide.options) {
-          const b=document.createElement('button');
-          b.type='button';b.textContent=choice.label;
-          b.onclick=()=>{$('usage').value=choice.value;preview();};
-          $('suggestions').append(b);
-        }
-      }
       // A vCore-hour total for a pool needs the core count as well as time.
       const runtime=key('unit')==='hour' || standard && /^Hours per /i.test(guide.usage);
       const kind=runtime?'runtime':service==='Bandwidth' && standard?'transfer':'daily';
       const applicable=['daily','sample'];
       if (kind!=='daily') applicable.unshift(kind);
       Array.from($('method').options).forEach(option=>option.disabled=!applicable.includes(option.value));
-      $('method').value=kind; method(); preview();
+      $('method').value=kind; usageGuidance();
     }
     $('method').onchange=method;
     $('factor-a').oninput=$('factor-b').oninput=calculation;
@@ -283,6 +342,7 @@
       $(k).oninput=()=>{
         if (['sku','region','custom','meter-id'].includes(k)) {invalidateRate();updateLookup();}
         if (k==='included') updateLookup();
+        if (k==='quantity') calculation();
         if (k==='rate'||k==='bands') {
           if (source==='lookup' && (k==='bands' || $('bands').value)) {
             $('tier-note').hidden=false;
@@ -365,9 +425,11 @@
       }).join('')}</select></label>
       <p id="b-counts"></p>
       <div class="form-grid three">
+        ${basisSelect('b-','')}
         <label>Quantity${numericBox('b-quantity',null,1,1,1e6)}</label>
-        <label>Usage each${numericBox('b-usage',null)}</label>
+        <label><span id="b-usage-label">Usage</span>${numericBox('b-usage',null)}</label>
         <label>USD per unit${numericBox('b-rate',null,'0.000000001',0,1000000)}</label>
+        <small class="full" id="b-usage-note"></small>
       </div>
       ${scopeFields('b-')}
       <label class="inline"><input type="checkbox" id="overwrite">Overwrite existing values for fields I enter</label>
@@ -385,17 +447,32 @@
     function update(){
       const members=list[Number(key('b-group'))];
       const ids=new Set(members.map(r=>r.id));
-      const scope=key('b-scope'), bands=key('b-bands');
-      if (bands && numeric('b-rate')===null) throw Error('Enter the first price with additional tiers.');
-      let count=0, usageChanged=false;
+      const scope=key('b-scope'), bands=key('b-bands'), overwrite=$('overwrite').checked;
+      const usage=numeric('b-usage'), basis=key('b-usage-basis');
+      const values={quantity:numeric('b-quantity'),usage,rate:numeric('b-rate')};
+      if (bands && values.rate===null) throw Error('Enter the first price with additional tiers.');
+      if (usage!==null && !basis) throw Error('These rows use different usage bases. Choose per resource or combined before applying usage.');
+      let count=0, usageChanges=0, basisChanges=0, example;
       const rows=PlanModel.reviewPrices(current()).rows.map(r=>{
         if (!ids.has(r.id)) return r;
         let next=r;
-        if (scope && scope!==r.scope && (!r.scope || $('overwrite').checked)) next={...next,scope};
+        if (scope && scope!==r.scope && (!r.scope || overwrite)) next={...next,scope};
         for (const field of ['quantity','usage','rate']) {
-          const n=numeric('b-'+field);
-          if (n!==null && (r[field]===null || $('overwrite').checked) && (r[field]!==n || (field==='rate' && (r.source!=='manual' || bands && bands!==r.bands)))) {
+          const n=values[field];
+          if (n===null || (r[field]!==null && !overwrite)) continue;
+          const basisChange=field==='usage' && usageBasis(r)!==basis;
+          const rateChange=field==='rate' && (r.source!=='manual' || bands && bands!==r.bands);
+          if (r[field]!==n || basisChange || rateChange) {
             next={...next,[field]:n};
+            if (field==='quantity') example??=r.id;
+            if (field==='usage') {
+              if (basis==='combined') next.usageBasis=basis;
+              else delete next.usageBasis;
+              if (basisChange) basisChanges++;
+              usageChanges++;
+              example??=r.id;
+              delete next.confirmUsage;
+            }
             if (field==='rate') {
               if (r.bands && !bands) throw Error('Include the additional tiers when replacing a tiered price. Use the row editor to remove tiers.');
               if (bands) next.bands=PlanModel.tierText(bands);
@@ -403,10 +480,6 @@
               delete next.validUntil;delete next.previousRate;delete next.matchedMeter;
             }
           }
-        }
-        if (next.usage!==r.usage) {
-          usageChanged=true;
-          delete next.confirmUsage;
         }
         if (next!==r) count++;
         return next;
@@ -416,47 +489,60 @@
       const keyOfGroup=groupOf(members[0],true);
       const same=rows.filter(r=>groupOf(r,true)===keyOfGroup);
       const parents=new Set(same.map(r=>related.get(r.id)).filter(Boolean));
-      const usage=numeric('b-usage');
-      const repeated=usageChanged && usage>0?same.filter(r=>r.usage===usage):[];
+      const repeated=usageChanges && usage>0?same.filter(r=>r.usage===usage):[];
       const needsReview=repeated.length>1 && repeated.some(r=>related.has(r.id));
       const warnings=[];
+      if (basisChanges) warnings.push(`Usage basis changes on ${qty(basisChanges)} ${basisChanges===1?'row':'rows'} receiving the new amount.`);
+      if (basis==='combined' && usageChanges>1 && usage>0) warnings.push(`Each of ${qty(usageChanges)} rows receives the full combined amount. Check that the totals are separate.`);
       if (parents.size && same.length>1) {
         const sources=[...parents].slice(0,3).join(', ')+(parents.size>3?' and others':'');
         warnings.push(`${qty(same.length)} matching rows include related charges from ${sources}. Check for shared usage.`);
       }
       if (needsReview) {
-        warnings.push(`${qty(repeated.length)} rows will each use ${qty(usage)} ${members[0].unit} per resource. Enter a shared total only once.`);
+        warnings.push(`${qty(repeated.length)} rows will each use ${qty(usage)} ${members[0].unit}. Review the usage basis on each row. Enter a shared total only once.`);
       }
       const allowances=same.filter(r=>r.included>0).length;
       if (allowances>1) warnings.push(`${qty(allowances)} matching rows deduct included units. Count a shared allowance only once per billing scope.`);
       if (warnings.length && same.length>members.length) warnings.push('This check includes filtered-out rows. Only rows matching the filter are edited.');
-      return {rows,count,needsReview,warnings};
+      return {rows,count,needsReview,warnings,example};
     }
     function preview() {
       const members=PlanModel.reviewPrices({rows:list[Number(key('b-group'))]}).rows;
-      text('b-counts',['quantity','usage','rate'].map(k=>`${members.filter(r=>r[k]===null).length} missing ${k}`).join(' · '));
+      const combined=members.filter(r=>usageBasis(r)==='combined').length;
+      const counts=['quantity','usage','rate'].map(k=>`${members.filter(r=>r[k]===null).length} missing ${k}`);
+      text('b-counts',counts.join(' · ')+` · ${qty(members.length-combined)} per resource · ${qty(combined)} combined`);
+      const basis=key('b-usage-basis');
+      text('b-usage-label',basis==='combined'?'Combined usage per row':basis==='each'?'Usage per resource':'Monthly usage');
+      text('b-usage-note',basis?
+        'The selected basis applies only to rows receiving the new usage. Leave usage blank to keep existing amounts and bases.':
+        'These rows mix per-resource and combined usage. Choose a basis to set usage or leave usage blank to keep both.');
       try {
-        const {rows,count,needsReview,warnings}=update();
+        const {rows,count,needsReview,warnings,example}=update();
         $('b-overlap').hidden=!warnings.length;
         $('b-review').hidden=!needsReview;
         text('b-warning',warnings.join(' '));
         const result=PlanModel.calculate({...project,rows});
         const label=key('b-scope') || members[0].scope;
         explain('b-',label && result.pricingGroups?.find(g=>g.scope.toLowerCase()===label.toLowerCase()));
-        text('b-preview',`${qty(count)} rows to update · ${money(result.known)} plan subtotal · ${qty(result.missing)} incomplete`);
+        const row=example && result.rows.find(r=>r.id===example);
+        const calculation=row?` · ${row.name} · ${usageMath(row)}`:'';
+        text('b-preview',`${qty(count)} rows to update · ${money(result.known)} plan subtotal · ${qty(result.missing)} incomplete`+calculation);
         $('submit').disabled=!count || (needsReview && !$('b-confirm').checked);
-      } catch(e) { explain('b-');text('b-preview',e.message);$('submit').disabled=true; }
+      } catch(e) { explain('b-');$('b-overlap').hidden=true;text('b-preview',e.message);$('submit').disabled=true; }
     }
     $('b-group').onchange=()=>{
       for(const field of ['quantity','usage','rate','scope','bands']) $('b-'+field).value='';
+      const bases=new Set(list[Number(key('b-group'))].map(usageBasis));
+      $('b-usage-basis').options[0].hidden=bases.size===1;
+      $('b-usage-basis').value=bases.size===1?[...bases][0]:'';
       $('overwrite').checked=$('b-confirm').checked=false;preview();
     };
     $('b-confirm').oninput=preview;
-    for(const k of ['b-quantity','b-usage','b-rate','b-scope','b-bands','overwrite']) $(k).oninput=()=>{
+    for(const k of ['b-quantity','b-usage','b-usage-basis','b-rate','b-scope','b-bands','overwrite']) $(k).oninput=()=>{
       $('b-confirm').checked=false;
       preview();
     };
-    preview();
+    $('b-group').onchange();
   }
   globalThis.PlanEntry={show,bulk};
 })();

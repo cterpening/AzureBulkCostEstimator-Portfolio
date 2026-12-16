@@ -83,7 +83,7 @@ test("header matching favors explicit ARM dimensions and ignores totals", () => 
   const names = ["Resource", "Resource_Name", "Type", "Location", "Region", "armRegionName", "Size",
     "skuName", "armSkuName", "Qty", "Billing Unit", "Monthly Hours", "Included", "price", "RateUSD", "source"];
   assert.deepEqual(guess(names), {
-    name: 1, service: 2, region: 5, sku: 8, quantity: 9, unit: 10, usage: 11, included: 12, rate: 14, source: 15, meterId: -1, scope: -1, bands: -1
+    name: 1, service: 2, region: 5, sku: 8, quantity: 9, unit: 10, usage: 11, usageBasis: -1, included: 12, rate: 14, source: 15, meterId: -1, scope: -1, bands: -1
   });
   const unrelated = guess(["Resource Group", "Total", "MonthlyUSD", "Cost", "Currency", "Capacity", "SKU", "sku"]);
   assert.ok(Object.values(unrelated).every(index => index === -1));
@@ -100,8 +100,80 @@ test("the workbook Charges tab maps inputs without reusing derived totals", () =
     "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit",
     "Status", "Charge ID"];
   assert.deepEqual(guess(labels), {
-    name: 0, service: 1, region: 2, sku: 3, source: 4, unit: 7, quantity: 8, usage: 9, included: 11, rate: 13, meterId: -1, scope: -1, bands: -1
+    name: 0, service: 1, region: 2, sku: 3, source: 4, unit: 7, quantity: 8, usage: 9, usageBasis: -1, included: 11, rate: 13, meterId: -1, scope: -1, bands: -1
   });
+});
+
+test("ambiguous usage needs a choice before pricing, including legacy CSV and late inventory rows", () => {
+  const cost = rows => model.calculate({name:"Fictional",budget:null,rows}).total;
+  for (const heading of ["Usage","Hours","Monthly usage","Hours per month","usageQuantity","MonthlyHours"]) {
+    const text = "Service,Qty," + heading + ",Price\nVM,4,176,0.25";
+    const uncertain = read(text);
+    assert.deepEqual(uncertain.usageReview,
+      {count:1, number:2, quantity:4, usage:176, unit:"hour", required:true},heading);
+    assert.equal(uncertain.rows[0].usage,null);
+    assert.equal(cost(uncertain.rows),null);
+    const each = read(text,{usageBasis:"each"});
+    assert.equal(each.usageReview.required,false);
+    assert.equal(each.rows[0].usage,176);
+    assert.equal(each.rows[0].usageBasis,undefined);
+    assert.equal(cost(each.rows),17600);
+    const combined = read(text.replace("176","704"),{usageBasis:"combined"});
+    assert.equal(combined.rows[0].quantity,4);
+    assert.equal(combined.rows[0].usage,704);
+    assert.equal(combined.rows[0].usageBasis,"combined");
+    assert.equal(cost(combined.rows),17600);
+  }
+  const legacy = read("Name,Service,Region,SKU,Unit,Quantity,Usage,Included,RateUSD,Source\nApp,VM,eastus,Demo,hour,4,176,0,.25,sample");
+  assert.ok(legacy.usageReview.required);
+  const many = read("Service,Qty,Usage\n" + "VM,1,100\n".repeat(9999) + "VM,4,704");
+  assert.equal(many.usageReview.number,10001);
+  assert.equal(many.rows.at(-1).usage,null);
+  assert.equal(read("Service,Qty,Usage\nVM,1,100\nVM,4,").usageReview,undefined);
+  assert.equal(read("Service,Qty,Usage\nVM,4,0").usageReview.required,true);
+  for (const text of ["Service,Qty,Usage\nVM,,704", "Service,Count,Hours\nApp Service,1,704"]) {
+    const missing = read(text);
+    assert.equal(missing.usageReview.required,true);
+    assert.equal(missing.usageReview.quantity,null);
+    const confirmed = read(text,{usageBasis:"combined"}).rows[0];
+    assert.equal(confirmed.usage,704);
+    assert.equal(confirmed.usageBasis,"combined");
+    assert.equal(confirmed.quantity,null);
+  }
+});
+
+test("explicit readings preserve entered quantity, apply allowances once and override fallback choices", () => {
+  for (const [heading,basis] of [
+    ["Usage each","each"], ["Usage per resource","each"], ["Hours per instance","each"],
+    ["Total usage","combined"], ["Combined usage","combined"], ["Total monthly hours","combined"]
+  ]) {
+    const text = "Service,Quantity," + heading + ",Included,Price\nVM,4," + (basis==="each"?176:704) + ",4,0.25";
+    const result = read(text,{usageBasis:basis==="each"?"combined":"each"});
+    assert.equal(result.usageReview,undefined,heading);
+    assert.equal(result.rows[0].quantity,4);
+    assert.equal(result.rows[0].usageBasis || "each",basis);
+    assert.equal(model.calculate({name:"Fictional",budget:null,rows:result.rows}).total,17500);
+  }
+  const mismatch = read("Service,Qty,Total hours,Price\nBlob Storage,4,704,0.25");
+  assert.equal(mismatch.rows[0].usage,null);
+  assert.equal(mismatch.issues[0].field,"usage");
+});
+
+test("a mixed usage basis column overrides the choice for unmarked readings only", () => {
+  const text = "Service,Qty,Monthly usage,Usage basis,Price\nVM,4,176,Each,0.25\nVM,4,704, COMBINED ,0.25\nVM,4,704,,0.25";
+  const preview = read(text);
+  assert.equal(preview.usageReview.count,1);
+  assert.equal(preview.usageReview.number,4);
+  assert.deepEqual(preview.rows.map(r=>r.usage),[176,704,null]);
+  const {rows} = read(text,{usageBasis:"combined"});
+  assert.deepEqual(rows.map(r=>r.usageBasis),[undefined,"combined","combined"]);
+  const summary = model.calculate({name:"Fictional",budget:null,rows});
+  assert.deepEqual(summary.rows.map(r=>r.gross),[704,704,704]);
+  assert.equal(summary.total,52800);
+  assert.throws(()=>read(text.replace("Each","average")),/Row 2.*each or combined/);
+  assert.throws(()=>read(text.replace("Monthly usage","Usage each")),/Row 3.*conflicts/);
+  assert.throws(()=>read(text.replace("Monthly usage","Total usage")),/Row 2.*conflicts/);
+  assert.throws(()=>read(text,{usageBasis:"total"}),/each or combined/);
 });
 
 test("ARM imports preserve SKU and region but do not apply hours to accounts or transactions", () => {
@@ -141,7 +213,7 @@ test("public service names normalize without replacing unknown resources or expl
 
 test("manual quotes for unknown meters need a unit even for zero prices", () => {
   const {rows,issues} = read([
-    "Service,Quantity,Usage,Rate,Unit",
+    "Service,Quantity,Usage each,Rate,Unit",
     "Unlisted meter,2,100,0.25,",
     "Microsoft.Web/sites,1,12,0,",
     "Custom meter,1,10,0.01,",
@@ -163,7 +235,7 @@ test("manual quotes for unknown meters need a unit even for zero prices", () => 
 
 test("resource counts cannot stand in for provisioned capacity without confirmation", () => {
   const {rows,issues} = read([
-    "Service,Quantity,Unit,MonthlyHours,Price",
+    "Service,Quantity,Unit,Monthly hours each,Price",
     "Microsoft.DocumentDB/databaseAccounts,3,,730,0.01",
     "2nd Party,1,hour,10,0.1",
     "Azure AI Search,2,,100,0.125",
@@ -235,7 +307,7 @@ test("defaults only apply to unmapped quantity, missing labels, unit and allowan
   assert.deepEqual(issues, []);
   assert.equal(read("Name\nVM1", { onePerRow: false }).rows[0].quantity, null);
   assert.equal(read("Name\nVM1").rows[0].quantity, null);
-  const explicit = read("Name,Quantity,Usage,Price,Included\nVM1,,,,\nVM2,2,0,0,\nVM3", options);
+  const explicit = read("Name,Quantity,Usage each,Price,Included\nVM1,,,,\nVM2,2,0,0,\nVM3", options);
   assert.deepEqual(explicit.rows.map(row => [row.quantity, row.usage, row.rate, row.included]), [
     [null, null, null, 0], [2, 0, 0, 0], [null, null, null, 0]
   ]);

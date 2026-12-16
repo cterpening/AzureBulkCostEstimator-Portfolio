@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands"]) {
+        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands", "usageBasis"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -136,7 +136,7 @@
     if (lines.at(-1) === "") lines.pop();
     if (!lines.length) throw new Error("The CSV file is empty.");
     if (lines.length > MAX_ROWS + 1) throw new RangeError("Import at most " + MAX_ROWS + " rows.");
-    const header = fields(lines[0], 1).map(name => name.toLowerCase());
+    const header = fields(lines[0], 1).map(name => name.toLowerCase().replace(/^usage each$/, "usage"));
     if (new Set(header).size !== header.length) throw new Error("Duplicate CSV column names.");
     const positions = COLUMNS.map(name => {
       const index = header.indexOf(name.toLowerCase());
@@ -182,7 +182,7 @@
 
   function template() {
     return [
-      COLUMNS.join(","),
+      COLUMNS.map(h => h === "Usage" ? "Usage each" : h).join(","),
       "Web servers,Virtual Machines,eastus,Example VM,hour,3,730,0,0.24,sample",
       "Daily exports,Blob Storage,eastus,Example Hot,GB-month,1,850,0,0.025,sample",
       "Public traffic,Bandwidth,eastus,Example outbound,GB,1,500,100,0.06,sample",
@@ -229,6 +229,7 @@
     }
     if (current.rows.some(r=>r.parentService) || comparison?.before.rows.some(r=>r.parentService)) columns.push("ParentService");
     if (current.rows.some(r=>r.scope) || comparison?.before.rows.some(r=>r.scope)) columns.push("PricingGroup","AdditionalTiers");
+    if (current.rows.some(r=>r.usageBasis) || comparison?.before.rows.some(r=>r.usageBasis)) columns.push("UsageBasis");
     const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
     if (comparison) {
       columns.push("CostChange");
@@ -247,7 +248,7 @@
       const missing = ["unit", "quantity", "usage", "rate"].filter(field => row[field] === null || row[field] === "");
       const record = {
         Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
-        GrossUnits: row.gross, BilledUnits: row.billed,
+        UsageBasis: row.usageBasis || "each", GrossUnits: row.gross, BilledUnits: row.billed,
         PricingGroup: row.scope, AdditionalTiers: row.bands,
         ParentService: row.parentService, RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
         PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil,
@@ -312,6 +313,11 @@
     if (manualDate) headers.push("Manual entry UTC");
     if (related) headers.push("Parent service");
     if (scoped) headers.push("Pricing group","Additional tiers");
+    const withBasis = offerColumn || rows.some(row => row.usageBasis);
+    if (withBasis) {
+      headers[6] = "Monthly usage";
+      headers.push("Usage basis");
+    }
     const records = rows.map(row => {
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
@@ -323,6 +329,7 @@
       if (manualDate) record.push(row.source==="manual" ? row.checkedAt || "" : "");
       if (related) record.push(row.parentService || "");
       if (scoped) record.push(row.scope || "",rate !== null ? row.bands || "" : "");
+      if (withBasis) record.push(row.usageBasis || "each");
       return record;
     });
     return { headers, records };

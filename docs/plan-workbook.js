@@ -150,19 +150,20 @@
   function charges(plan) {
     const scoped=plan.rows.some(r=>r.scope);
     const related=plan.rows.some(r=>r.parentService);
+    const withBasis=plan.rows.some(r=>r.usageBasis);
     const evidence=plan.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
-      "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
-      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[])])];
+      "Unit", "Quantity", withBasis ? "Monthly usage" : "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[]),...(related?["Parent service"]:[]),...(scoped?["Pricing group","Additional tiers"]:[]),...(withBasis?["Usage basis"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
         r.cost == null ? [r.scopeIssue||"Incomplete", "warning"] : r.scope ? "Group share" : "Priced", r.id,
-        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[])]);
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[]),...(related?[r.parentService||null]:[]),...(scoped?[r.scope||null,r.bands||null]:[]),...(withBasis?[r.usageBasis||"each"]:[])]);
     }
     return sheet("Charges", "Monthly usage and costs", scoped?"Group shares use total monthly volume. USD per unit is the first price. Additional tiers show start=price.":"Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(related?[30]:[]),...(scoped?[30,54]:[])], rows, true);
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[]),...(related?[30]:[]),...(scoped?[30,54]:[]),...(withBasis?[20]:[])], rows, true);
   }
   function changes(comparison) {
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
@@ -243,18 +244,24 @@
       [32,36,32,30,72,48],rows,true);
   }
 
+  function basisValidation(letter, last) {
+    return `<dataValidation type="list" allowBlank="0" showErrorMessage="1" errorTitle="Usage basis" error="Select each or combined." sqref="${letter}6:${letter}${last}">
+      <formula1>"each,combined"</formula1></dataValidation>`;
+  }
+
   function template(names, services, guides, retail) {
-    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", "Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID","Pricing group","Additional tiers"]:[])])];
+    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", retail?"Monthly usage":"Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID","Pricing group","Additional tiers","Usage basis"]:[])])];
     const help = [headings(["Service", "What to count", "Usage per resource", "How to estimate it", "Checks"])];
     for (const name of names) {
       const guide = guides[name];
-      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null,null,null]:[])]);
+      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null,null,null,"each"]:[])]);
       help.push([name, guide.quantity, guide.usage, guide.hint, services[name][3]]);
     }
     const sheets = {
       Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
-        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42,30,48]:[])], input, true),
-      Guidance: sheet("Guidance", "How to fill in your inventory", "Use monthly usage for one resource. Leave unknown amounts or rates blank.",
+        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42,30,48,20]:[])], input, true,
+        retail && names.length ? `<dataValidations count="1">${basisValidation(column(input[0].length-1),names.length+5)}</dataValidations>` : ""),
+      Guidance: sheet("Guidance", "How to fill in your inventory", retail?"Choose each for usage per resource or combined for a total across the row. Keep the full quantity. Leave unknowns blank.":"Use monthly usage for one resource. Leave unknown amounts or rates blank.",
         [29, 26, 30, 56, 55], help, true)
     };
     offerSheet(sheets,names,retail);
@@ -262,7 +269,7 @@
     return assemble(sheets);
   }
 
-  function inventoryRules(count) {
+  function inventoryRules(count, basisIndex) {
     if (!count) return "";
     const last = count + 5;
     const required = ["B", "C", "F", "G", "H", "J", "L"].map(c => `${c}6:${c}${last}`).join(" ");
@@ -273,13 +280,14 @@
       <conditionalFormatting sqref="B6:L${last}">
         <cfRule type="expression" dxfId="1" priority="2"><formula>$K6="sample"</formula></cfRule>
       </conditionalFormatting>
-      <dataValidations count="3">
+      <dataValidations count="${basisIndex >= 0 ? 4 : 3}">
         <dataValidation type="whole" operator="between" allowBlank="1" showErrorMessage="1" sqref="F6:F${last}">
           <formula1>1</formula1><formula2>1000000</formula2></dataValidation>
         <dataValidation type="decimal" operator="between" allowBlank="1" showErrorMessage="1" sqref="H6:I${last}">
           <formula1>0</formula1><formula2>1000000000</formula2></dataValidation>
         <dataValidation type="decimal" operator="between" allowBlank="1" showErrorMessage="1" sqref="J6:J${last}">
           <formula1>0</formula1><formula2>1000000</formula2></dataValidation>
+        ${basisIndex >= 0 ? basisValidation(column(basisIndex), last) : ""}
       </dataValidations>`;
   }
 
@@ -320,7 +328,7 @@
       names.add(Object.hasOwn(services, service) && services[service][0] === unit ? service : "Custom meter");
     }
     const fields = [
-      ["Name the resource or group.", "Group only resources with the same billing details and usage."],
+      ["Name the resource or group.", "Group only resources with the same billing details."],
       ["Enter the service that incurs the charge.", "See the counting and usage prompts below."],
       ["Enter the Azure region if known.", "Check the region on the quote."],
       ["Enter the size, tier or product code if known.", "Use a separate row for each SKU."],
@@ -332,6 +340,8 @@
       ["Use manual for a new price. Keep lookup for a retrieved price.", "Sample rates are omitted. Verify all other sample values before using them."],
       ["Keep existing IDs unchanged. Give each new row a distinct ID.", "Use 1 to 64 letters, digits, underscores or hyphens."]
     ];
+    const basisIndex = headers.indexOf("Usage basis");
+    if (basisIndex >= 0) fields[6] = ["Enter the monthly amount in the billing unit.", "Choose each for one item or combined for the row total. Enter 0 only for confirmed zero usage."];
     if (headers.includes("Retail meter ID")) fields.push(["Keep the exact Microsoft meter GUID.", "Use the matching region, SKU name and billing unit from the offer."]);
     if (headers.includes("Matched meter ID")) fields.push(
       ["Original Microsoft meter from the lookup.", "Reference only. Use the original plan to retain verified prices."],
@@ -344,6 +354,8 @@
     if (headers.includes("Pricing group")) fields.push(
       ["Use a distinct name for each monthly meter and billing scope.", "Repeat the name on every row sharing tiers. Use the same unit, SKU, region and price schedule. Set included units to zero."],
       ["Optional. Use start=price for later bands, separated by |.", "Enter the first price in USD per unit. A zero first price with 100=0.1 | 500=0.08 covers 100 free units across the group."]);
+    if (basisIndex >= 0) fields.push(
+      ["Use each or combined. Keep the original quantity.", "Four VMs at 176 hours each and four VMs at 704 combined hours both use 704 hours."]);
     const help = [
       headings(["Field", "What to enter", "Checks"]),
       ...fields.map((details, i) => [headers[i], ...details]),
@@ -359,7 +371,7 @@
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
     const sheets = {
       Inventory: sheet("Inventory", "Monthly plan inputs", note,
-        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length)),
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length, basisIndex)),
       Guidance: sheet("Guidance", "How to update the plan",
         "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimals for usage and nine for rates.",
         [32, 56, 70], help)

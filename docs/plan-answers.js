@@ -16,23 +16,43 @@
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
   const billing = new Set(["service", "region", "sku", "unit", "meterId", "scope"]);
   const normalize = cell => String(cell ?? "").trim().toLowerCase();
+  const monthlyUsage = "Monthly usage", usageBasis = "Usage basis";
+  const basisOf = row => row.usageBasis || "each";
+
+  function setBasis(row, basis) {
+    if (basis === "combined") row.usageBasis = basis;
+    else delete row.usageBasis;
+  }
+
+  function replaceUsage(row, value, basis) {
+    row.usage = value;
+    setBasis(row, basis);
+    delete row.confirmUsage;
+  }
 
   function recognizes(headerCells) {
     const names = new Set(headerCells.map(normalize));
     // A removed ID column must not silently turn a return into an append.
     return names.has(normalize(headings.id)) ||
-      Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" || field === "scope" || names.has(normalize(heading)));
+      Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" ||
+        field === "scope" || names.has(normalize(heading)) ||
+        (field === "usage" && (names.has(normalize(monthlyUsage)) || names.has(normalize(usageBasis)))));
   }
 
   function columns(headerCells) {
     const names = headerCells.map(normalize);
-    return Object.entries({...headings,...evidenceFields}).map(([field, heading]) => {
+    const monthly = names.includes(normalize(monthlyUsage)) || names.includes(normalize(usageBasis));
+    if (monthly && names.includes(normalize(headings.usage))) {
+      throw new Error("Use either “Usage each” alone or “Monthly usage” with “Usage basis”.");
+    }
+    const required = monthly ? { ...headings, usage: monthlyUsage, usageBasis } : headings;
+    return Object.entries({...required,...evidenceFields}).map(([field, heading]) => {
       const name = normalize(heading);
       const index = names.indexOf(name);
-      if (index < 0 && (field === "meterId" || field === "scope" || Object.hasOwn(evidenceFields,field))) return [field, -1];
+      if (index < 0 && (field === "meterId" || field === "scope" || Object.hasOwn(evidenceFields,field))) return [field, -1, heading];
       if (index < 0) throw new Error(`Missing column “${heading}”. Keep the headings from the downloaded inputs.`);
       if (names.lastIndexOf(name) !== index) throw new Error(`Duplicate column “${heading}”. Keep only one.`);
-      return [field, index];
+      return [field, index, heading];
     });
   }
 
@@ -40,25 +60,32 @@
   // no answer, even when the original value was omitted from the download.
   function answers(cells, mapping) {
     const values = {}, evidence = {};
-    for (const [field, index] of mapping) {
+    let basis;
+    for (const [field, index, heading] of mapping) {
+      if (index < 0) continue;
       const raw = typeof cells[index]==="number" ? model.decimalText(cells[index]) : String(cells[index] ?? "");
       if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(raw)) {
-        throw new Error(`${headings[field]||evidenceFields[field]} contains a control character.`);
+        throw new Error(`${heading} contains a control character.`);
       }
       const text = raw.trim();
       if (!text) continue;
-      if (text === "#ERROR") throw new Error(`${headings[field] || evidenceFields[field]} contains a spreadsheet error.`);
-      if (Object.hasOwn(evidenceFields,field)) {
+      if (text === "#ERROR") throw new Error(`${heading} contains a spreadsheet error.`);
+      if (field === "usageBasis") {
+        basis = normalize(text);
+        if (basis !== "each" && basis !== "combined") throw new Error("Usage basis must be each or combined.");
+      } else if (Object.hasOwn(evidenceFields,field)) {
         evidence[field]=text;
       } else if (numbers.has(field)) {
         const whole = field === "quantity";
         if (!model.numericSyntax(field,text)) {
-          throw new Error(`${headings[field]} needs ${whole ? "a whole number" : "a nonnegative number with up to " + (field === "rate" ? "nine" : "six") + " decimal places"}.`);
+          throw new Error(`${heading} needs ${whole ? "a whole number" : "a nonnegative number with up to " + (field === "rate" ? "nine" : "six") + " decimal places"}.`);
         }
         values[field] = Number(text);
+        if (field === "usage" && heading === headings.usage) basis = "each";
       } else values[field] = text;
     }
     if (!values.id) throw new Error("Missing Planner row ID. Keep the original ID or give a new row a unique ID.");
+    if (values.usage !== undefined && !basis) throw new Error("Enter each or combined in Usage basis for the Monthly usage amount.");
     // csvTable guards leading hyphens against spreadsheet interpretation.
     values.id = values.id.replace(/^'(?=-)/, "");
     const source = values.source?.toLowerCase();
@@ -72,7 +99,7 @@
     }
     const { manualAt, parentService, bands, ...lookupEvidence } = evidence;
     if (bands && values.rate === undefined) throw Error("Include the first USD rate with additional tiers.");
-    return { values, source, parentService, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
+    return { values, basis, source, parentService, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
   }
 
   function replaceRate(row, rate, source, checkedAt, bands) {
@@ -98,7 +125,7 @@
 
     for (const { number, cells } of records) {
       try {
-        const { values, source, parentService, bands, lookupEvidence, manualAt } = answers(cells, mapping);
+        const { values, basis, source, parentService, bands, lookupEvidence, manualAt } = answers(cells, mapping);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
@@ -107,6 +134,9 @@
         // Validate proposed values together without pricing a different meter
         // at a withheld rate or attaching an old lookup date to a new price.
         let candidate = { ...(row || draft), ...values };
+        // A blank amount cannot reinterpret an existing answer. A new or
+        // empty draft can still record how future usage will be measured.
+        if (basis && (values.usage !== undefined || candidate.usage === null)) setBasis(candidate, basis);
         // Do not let a name edit or a blank cell remove overlap checks.
         if (!row && parentService) candidate.parentService = parentService;
         const meterChanges = row ? [...billing].filter(field => row[field] !== candidate[field]) : [];
@@ -130,6 +160,10 @@
         }
         let changed = false;
         const priorConflicts = conflicts.length;
+        if (incoming.usage === null && basisOf(incoming) !== basisOf(row)) {
+          setBasis(row, basisOf(incoming));
+          changed = true;
+        }
         // A number supplied for a different SKU, unit, region or service
         // may be wrong for the retained meter, even if it fills a blank.
         // A truly blank draft can receive a unit and new readings in one
@@ -152,7 +186,9 @@
           // A blank source or an unchanged lookup label is not a request
           // to relabel the same quote as manual. A new meter needs consent
           // even when the returned sheet repeats the original price.
-          const reconfirm = resetUsage && (field === "usage" || (field === "included" && after > 0));
+          // Identical digits can imply a different bill when the basis changes.
+          const reconfirm = (field === "usage" && (resetUsage || basisOf(row) !== basisOf(incoming))) ||
+            (resetUsage && field === "included" && after > 0);
           if (before === after && !reconfirm) {
             const sameSource = !source || source === row.source || incoming.source === row.source;
             if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands)) continue;
@@ -164,12 +200,17 @@
           if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) && !(field === "scope" && confirmScope) &&
               (before == null || before === "")) {
             if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt, incoming.bands);
+            else if (field === "usage") replaceUsage(row, after, basisOf(incoming));
             else row[field] = after;
             changed = true;
           } else {
             const conflict = { id, name: row.name, field, before, after };
             if (billingConflict) conflict.billingConflict = true;
             if (pendingUsage) conflict.confirmUsage = true;
+            if (field === "usage") {
+              conflict.beforeBasis = basisOf(row);
+              conflict.afterBasis = basisOf(incoming);
+            }
             if (field === "rate") {
               if (row.bands) conflict.beforeBands = row.bands;
               if (incoming.bands) conflict.afterBands = incoming.bands;
@@ -221,15 +262,16 @@
       }
     }
     for (const index of choices) {
-      const { id, field, after, afterSource, checkedAt, afterBands } = preview.conflicts[index];
+      const { id, field, after, afterSource, checkedAt, afterBands, afterBasis } = preview.conflicts[index];
       if (billing.has(field)) continue;
       if (numbers.has(field) && skipped.has(id)) {
-        throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck ${headings[field]}.`);
+        const label = field === "usage" ? "usage" : headings[field];
+        throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck ${label}.`);
       }
       const row = byId.get(id);
       if (field === "rate") replaceRate(row, after, afterSource, checkedAt, afterBands);
+      else if (field === "usage") replaceUsage(row, after, afterBasis);
       else row[field] = after;
-      if (field === "usage") delete row.confirmUsage;
     }
     // A mix of old and new answers can exceed the safe cost limits even
     // when both complete versions were individually valid.

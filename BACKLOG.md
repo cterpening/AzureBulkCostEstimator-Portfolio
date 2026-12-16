@@ -136,12 +136,16 @@ Blob Storage
 
 ## v0.3 · Prevent common estimate errors
 
-- [ ] **WEB-05 · Distinguish combined usage from usage per resource.**
+- [x] **WEB-05 · Distinguish combined usage from usage per resource.**
   In [entry](docs/plan-entry.js) and import preview, ask which basis applies
   when a quantity exceeds one and the usage column is ambiguous. Show the
   arithmetic before applying it. Four VMs at 176 hours each and four VMs
   with 704 combined hours must both cost $176 at a fictional $0.25 per hour.
   Preserve the count and selected basis when saving and reopening.
+
+  Passed in [Chromium](check_usage.py) and [10,000 reordered rows](usage-answers.test.js).
+  A missing or unconfirmed count also requires a choice for ambiguous readings.
+  The [mixed inventory](check_catalog.py) exercises both bases for all 496 meters.
 
 - [ ] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each

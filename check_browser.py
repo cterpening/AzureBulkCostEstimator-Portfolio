@@ -17,6 +17,7 @@ from check_groups import run_groups
 from check_overlap import run_overlap
 from check_retail import run_retail
 from check_sheet import run_sheet
+from check_usage import run_usage
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
 with sync_playwright() as p:
@@ -59,6 +60,7 @@ with sync_playwright() as p:
         return buffer.getvalue().encode()
 
     run_repricing(new, upload, download, submit)
+    run_usage(new, upload, download, submit)
     run_groups(new, upload, download, submit)
     run_companions(new, upload, download, submit)
     run_overlap(new)
@@ -278,7 +280,10 @@ with sync_playwright() as p:
     ws.delete_rows(8, ws.max_row - 7)
     ws["B6"] = "web"
     ws["F6"] = 4
-    ws["H6"] = 120
+    assert ws["N5"].value == "Usage basis"
+    assert ws["N6"].value == "each"
+    ws["N6"] = "combined"
+    ws["H6"] = 480
     ws["J6"] = 0.25
     ws["B7"] = "disk"
     ws["F7"] = 4
@@ -385,7 +390,7 @@ with sync_playwright() as p:
     data = download(pg, "#submit")
     sheet_rows = list(csv.DictReader(StringIO(data.decode("utf-8-sig"))))
     assert [r["Quantity"] for r in sheet_rows] == ["4", "4", "", "", "1"]
-    assert all(not r["USD per unit"] and not r["Usage each"] for r in sheet_rows)
+    assert all(not r["USD per unit"] and not r["Monthly usage"] and r["Usage basis"] == "each" for r in sheet_rows)
     pg.click("#input-sheet")
     book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
     ws = book["Inventory"]

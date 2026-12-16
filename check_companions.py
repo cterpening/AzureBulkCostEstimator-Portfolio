@@ -130,14 +130,14 @@ def _complete_workbook(data, drafts, checks):
         assert row["Billing unit"].value == draft["unit"]
         assert row["Parent service"].value == draft.get("parentService")
         if "parentService" in draft:
-            assert all(row[k].value is None for k in ("Quantity", "Usage each", "USD per unit"))
+            assert all(row[k].value is None for k in ("Quantity", "Monthly usage", "USD per unit"))
             row["Quantity"].value = 1
-            row["Usage each"].value = index
+            row["Monthly usage"].value = index
             row["USD per unit"].value = 0.25
         else:
             assert row["USD per unit"].value == 0.5
             assert row["Manual entry UTC"].value == draft["checkedAt"]
-        usage[key] = row["Usage each"].value
+        usage[key] = row["Monthly usage"].value
     # Move complete rows, including the IDs, before returning answers.
     for i in range(len(rows) // 2):
         for first, last in zip(rows[i], rows[-1-i]):

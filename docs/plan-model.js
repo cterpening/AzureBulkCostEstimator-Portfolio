@@ -217,7 +217,10 @@
       throw new TypeError("Use sample, manual or lookup for a priced row and missing for a null rate.");
     }
 
-    const perInstance = usage === null ? null : fixed(usage, "Usage", 1_000_000_000);
+    if (input.usageBasis !== undefined && !["each", "combined"].includes(input.usageBasis)) {
+      throw new TypeError("Usage basis must be each or combined.");
+    }
+    const reading = usage === null ? null : fixed(usage, "Usage", 1_000_000_000);
     const allowance = fixed(included, "Included units", 1_000_000_000);
     const price = rate === null ? null : fixed(rate, "Rate", 1_000_000, 9);
     const row = {
@@ -234,6 +237,8 @@
       rate: rate === 0 ? 0 : rate,
       source
     };
+    // Omitted on legacy rows, where every reading is per resource.
+    if (input.usageBasis === "combined") row.usageBasis = "combined";
     if (input.scope !== undefined && input.scope !== "") row.scope = label(input.scope, "Pricing group", 64);
     if (row.scope && included !== 0) throw Error("Leave included units at zero in a pricing group. Use a free first tier for a shared allowance.");
     if (input.bands !== undefined && input.bands !== "") {
@@ -269,11 +274,13 @@
       if (prior.matchedMeter !== undefined) row.previousRate.matchedMeter = meterId(prior.matchedMeter);
     }
     // A draft has no calculable units, even if the price is zero.
-    if (!row.unit || quantity === null || perInstance === null) {
+    if (!row.unit || quantity === null || reading === null) {
       return { row, gross: null, billed: null, cost: null };
     }
     // Apply the allowance once, then round the complete line half up.
-    const gross = BigInt(quantity) * perInstance;
+    // A combined measurement can be indivisible by the original count.
+    // Never infer or round a per-resource average.
+    const gross = row.usageBasis === "combined" ? reading : BigInt(quantity) * reading;
     const billed = gross > allowance ? gross - allowance : 0n;
     const cost = price === null || row.scope ? null : (billed * price + perCent / 2n) / perCent;
     if (cost !== null) cents(cost, "Row cost");
