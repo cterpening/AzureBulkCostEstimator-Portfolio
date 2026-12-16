@@ -332,10 +332,11 @@
             "Linux VM compute only. Check licenses, storage and any service fees separately.","1 Hour"]);
       }
       for (const rule of retail.options(service)) {
-        const where=rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
+        const where=rule.zones?rule.zones.join(", "):rule.zone?rule.zone:rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
         rows.push([service,rule.sku,rule.unit,where,
           rule.product+" · "+rule.meter+(rule.regionNote?" · "+rule.regionNote:rule.usageNote?" · "+rule.usageNote:rule.freeFirst?" · "+retail.allowance(rule):
-            rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.priceUnits?" = "+rule.priceUnits+" "+rule.unit:rule.multiplier?" × "+rule.multiplier:"")]);
+            rule.thresholds?" · Pricing group required. Breaks at "+rule.thresholds.join(", "):""),rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")+
+          (rule.priceUnits?(rule.multiplier?" per ":" = ")+rule.priceUnits+" "+rule.unit:"")]);
       }
     }
     if (rows.length>1) sheets["Retail offers"]=sheet("Retail offers","Retail offers to check",

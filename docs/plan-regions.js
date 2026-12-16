@@ -31,7 +31,7 @@
     ...["US DoD Central","US DoD East"].map(name=>entry(name,"US DoD")),
     ...["China East","China East 2","China East 3","China North","China North 2","China North 3"].map(name=>entry(name,"China"))
   ]);
-  const billing=Object.freeze(["Global","Zone 1","Nonregional"]);
+  const billing=Object.freeze(["Global","Zone 1","Zone 2","Zone 3","Zone 4","Nonregional"]);
   const names=new Map();
   for (const loc of entries) {
     names.set(loc.code,loc);

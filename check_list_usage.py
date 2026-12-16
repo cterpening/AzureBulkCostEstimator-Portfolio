@@ -103,6 +103,9 @@ def _search(new, download, submit):
     }""",
         original,
     )
+    assert pg.inner_text("#list-ready").startswith("0 of 10,000")
+    pg.select_option("#list-step", "usage")
+    assert "10,000 matches" in pg.inner_text("#list-hits")
     pg.fill("#list-search", "#10001")
     assert "No matching" in pg.inner_text("#list-hits")
     assert pg.locator(".match-line").count() == 0 and pg.is_enabled("#list-excel")
@@ -124,6 +127,10 @@ def _search(new, download, submit):
     assert "5,283,750 hours" in pg.inner_text("#list-usage-preview")
     pg.click("#list-usage-apply")
     assert "10,000" in pg.inner_text("#list-offer-note")
+    assert pg.inner_text("#list-ready").startswith("10,000 of 10,000")
+    assert pg.locator(".match-line").count() == 0
+    assert "No matching" in pg.inner_text("#list-hits")
+    pg.select_option("#list-step", "ready")
     assert pg.input_value("#pasted") == original
     pg.fill("#list-search", "#1000")
     assert pg.locator(".match-line").count() == 1
@@ -140,7 +147,51 @@ def _search(new, download, submit):
     pg.close()
 
 
+def _filter_steps(new, download):
+    pg = new(390)
+    pg.click("#paste")
+    lines = [
+        VM, "1 VMs | | Standard_D2s_v5", "3 Site Recovery | Global",
+        "2 DNS Security Policy | Zone 3 | Queries with rules configured",
+        "2 VMs | usgovvirginia | Standard_D2s_v5", "1 Custom Item",
+    ]
+    pg.fill("#pasted", "\n".join(lines))
+
+    def check(mode, expected):
+        pg.select_option("#list-step", mode)
+        assert pg.locator("#match-list [data-index]").evaluate_all(
+            "els=>els.map(e=>Number(e.dataset.index))"
+        ) == expected
+        assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+
+    check("count", [2])
+    check("region", [1])
+    pg.fill("#list-region", "East US")
+    check("region", [])
+    check("pricing", [2, 4])
+    assert "authorized USD quote" in pg.inner_text("#match-list")
+    pg.check("#unmatched")
+    assert pg.input_value("#list-step") == "all"
+    pg.select_option('[data-index="5"]', "Custom meter")
+    check("unit", [5])
+    check("usage", [0, 1, 2, 3, 4, 5])
+    pg.click('[data-usage-line="3"]')
+    pg.fill("#list-usage-value", "2.5")
+    pg.select_option("#list-usage-basis", "combined")
+    pg.click("#list-usage-apply")
+    check("ready", [3])
+    assert pg.inner_text("#list-ready").startswith("1 of 6")
+    data = download(pg, "#list-excel")
+    rows = _xlsx(data, "Inventory")
+    assert len(rows) == len(lines) and rows[3]["Monthly usage"] == 2.5
+    assert rows[3]["Usage basis"] == "combined" and rows[3]["Region"] == "Zone 3"
+    assert rows[1]["Region"] == "eastus" and rows[4]["Region"] == "usgovvirginia"
+    assert [r["Original"] for r in _xlsx(data, "Review")] == lines
+    pg.close()
+
+
 def run_list_usage(new, upload, download, submit):
+    _filter_steps(new, download)
     _search(new, download, submit)
     pg = new(390)
     sheet, rows = _paste(pg, download, submit)

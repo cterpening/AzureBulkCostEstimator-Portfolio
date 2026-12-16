@@ -124,7 +124,7 @@
           }
         }
         const warnings=[];
-        if (skipped) warnings.push('Global, Zone 1 and Nonregional billing locations and their offers stay unchanged.');
+        if (skipped) warnings.push('Global, Zones 1–4 and Nonregional billing locations and their offers stay unchanged.');
         if (held) warnings.push('Old prices will stay in history. Verify rates for the new region before budgeting.');
         if (groups.size) warnings.push('Check the new regional terms for '+count(groups.size,'pricing group')+'.');
         if (decisions) warnings.push('Review '+count(decisions,'related charge decision')+' again after this change.');

@@ -4,6 +4,8 @@
 
 [**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the total until every row has a billing unit, quantity, monthly usage and a unit rate, and each pricing group has consistent terms.
 
+For a large example, [try 10,000 rows across five regions](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet/fleet). Apply the fictional usage to link 5,000 VMs to their disks, then download Excel or add the inventory to the plan.
+
 In **Paste a list**, choose an **Example inventory** to explore mixed services, DNS zones, policy and account hours, NetApp Files, Cassandra, DocumentDB, container jobs, monitoring, Notification Hubs or 10,000 Service Bus lines. Select **Try an example list**. Where offered, **Apply fictional usage** fills in example readings. Download Excel or review the rows before adding them to your plan. Examples start without prices.
 
 ## Calculate a bulk inventory
@@ -24,16 +26,26 @@ unit, price input and outstanding cost checks for every guide.
 
 - **Add one** opens the editor with a billing unit, usage examples and a Microsoft reference. Expand **Add related charges** to select optional charges. The planner flags matching meters already in your plan and creates only the drafts you choose.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
-- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 382 additional charges for the standard scenarios in 126 guides. Switching API Management or Event Grid to a capacity unit adds two checks per service. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
+- **Excel template** creates a workbook for your selections. Use **Cost checks** to review what each offer covers, how to measure extra charges and where to verify them with Microsoft. The planner offers 384 additional charges for the standard scenarios in 126 guides. Event Grid capacity adds two checks. API Management adds two for Basic v2 and Standard v2, one for either Premium tier and none for classic Developer, Basic or Standard. Azure Local session hosts have a different checklist from Azure VM hosts. Container Instances, Logic Apps Standard and NetApp Files have separate hourly checklists. Paste mixed units together and select the related charges for each billing unit independently.
 
 Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 131 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Build an inventory with related charges
 
+Use **Show lines** to find missing counts, regions, billing units, usage and pricing details. The progress bar counts pasted lines with readings and enough information to request a retail rate. It does not check live availability or related charges. Filters change only the preview. Excel, Add to plan and batch actions still use the full list. A line may need multiple corrections.
+
 In [Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet), select an example and choose **Try an example list**. **Apply fictional usage** fills readings for the worked examples below. Prices stay blank until you verify them. You can edit the Excel sheet, sort it and bring it back using the planner row IDs.
 
 | Example | How the example works |
 | --- | --- |
+| [5,000 VMs and disks across five regions](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet/fleet) | Each region has 1,000 VM and disk pairs. UK South and West Europe VMs run for 176 hours each, the others for 720 hours. The disks stay provisioned all month. The example links each disk to one VM and groups 10,000 rows into ten retail requests. Check backups, licensing, traffic and monitoring separately. |
+| ML training and online replicas | Two training VMs run 80 hours each. Three separate replicas run 720 hours each. Use 160 training hours and 2,160 allocated [managed endpoint hours](https://learn.microsoft.com/en-us/azure/machine-learning/reference-managed-online-endpoints-vm-sku-list). Include idle replicas. Exclude unused upgrade quota and avoid counting the VMs twice. |
+| API Management scale and requests | The first Standard v2 unit runs 720 hours. Two additional units run for 120 hours each. Enter all 5,400 packs of 10,000 operations in one group for the service. The [50 million allowance](https://azure.microsoft.com/en-us/pricing/details/api-management/) leaves 400 paid packs. |
+| Sentinel retention and custom graphs | Simplified Analytics includes workspace ingestion. Enter 80 GB-months for older interactive data retained beyond 90 days. A ten-minute build uses 600 seconds. Queries lasting 20 and 90 seconds bill 150 seconds after applying the [per-query minimum](https://learn.microsoft.com/en-us/azure/sentinel/billing). The lookup applies 49 build cores and six query cores. |
+| Ledger storage above the allowance | One three-node ledger uses 720 instance-hours. For a full month at 135 GB, record 35 excess GB-months after the [100 GB per ledger](https://azure.microsoft.com/en-us/pricing/details/confidential-ledger/). Keep unused allowances on their own ledgers. |
+| DNS policy and domain lists | Use the [billing zone](https://azure.microsoft.com/en-us/pricing/details/dns/) from the offer. With 2.5 million evaluated queries and one 4,000-domain list held all month, enter 2.5 million queries and four groups. Quote partial groups or variable hours. |
+| Automation across two accounts | Group seven registered non-Azure nodes across two accounts in one eligible subscription. The [five-node allowance](https://azure.microsoft.com/en-us/pricing/details/automation/) leaves two billed node-months. Use only for full months under [legacy State Configuration](https://learn.microsoft.com/en-us/azure/automation/automation-dsc-onboarding). Quote registrations that change during a month. |
+| Virtual Desktop and external access | Four Windows 11 hosts use 720 VM-hours altogether. Count 60 distinct external desktop users once in the month across enrolled subscriptions. Review the [licensing rules](https://learn.microsoft.com/en-us/azure/virtual-desktop/licensing) and price any separately billed disks and profiles. |
 | Recovery across two US regions | One group averages 2.5 paid instances over 30 days. The example links 300,000 cache reads and 1,500,000 writes as two parts of one check. It also links 625 GB of compressed East US to West US transfer. [Site Recovery billing](https://azure.microsoft.com/en-us/pricing/details/site-recovery/) |
 | Workflow and shared blob storage | The 500 GB-month workflow reading and 51,000 GB-month standalone reading cover distinct data in one Hot LRS account. A single pricing group allocates 51,200 GB-months to the first band and 300 to the second. Check for overlap before accepting the group. [Workflow storage](https://learn.microsoft.com/en-us/azure/logic-apps/estimate-storage-costs) |
 | Document extraction and model tokens | 1,000 pages use one million context tokens in this scenario. Four million input tokens include one million cache reads. The linked rows price three million uncached input, one million cached input and half a million output tokens. [Content Understanding billing](https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/pricing-explainer) |
@@ -145,7 +157,8 @@ The picker accepts region names and ARM codes. For example, `East US 2` becomes 
 - The [public cloud list](https://learn.microsoft.com/en-us/azure/reliability/regions-list) contains 60 entries, including eight restricted and two preview locations in this snapshot.
 - There are also three [US Government](https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-welcome), two [US DoD](https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-overview-dod) and six [China](https://learn.microsoft.com/en-us/azure/china/overview-regions) entries. The [Azure SDK](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/AzureLocation.cs) supplies codes missing from those tables.
 - The [Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices#api-property-details) covers Commercial Cloud only. For the 11 Government, DoD and China entries use an authorized USD quote. The planner keeps these rows in your inventory and excludes them from retail requests.
-- Listings do not establish subscription access, feature support or price availability. Verify the offer in the correct cloud. Keep a missing or mismatched rate open until you have a matching response or an authorized USD quote. Global, Zone 1 and Nonregional identify billing scopes separately.
+- For cross-region [VPN Gateway transfers](https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/), use **Cross-region VNet-to-VNet outbound** and enter the source ARM region. The estimator maps the 16 sources in Microsoft's VPN FAQ to the three published transfer zones. Check the route, price each outbound direction once and omit inbound and same-region VNet-to-VNet traffic. P2S traffic uses a separate charge. Get a quote for any unlisted source.
+- Listings do not establish subscription access, feature support or price availability. Verify the offer in the correct cloud. Keep a missing or mismatched rate open until you have a matching response or an authorized USD quote. Global, Zones 1–4 and Nonregional are six separate billing locations. Only use a zone when the offer specifies it.
 
 The paste default fills blank regions on starting rows. Same-service add-ons inherit the parent region. Check other services separately. In an existing plan, **Set regions** starts with missing regions only. A change covers every page of the current inventory filter. Select a service or source region to narrow the selection. Confirm before overwriting assigned regions. The planner protects fixed billing locations and blocks changes that split a pricing group. It holds previous prices on affected rows until you confirm new ones.
 
@@ -359,7 +372,7 @@ Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced of
 
 Before requesting prices, check the [related charges that need a quote or exact ID](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit). The list groups missing billing units by guide, including alternate configurations.
 
-The [coverage tracker](SERVICE-COVERAGE.md) lists 1,597 SKU and unit combinations for 124 guides plus seven guides with VM compute by ARM size. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
+The [coverage tracker](SERVICE-COVERAGE.md) lists 1,723 SKU and unit combinations across 126 guides. Seven guides support VM compute by ARM size, including Machine Learning and Virtual Desktop, which also have named offers. Of the 135 guides, 131 have a lookup for the starting unit. For Power BI Pro, Entra ID, Entra Workload ID and Azure Migrate, check an exact meter ID or enter a verified USD quote.
 
 - **Missing details or quote** explains what to check when a starting unit needs a quote. Use the Microsoft reference, verify eligibility and check the date and unit. Enter the price as **manual**. The manual entry time records when you entered the rate. Check expiry against the original quote.
 - **Guidance** in the workbook also explains those cases. The [six worked examples](QUOTE-SCENARIOS.md) cover the four quote guides, DDoS Protection and Communication Services.
@@ -394,7 +407,7 @@ Virtual Desktop | eastus | Windows 11 Standard_D2s_v5 | VM-hour
 Virtual Desktop | eastus | Windows 10 Standard_D2s_v5 | VM-hour
 ```
 
-Enter the number of session host VMs and their allocated hours using the scaling schedule for each pool. [Microsoft’s Virtual Desktop pricing](https://azure.microsoft.com/en-us/pricing/details/virtual-desktop/) specifies Linux compute rates for Windows 10 and 11 single-session and multi-session Azure hosts. The lookup checks the standard on-demand VM meter. The planner requires the OS on the row even when both versions share one query. Use a quote for Windows Server and Azure Local.
+Enter the number of session host VMs and their allocated hours using the scaling schedule for each pool. [Microsoft’s Virtual Desktop pricing](https://azure.microsoft.com/en-us/pricing/details/virtual-desktop/) specifies Linux compute rates for Windows 10 and 11 single-session and multi-session Azure hosts. The lookup checks the standard on-demand VM meter. The planner requires the OS on the row even when both versions share one query. Use a quote for Windows Server host compute. For [Azure Local](https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-local-overview), enter the **Azure Local AVD service fee** in active vCPU-hours. Link the underlying Azure Local system once by physical host core. Windows Server guest subscriptions need a separate physical-core quote.
 
 Check [licensing and external access](https://learn.microsoft.com/en-us/azure/virtual-desktop/licensing), persistent disks, profile storage and network charges separately. Exclude VM inventory rows already counted as session hosts.
 
@@ -499,7 +512,7 @@ For individual edits, choose **Microsoft retail offer** in the charge editor or 
 
 For a meter outside the built-in list, use its GUID in **Retail meter ID**. In a paste, this is the optional fifth field after service, region, SKU and unit. Match the service, API SKU name and API billing unit exactly. The lookup sends only the region and meter ID. Use the exact ARM region, or literal `Global` for a global billing meter. Check the actual deployment region separately.
 
-For the approved [Private Link](https://azure.microsoft.com/en-us/pricing/details/private-link/), [Traffic Manager](https://azure.microsoft.com/en-us/pricing/details/traffic-manager/) and [Azure DNS](https://azure.microsoft.com/en-us/pricing/details/dns/) graduated meters, enter a pricing group before lookup. The planner requires all expected breakpoints on the same primary meter. Use **Nonregional** only where the Retail offers tab specifies a blank API billing region. **Global** and **Zone 1** are distinct literal API values. Confirm the scope and region of your offer. For DNS, include all eligible public queries from the same subscription and review hosted zones separately.
+For the approved [Private Link](https://azure.microsoft.com/en-us/pricing/details/private-link/), [Traffic Manager](https://azure.microsoft.com/en-us/pricing/details/traffic-manager/) and [Azure DNS](https://azure.microsoft.com/en-us/pricing/details/dns/) graduated meters, enter a pricing group before lookup. The planner requires all expected breakpoints on the same primary meter. Use **Nonregional** only where the Retail offers tab specifies a blank API billing region. **Global** and **Zone 1** through **Zone 4** are distinct literal API values. DNS Security Policy accepts all four zones. Confirm the scope and region of your offer. For DNS, include all eligible public queries from the same subscription and review hosted zones separately.
 
 ### Many queries on your computer
 
@@ -547,6 +560,18 @@ Microsoft and Azure are trademarks of the Microsoft group of companies. This ind
 ## Run the checks
 
 After installing the browser dependencies below, run `python check_focus_sample.py --live` to verify the pinned 100,000-line public FOCUS file in memory. The regular suite uses a separate fictional 10,000-row inventory offline.
+
+The optional live checks below read public Microsoft pages and prices in memory. They use synthetic quantities. Run one check at a time and wait before retrying a rate-limited request.
+
+```text
+python check_apim_prices.py --live
+python check_endpoint_prices.py --live
+python check_external_access_prices.py --live
+python check_netapp_replication_prices.py --live
+python check_operations_prices.py --live
+python check_sentinel_prices.py --live
+python check_vpn_transfer_prices.py --live
+```
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
 

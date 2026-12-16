@@ -141,7 +141,7 @@ test("region moves never split tier groups, replace protected locations or carry
   const moved=regions.move(source,new Set(source.map(r=>r.id)),"North Europe");
   assert.equal(moved.changed,5);
   assert.equal(moved.held,5);
-  assert.equal(moved.skipped,3+pinned.length);
+  assert.equal(moved.skipped,regions.billing.length+pinned.length);
   assert.equal(moved.rows[0].previousRate.bands,"15=0.1");
   assert.equal(moved.rows[2].previousRate.checkedAt,source[2].checkedAt);
   assert.equal(moved.rows[3].previousRate.source,"sample");

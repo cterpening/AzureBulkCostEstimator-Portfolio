@@ -2,7 +2,7 @@
   'use strict';
   const {$,esc,qty,money,text,dialog,error,toast,click,download,current,modal,commitRows}=PlannerUI;
   const api=PlanRetail;
-  const name=({service,unit,sku,region})=>[service,sku||'No SKU',region||'No region',unit||'No unit'].join(' · ');
+  const name=({service,unit,sku,region},rule)=>[service,rule?.sku||sku||'No SKU',region||'No region',unit||'No unit'].join(' · ');
   const label=g=>`${qty(g.rows.length)} ${g.rows.length===1?'row':'rows'} · ${g.rows[0].name}`;
   // One price can serve several text features or storage guides. Expose the
   // complete selection both before opening Microsoft and before applying it.
@@ -291,11 +291,12 @@
       $('retail-list').innerHTML=items.slice(offset,offset+limit).map((group,i)=>{
         const pos=offset+i;
         const shared=sharedFeatures(group);
-        const title=`<strong>${esc(shared?.title||name(group.rows[0]))}</strong><small>${esc(label(group))}</small>`;
+        const row=group.rows[0];
+        const rule=!row.meterId && api.pricingRule(row);
+        const title=`<strong>${esc(shared?.title||name(row,rule))}</strong><small>${esc(label(group))}</small>`;
         if (group.reason) {
           const first=group.rows.find(api.canAssign);
           const choose=!results && first && api.alternatives(first).length;
-          const row=group.rows[0];
           const info=api.quoteAdvice(row) && (globalThis.PlanChargeGuides?.[row.service]?.source || PlanServices.profiles[row.service].url);
           return `<div class="retail-group">${title}<p>${esc(group.reason)}</p>
             ${info?`<p><a href="${esc(info)}" target="_blank" rel="noopener noreferrer">Microsoft guidance for ${esc(row.service)} ↗</a></p>`:''}
@@ -303,8 +304,6 @@
             ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
         }
         const vm=api.linux(group.req);
-        const rule=group.req.meterId?null:api.options(group.req.service,group.req.region).find(r=>
-          r.sku===group.req.sku && r.unit===group.req.unit);
         const note=vm && group.req.service==='Virtual Desktop'?api.desktopNote:rule?.usageNote || api.allowance(rule);
         const notice=shared?.notes || (note?'<small>'+esc(note)+'</small>':'');
         if(!results) return `<details class="retail-group"><summary>${title}<small data-paste-note${pasted.has(group)?'':' hidden'}>Response entered</small></summary>${notice}

@@ -23,6 +23,7 @@ test("specialty offers expose distinct retail requests without stored prices", (
     assert.ok(Object.isFrozen(rule));
     assert.ok(retail.options(rule.service).includes(rule));
     const allowed = ["service", "sku", "unit", "apiService", "product", "apiSku", "meter", "apiUnit"];
+    if (rule.service==="Machine Learning") allowed.push("productId","armSkuName");
     if (rule.global) allowed.push("global");
     if (rule.blockedRegions) allowed.push("blockedRegions");
     if (rule.usageNote) allowed.push("usageNote");
@@ -54,8 +55,44 @@ test("specialty offers expose distinct retail requests without stored prices", (
       assert.throws(() => retail.request({...rule, region:region === "Global" ? "eastus" : "Global"}));
     }
   }
-  assert.equal(queries.size, 63);
+  assert.equal(queries.size, 63 + 108);
   assert.equal(queries.size, rules.length-10);
+});
+
+test("managed replicas use precise Linux sizes and distinguish training from inference", () => {
+  const row={id:"endpoint",name:"Image classifiers",service:"Machine Learning",sku:"Standard_NC4as_T4_v3",
+    region:"eastus",unit:"endpoint node-hour",quantity:3,usage:19.75,included:0};
+  const offer={serviceName:"Virtual Machines",serviceFamily:"Compute",productName:"Virtual Machines NCasT4 v3 Series",
+    productId:"DZH318Z0DF49",armSkuName:row.sku,skuName:"NC4as T4 v3",meterName:"NC4as T4 v3",
+    unitOfMeasure:"1 Hour",meterId:"00000000-0000-4000-b000-000000000001",isPrimaryMeterRegion:true,
+    armRegionName:"eastus",currencyCode:"USD",type:"Consumption",effectiveStartDate:"2026-03-01T00:00:00Z",
+    retailPrice:0.1,unitPrice:0.1,tierMinimumUnits:0};
+  const read=(...Items)=>retail.read(row,JSON.stringify({Items,Count:Items.length,NextPageLink:null,
+    BillingCurrency:"USD",CustomerEntityType:"Retail",CustomerEntityId:"Default"}),now);
+  const priced={...row,...read(offer)};
+  assert.equal(total([priced]),593); // 3 × 19.75 hours × $0.10, half-cent rounded once
+  assert.equal(total([{...priced,usageBasis:"combined"}]),198);
+  assert.match(new URL(retail.url(retail.request(row))).searchParams.get("$filter"),/armSkuName eq 'Standard_NC4as_T4_v3'/);
+  for (const patch of [{meterName:"NC4asT4 v3"},{serviceFamily:"Other"},{armSkuName:"Standard_NC8as_T4_v3"},
+      {productId:"another"},{productName:offer.productName+" Windows"},{skuName:"NC4as T4 v3 Spot"},
+      {isPrimaryMeterRegion:false},{armRegionName:"eastus2"}]) assert.throws(()=>read({...offer,...patch}));
+  assert.throws(()=>read(offer,offer));
+  for (const sku of ["Standard_DS1_v2","Standard_D2as_v4","Standard_E2s_v3","Standard_NC6s_v3","Standard_D2s_v5"]) {
+    assert.throws(()=>retail.request({...row,sku}),/quote/);
+  }
+  for (const region of ["saudiarabiaeast","southeastasia3","usgovvirginia","Global"]) {
+    assert.throws(()=>retail.request({...row,region}));
+  }
+  assert.equal(retail.pricingRule({...row,sku:"Standard_NC16as_T4_v3"}).meter,"NC16asT4 v3");
+  const review=require("./docs/plan-review.js");
+  const training={...row,id:"training",unit:"node-hour",sku:"Standard_D2ds_v5"};
+  const inference={...row,sku:training.sku};
+  assert.ok(retail.linux(training) && !retail.linux(inference));
+  const warn=other=>review.inspect([inference,other],now).items.filter(i=>i.overlap);
+  assert.equal(warn(training).length,1);
+  assert.equal(warn({...training,service:"Virtual Machines",unit:"hour"}).length,1);
+  assert.equal(warn({...training,region:"westus"}).length,0);
+  assert.equal(warn({...training,sku:"Standard_D4ds_v5"}).length,0);
 });
 
 // Use independent expected public dimensions and fictional rates.

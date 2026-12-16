@@ -139,7 +139,7 @@
         meter("Additional point-to-site connections", "P2S connection-hour",
           "Sum connections above 128 each hour per gateway. VpnGw1AZ through 5AZ limits are 250, 500, 1,000, 5,000 and 10,000 respectively."),
         meter("Inter-VNet transfer", "GB outbound inter-VNet",
-          "Sum outbound GB between VPN-connected networks by source zone. Exclude inbound traffic."),
+          "Use the published source-zone rate or a route quote for outbound GB over cross-region VNet-to-VNet VPN connections. Count each direction separately. Exclude same-region and inbound traffic, peering and P2S."),
         meter("Point-to-site egress", "GB",
           "Price outbound P2S GB at the applicable bandwidth rate. Check for shared allowances and existing egress rows.", "Bandwidth"),
         publicIP
@@ -162,7 +162,7 @@
         meter("Watchers", "watcher-hour",
           "Sum watcher run hours. Apply the eligible 744-hour allowance once per monthly billing scope."),
         meter("Non-Azure configuration nodes", "registered node-month",
-          "Prorate registered non-Azure nodes hourly. Check eligibility for the first five nodes and exclude free Azure nodes."),
+          "Count registered non-Azure nodes. Apply the first five only once per eligible subscription. Quote changing hourly counts. Exclude Azure nodes and check migration to Azure Machine Configuration."),
         ingestion
       ]),
     "Site Recovery": guide("site-recovery",
@@ -280,7 +280,7 @@
     "DNS Security Policy": guide("dns",
       "Quote millions of DNS queries evaluated while rules are configured. Check any underlying DNS zones and resolver endpoints separately from policy pricing.", [
         meter("Domain lists", "1K listed domains-month",
-          "Use thousands of domains per list. Prorate by enabled hours if a list is discontinued before month-end."),
+          "Count groups of 1,000 domains per list. Check shared lists. Quote partial groups or prorated hours for lists discontinued before month-end."),
         meter("Hosted zones", "zone-month",
           "Count only separately hosted DNS zones. Check whether the existing DNS inventory already includes them.", "DNS")
       ]),
@@ -297,19 +297,23 @@
       "Quote Standard B1 per provisioned pool-hour. Use the pool fee once per billable pool. Premium vault key-months and per-operation vault pricing are separate offers."),
     // https://learn.microsoft.com/en-us/azure/sentinel/billing
     "Microsoft Sentinel": guide("azure-sentinel",
-      "Quote simplified Analytics pay-as-you-go per billable GB after benefits. This covers Log Analytics ingestion for those records. Check classic and commitment offers separately.", [
+      "Use simplified Analytics pay-as-you-go GB after benefits. This includes Log Analytics ingestion for those records. Check free sources, trial, classic and commitment offers separately.", [
         meter("Extended analytics retention", "GB-month analytics retention",
-          "Use average analytics capacity beyond the included 90 days at the applicable retention rate. Exclude lake-only days."),
+          "Enter the daily-prorated GB-months of interactive data older than 90 days, up to two years. At steady 2 GB per day, 180 days keeps 180 billable GB. Exclude lake-only days. Link matching workspace retention once."),
         meter("Lake-only ingestion", "GB lake-only ingestion",
           "Quote ingestion for lake-only tables. Exclude records mirrored from Analytics."),
         meter("Lake-only processing", "GB lake-only processing",
           "Use billable ingestion GB processed on lake-only tables. Exclude records sent to both tiers."),
         meter("Data lake retention", "compressed GB-month",
-          "Enter billable lake storage after analytics retention, applying the quoted six-to-one compression once."),
+          "Use billable compressed GB-months after analytics retention or from direct lake ingestion. Divide raw storage by six once. With 180 analytics days and 365 total, only 185 days are lake-only. Check any preview benefits."),
         meter("Data lake queries", "GB scanned",
           "Use uncompressed GB scanned by lake queries and KQL jobs. Check repeated reads separately."),
         meter("Data lake compute", "compute-hour",
-          "Multiply active notebook or graph job hours by allocated cores. Confirm the compute pool and applicable rate.")
+          "Multiply active notebook or Spark hours by allocated pool cores, including node and edge preparation. Keep graph operations separate."),
+        meter("Custom graph build", "graph build-second",
+          "Enter elapsed seconds building a custom graph. The lookup applies 49 vCores. Count notebook preparation separately and exclude free embedded visualizations."),
+        meter("Custom graph query", "billed graph query-second",
+          "Enter billed seconds per query, with a 60-second minimum for each. For combined usage apply the minimum before summing. The lookup applies 6 vCores. Exclude free visualizations.")
       ]),
 
     // https://azure.microsoft.com/en-us/pricing/details/load-balancer/

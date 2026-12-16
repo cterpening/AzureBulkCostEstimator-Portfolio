@@ -30,6 +30,7 @@
   // only explicitly shared, identical API schedules for the same region.
   function requestKey(r) {
     const rule=!r.meterId && pricingRule(r);
+    if (rule && rule.sku!==r.sku) return tuple(r.region,r.service,rule.sku,r.unit);
     return rule?.sharedVolume ? tuple(r.region,rule.sharedVolume,rule.apiService,
       rule.product,rule.productId,rule.apiSku,rule.meter,rule.apiUnit,rule.thresholds,rule.primaryProduct,rule.multiplier) : key(r);
   }
@@ -40,6 +41,15 @@
     if (rule.regions) regionalServices.add(rule.service);
     if (!byName.has(rule.service)) byName.set(rule.service,[]);
     byName.get(rule.service).push(rule);
+  }
+  // Older plans include a quotation reminder in two first-unit SKUs.
+  // Accept exactly those keys without listing duplicate offers or changing
+  // row text, IDs, review decisions or the original price evidence.
+  for (const [tier,limit] of [['Basic v2','10M'],['Standard v2','50M']]) {
+    const sku=tier+' first unit only';
+    const keyFor=label=>tuple('API Management',label,'gateway unit-hour');
+    const rule=byKey.get(keyFor(sku));
+    if (rule) byKey.set(keyFor(sku+' (quote requests above '+limit+'/month separately)'),rule);
   }
   function regional(rule,region) {
     return rule?.regions && Object.hasOwn(rule.regions,region)
@@ -75,6 +85,12 @@
     "Entra Workload ID":"Check premium feature use, identity eligibility and tenant licensing terms.",
   });
   function quoteAdvice({service,unit,meterId,sku}) {
+    if (!meterId && service==="NetApp Files" && unit==="GiB replicated") {
+      return "Enter the per-GiB quote for the original destination and replication frequency. A GiB/hour API meter cannot verify the volume charge.";
+    }
+    if (!meterId && service==="Disk Snapshots" && unit==="source snapshot read transaction") {
+      return "Use a verified source snapshot read quote. Divide an applicable 10,000-read rate by 10,000 once. Do not infer reads from transferred GB.";
+    }
     if (!meterId && service==="Bandwidth" && unit==="GB inter-region outbound" &&
         sku!=="Different region within the same continent") {
       return "Confirm the source region and a destination on the same continent, or use a verified route quote. Keep Internet and peering charges separate.";
@@ -121,12 +137,15 @@
     }
     if (rule?.global===true && region!=='Global') throw Error('This offer requires the explicit Global billing region.');
     if (rule?.zone) {
-      if(region!==rule.zone) throw Error('Confirm the billing zone. This offer requires '+rule.zone+'.');
+      if (rule.zones ? !rule.zones.includes(region) : region!==rule.zone) {
+        throw Error('Confirm the billing zone. This offer requires '+(rule.zones?.join(', ') || rule.zone)+'.');
+      }
     } else validateRegion(region);
     // A primary price can exist in a preview location or disagree with
     // Microsoft's public table. Require an independently checked location
     // for the guides that record these exceptions.
     if (rule?.allowedRegions && !rule.allowedRegions.includes(region)) {
+      if (service==='Confidential Ledger') throw Error('No verified ledger pricing for this region. Check availability and use an authorized quote.');
       throw Error('No verified public price for this source region. Use a verified quote for the route.');
     }
     if (rule?.blockedRegions && !(region==='Global' && rule.global==='also')) {
@@ -152,11 +171,15 @@
       const target=request(req);
       if (linux(target)) return catalog.query(target.region,vmSize(target));
       const rule=pricingRule(target);
+      // The request and inventory retain the source ARM location even
+      // when Microsoft publishes the transfer price by billing zone.
+      if (rule.billingZone) fields.armRegionName=rule.billingZone;
       regionalPair=rule.regionalPair===true;
       partner=rule.pairRegion||partner;
       sharedSku=rule.sharedSku;
       primaryProduct=rule.primaryProduct;
       Object.assign(fields,{serviceName:rule.apiService,productName:rule.product,skuName:rule.apiSku,meterName:rule.meter});
+      if (rule.apiService==="Virtual Machines" && rule.armSkuName) fields.armSkuName=rule.armSkuName;
     }
     const out=new URL('https://prices.azure.com/api/retail/prices');
     out.searchParams.set('api-version','2023-01-01-preview');
@@ -188,12 +211,21 @@
     if (rule?.priceUnits===31 && ["user-day","job-day"].includes(row.unit) && (row.included || row.usage!=null && (!Number.isInteger(row.usage) || row.usage<1))) {
       throw Error("Enter whole paid user-days or job-days after entitlements. Leave included units at zero.");
     }
+    if (rule?.service==="DNS Security Policy" && rule.unit==="1K listed domains-month" &&
+        row.usage!=null && !Number.isInteger(row.usage)) {
+      throw Error("Use complete groups of 1,000 listed domains held all month. Verify fractional groups and hourly proration with a quote.");
+    }
+    if (rule && model.shortGraphQuery(row)) {
+      throw Error("Use at least 60 billed seconds per graph query. Apply the one-minute minimum to each query before combining durations.");
+    }
     if (rule && model.netOnly(row) && row.included) throw Error("Enter only billed usage and leave included units at zero.");
     if (rule?.sharedSku && rule.service==="VPN Gateway" && row.included) throw Error("Enter excess connection-hours only. Leave included units at zero.");
     if (rule?.service==="Defender for Cloud" && row.included) {
       throw Error("Use billable Defender usage after any trial and allowances. Leave included units at zero.");
     }
     if (rule?.fullMonth && !model.fullMonth(row)) {
+      if (rule.service==="Virtual Desktop") throw Error("Count each eligible external user once per calendar month. Enter one month each or combined usage equal to the user count.");
+      if (rule.service==="Automation") throw Error("Use one full month for each registered non-Azure node. For hourly changes, use a verified quote.");
       if (rule.service==="Key Vault") throw Error("Use one complete period per active HSM key version and leave included units at zero.");
       if (rule.service!=="DNS") {
         throw Error('Use one full period per item or combined usage equal to the count. Leave included units at zero. For changing quantities use actual hours, days or a quote.');
@@ -321,7 +353,8 @@
   function alternatives(row) {
     if (!canAssign(row) || !row.unit || !row.region || linux(row)) return [];
     const offers=options(row.service,row.region).filter(rule=>rule.unit===row.unit);
-    const existing=offers.find(rule=>rule.sku===row.sku);
+    const sku=pricingRule(row)?.sku;
+    const existing=offers.find(rule=>rule.sku===sku);
     return offers.filter(rule=>{
       // An exact tiered SKU can still be missing its billing group.
       if (existing && (rule!==existing || !rule.thresholds)) return false;
@@ -387,7 +420,7 @@
   // Convert API packs and per-vCore compute to the selected offer exactly,
   // rejecting unrepresentable rates instead of rounding them to zero.
   function scale(rate,multiplier=1) {
-    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,30,32,40,48,64,80,96,128,256,512,730,744,1000,1024,2048,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
+    if (!Number.isFinite(rate) || rate<=0 || ![1,2,4,6,8,10,12,14,16,18,20,24,30,32,40,48,49,64,80,96,128,256,512,730,744,1000,1024,2048,3600,100000].includes(multiplier)) throw Error('Expected a positive retail price and a supported unit scale.');
     const [whole,fraction='']=model.decimalText(rate).split('.');
     const digits=BigInt(whole+fraction)*BigInt(multiplier);
     const units=10n**BigInt(fraction.length);
@@ -423,7 +456,7 @@
       throw Error('The regional record must match the Global or designated primary meter, price and validity period.');
     }
     const partner=rule?.pairRegion||'Global';
-    const region=paired?(shared && item?.armRegionName===req.region?req.region:partner):req.region==='Nonregional'?'':req.region;
+    const region=paired?(shared && item?.armRegionName===req.region?req.region:partner):req.region==='Nonregional'?'':rule?.billingZone||req.region;
     if (paired && region===req.region && !shared) throw Error('The primary location cannot be paired with itself.');
     const quote=primaryPrice(req,item,region,checkedAt,fetched,now,minimum,shared);
     if (paired && region!==req.region) quote.primaryRegion=region;
@@ -448,7 +481,8 @@
     } else if (linux(req)) {
       // Use the same positive Linux PAYG match as the individual VM editor.
       catalog.readQuote(JSON.stringify(envelope(item)),req.region,vmSize(req),fetched);
-    } else if(item.serviceName!==rule.apiService || item.productName!==(alias?.name || rule.product) ||
+    } else if(rule.service==="Machine Learning" && item.serviceFamily!=="Compute" ||
+      item.serviceName!==rule.apiService || item.productName!==(alias?.name || rule.product) ||
       item.skuName!==(shared || rule.apiSku) || item.meterName!==rule.meter || item.unitOfMeasure!==rule.apiUnit ||
       (rule.productId && (alias?.id || rule.productId)!==item.productId) || (rule.armSkuName && rule.armSkuName!==item.armSkuName)) {
       throw Error('Product, SKU, meter or billing unit differs from the requested offer.');

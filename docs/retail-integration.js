@@ -17,13 +17,45 @@
   const globalRules = (service, apiService = service) => productRules(service, apiService, true);
 
   // https://azure.microsoft.com/en-us/pricing/details/api-management/
-  // Dedicated v2 only. The included requests and any excess are independent
-  // of these first-unit hours. Never attach this price to Consumption calls.
-  const gateway = productRules("API Management");
-  for (const [tier, limit] of [["Basic v2", "10M"], ["Standard v2", "50M"], ["Premium v2", ""]]) {
-    const excess = limit ? " (quote requests above " + limit + "/month separately)" : "";
-    gateway(tier + " first unit only" + excess, "gateway unit-hour", tier, tier + " Unit", "1 Hour");
+  // https://learn.microsoft.com/en-us/azure/api-management/api-management-features
+  // https://learn.microsoft.com/en-us/azure/api-management/upgrade-and-scale
+  // First and subsequent units have different v2 meters. Basic and
+  // Standard v2 have a separate monthly request schedule.
+  const apim = "API Management";
+  function gateway(sku, unit, apiSku, meter, blockedRegions, usageNote, regionalPair=false) {
+    rules.push(Object.freeze({
+      service:apim,sku,unit,apiService:apim,product:apim,productId:"DZH318Z0BQCM",apiSku,meter,
+      apiUnit:"1 Hour",blockedRegions,usageNote,...(regionalPair?{regionalPair:true}:{}),
+      ...(["Developer","Premium","Standard"].includes(apiSku)?{siblingUnit:"1/Month"}:{})
+    }));
   }
+  const gatewayHours="gateway unit-hour", extraHours="additional gateway unit-hour";
+  const unlisted=Object.freeze(["saudiarabiaeast","southeastasia3"]);
+  const v2Blocked=Object.freeze([...unlisted,"israelcentral","mexicocentral"]);
+  for (const [tier,max] of [["Basic v2",10],["Standard v2",10],["Premium v2",30]]) {
+    const metered=tier!=="Premium v2";
+    const excluded=metered?v2Blocked:Object.freeze([...v2Blocked,"italynorth"]);
+    gateway(tier+" first unit only",gatewayHours,tier,tier+" Unit",excluded,
+      "Count one first unit per service-hour. Add extra unit-hours separately, up to "+max+" units total."+
+      (metered?" Enter all monthly operations across gateways once under "+tier+" calls.":" Requests are included."));
+    gateway(tier+" additional units",extraHours,tier,tier+" Secondary Unit",excluded,
+      "For each service-hour count provisioned units 2–"+max+" only. Exclude the first unit and use the matching "+tier+" first-unit row. Check workspace and self-hosted charges separately.");
+  }
+
+  // A classic Basic or Standard deployment has one price for *all*
+  // units. Only classic Premium identifies a half-price incremental
+  // unit. Select the actual Secondary meter, never a computed discount.
+  gateway("Developer classic",gatewayHours,"Developer","Developer Unit",unlisted,
+    "Evaluation only. One provisioned unit per service. Developer does not scale out.",true);
+  for (const [tier,max] of [["Basic",2],["Standard",4]]) {
+    gateway(tier+" classic all units",gatewayHours,tier,tier+" Unit",unlisted,
+      "Sum all deployed unit-hours, including the first, up to "+max+" units per service. Do not add a v2 request or scale-out fee.",true);
+  }
+  gateway("Premium classic first unit only",gatewayHours,"Premium","Premium Unit",unlisted,
+    "Count one first unit per service-hour. Price extra units separately. Check multi-region, workspace and self-hosted gateway charges.",true);
+  gateway("Premium classic additional units",extraHours,"Secondary","Secondary Unit",
+    Object.freeze([...unlisted,"swedencentral","westus3"]),
+    "Use incremental hours beyond the first unit of the same classic Premium service. Check the 12-unit regional limit. For multiple regions verify the deployment split and quote.",true);
 
   // https://azure.microsoft.com/en-us/pricing/details/app-configuration/
   // https://learn.microsoft.com/en-us/azure/azure-app-configuration/faq

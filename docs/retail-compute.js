@@ -45,6 +45,35 @@
   const aks='Azure Kubernetes Service';
   add('Kubernetes Service','Standard','cluster-hour',aks,aks,'Standard','Standard Uptime SLA','1 Hour',true);
 
+  // https://learn.microsoft.com/en-us/azure/virtual-desktop/licensing
+  // https://azure.microsoft.com/en-us/pricing/details/virtual-desktop/
+  // Each enrolled tenant reports a user once per billing cycle at the
+  // highest access tier. Select the tier-specific meters exclusively,
+  // never an additional User or App to Desktop Upgrade record.
+  const avd='Virtual Desktop';
+  const unverified=['austriaeast','belgiumcentral','denmarkeast','indiasouthcentral','indonesiacentral',
+    'italynorth','malaysiawest','mexicocentral','newzealandnorth','polandcentral','qatarcentral',
+    'saudiarabiaeast','southeastasia3','spaincentral','taiwannorth'];
+  const avdPrice={regionalPair:true,pairRegion:'eastus',productId:'DZH318Z0D45N'};
+  const access={...avdPrice,fullMonth:true,blockedRegions:Object.freeze([...unverified,'israelcentral'])};
+  for (const [label,sku,meter,usage] of [
+    ['apps only','App Hosting','App Hosting App Users',
+      'Count only users who opened RemoteApps without accessing a full desktop.'],
+    ['desktops + apps','Desktop & App Hosting','Desktop & App Hosting Desktop and App Users',
+      'Count anyone who opened a desktop once, even if they also used RemoteApps.']
+  ]) {
+    add(avd,'External users, '+label,'external user-month','Windows Virtual Desktop','Azure Virtual Desktop',
+      sku,meter,'1/Month',false,{...access,
+        usageNote:usage+' Enter distinct billed users as the quantity and 1 month each. Count once per tenant across enrolled subscriptions. Use the first subscription accessed. No proration.'
+      });
+  }
+  // https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-local-overview
+  add(avd,'Azure Local AVD service fee','active vCPU-hour on Azure Local','Windows Virtual Desktop',
+    'Azure Virtual Desktop','AVD for Azure Stack HCI','AVD for Azure Stack HCI Service Fee/vCPU','1/Hour',false,{
+      ...avdPrice,blockedRegions:Object.freeze(unverified),
+      usageNote:'Azure Local only. Use active session host vCPUs times running hours. Check physical host costs and user licenses separately.'
+    });
+
   // Underlying Linux PAYG compute only. For Virtual Desktop, Microsoft's
   // pricing footnote applies this rate to Windows 10 and 11 session hosts.
   // Require the OS in the plan. Do not assume it from the ARM size alone.

@@ -236,7 +236,63 @@ def _check_pairs(pg, group, charge):
         assert pg.is_visible("#error") and pg.is_hidden("#submit")
 
 
+def _vpn_zones(new, upload, download, submit):
+    pg = _page(new, 390)
+    sources = ["eastus", "japaneast", "brazilsouth"]
+    pg.click("#paste")
+    pg.fill(
+        "#pasted",
+        "\n".join(
+            f"2 VPN Gateway | {code} | Cross-region VNet-to-VNet outbound | GB outbound inter-VNet"
+            for code in sources
+        ),
+    )
+    for i in range(3):
+        pg.click(f'[data-usage-line="{i}"]')
+        pg.fill("#list-usage-value", "25")
+        pg.select_option("#list-usage-basis", "combined")
+        pg.click("#list-usage-apply")
+    assert pg.inner_text("#list-ready").startswith("3 of 3")
+    submit(pg)
+    pg.click("#retail")
+    for i, source in enumerate(sources):
+        group = pg.locator("#retail-list details").nth(i)
+        group.locator("summary").click()
+        zone = f"Zone {i + 1}"
+        assert f"{source} uses {zone}" in group.inner_text()
+        meter = dict(
+            _price(2210 + i, (i + 1) / 10),
+            serviceName=VPN,
+            productName="VPN Gateway Bandwidth",
+            productId="DZH318Z0CNCK",
+            skuName="Standard",
+            armRegionName=zone,
+            meterName="Standard Inter-Virtual Network Data Transfer Out",
+            unitOfMeasure="1 GB",
+        )
+        box = group.locator("textarea")
+        box.fill(_response(dict(meter, armRegionName=source)))
+        group.locator("[data-read]").click()
+        assert pg.is_visible("#error")
+        box.fill(_response(meter))
+    pg.press("#retail-pasted", "Enter")
+    pg.check("#retail-all")
+    submit(pg)
+    assert pg.inner_text("#monthly") == "$15.00"
+    rows = _rows(pg, download)
+    assert [r["region"] for r in rows] == sources
+    pg.click("#input-sheet")
+    pg.check("#share-rates")
+    book = _reversed_inventory(download(pg, "#submit"), count=len(sources))
+    upload(pg, "transfers.xlsx", book, "#import")
+    assert pg.inner_text('[data-group="unchanged"] strong') == "3"
+    submit(pg)
+    assert _rows(pg, download) == rows
+    pg.close()
+
+
 def run_network_charges(new, upload, download, submit):
+    _vpn_zones(new, upload, download, submit)
     pg = _page(new, 390)
     inventory = [
         "Planner row ID,Resource name,Service,Region,SKU,Quantity,Billing unit,Usage each,Included units,USD per unit,Rate source"

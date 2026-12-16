@@ -34,6 +34,7 @@ function lookup(rule,id,scope,region=rule.global?"Global":"eastus",paired=false,
     const price = tierMinimumUnits || rule.publishedGrant ? paidPrice : 0;
     return {
       serviceName:rule.apiService,productName:rule.product,skuName:rule.apiSku,meterName:rule.meter,
+      ...(rule.productId ? {productId:rule.productId} : {}),
       meterId:"11111111-1111-4111-8111-"+String(grants.indexOf(rule)+1).padStart(12,"0"),
       currencyCode:"USD",type:"Consumption",unitOfMeasure:rule.apiUnit,tierMinimumUnits,
       retailPrice:price,unitPrice:price,armRegionName:paired?"Global":region,isPrimaryMeterRegion:true,

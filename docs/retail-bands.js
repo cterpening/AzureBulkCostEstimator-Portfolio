@@ -97,7 +97,7 @@
 
   // https://azure.microsoft.com/en-us/pricing/details/dns/
   function dns(service, sku, unit, apiSku, meter, apiUnit, thresholds) {
-    add(service, sku, unit, "Azure DNS", "Azure DNS", apiSku, meter, apiUnit, thresholds, service==="DNS Security Policy"?"Zone 1":"Nonregional");
+    add(service, sku, unit, "Azure DNS", "Azure DNS", apiSku, meter, apiUnit, thresholds, "Nonregional");
   }
   dns("DNS", "Public queries", "million queries", "Public", "Public Queries", "1M", [1000]);
   // Microsoft prorates hosted zones daily. The monthly schedule below
@@ -112,8 +112,19 @@
         "Use one group per billing scope and zone type. For changes during the month check daily counts and use a quote."
     }));
   }
-  dns("DNS Security Policy", "Queries with rules configured", "million queries",
-    "DNS Security Policy Queries", "DNS Security Policy Queries", "1M");
+  // Billing zones must be entered explicitly. Never guess from a region.
+  // The domains API unit "1" is one published 1,000-domain monthly unit.
+  const zones=Object.freeze(["Zone 1","Zone 2","Zone 3","Zone 4"]);
+  const policy=Object.freeze({service:"DNS Security Policy",apiService:"Azure DNS",product:"Azure DNS",
+    productId:"DZH318Z0BNX0",zone:zones[0],zones});
+  offers.push(Object.freeze({...policy,sku:"Queries with rules configured",unit:"million queries",
+    apiSku:"DNS Security Policy Queries",meter:"DNS Security Policy Queries",apiUnit:"1M",
+    usageNote:"Enter millions of evaluated queries while rules are configured. Confirm the policy billing zone. Check ordinary DNS hosting separately."
+  }));
+  offers.push(Object.freeze({...policy,sku:"Full 1K domain groups (full month)",unit:"1K listed domains-month",
+    apiSku:"DNS Security Policy Domains",meter:"DNS Security Policy Domains Managed Domain",apiUnit:"1",
+    usageNote:"Enter whole groups of 1,000 domains per list held for the full month. Confirm the billing zone and count shared lists once. Obtain a quote for partial groups or hourly changes."
+  }));
   for (const type of ["Inbound", "Outbound"]) {
     dns("DNS Private Resolver", type+" endpoint", "endpoint-month",
       "Private Resolver", "Private Resolver "+type+" Endpoint", "1");

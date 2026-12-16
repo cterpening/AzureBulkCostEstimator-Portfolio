@@ -50,13 +50,14 @@
         meter("Application licenses", "licensed node-hour",
           "Use only a separate hourly software quote per pool node. Skip rights already covered by the image or subscription.")
       ]),
+    // https://learn.microsoft.com/en-us/azure/virtual-desktop/licensing
     "Virtual Desktop": guide("virtual-desktop",
-      "Price session host VM-hours once. Windows 10 and 11 on Azure use Linux compute rates. Verify licenses and external access separately. Use a quote for Windows Server or Azure Local.", [
+      "Price each Azure session host once. Windows 10 and 11 use Linux compute rates. Quote Windows Server. For Azure Local choose active vCPU-hours and check host fees separately. Verify license eligibility.", [
         meter("External access", "external user-month",
-          "Count distinct billed external users per month by access tier. Avoid charging both apps and desktops for the same user."),
+          "For enrolled external commercial access, count distinct connected users once per billing month across the tenant. Charge the first subscription accessed. Any desktop use replaces apps-only access. Exclude internal deployments and Windows Server."),
         disks,
         meter("FSLogix profile shares", "GiB-month",
-          "For Azure Files provisioned v2, count provisioned GiB once per share. Check IOPS, throughput and snapshot overflow.", "Azure Files"),
+          "Count each SMB share once. For Azure Files provisioned v2 use provisioned GiB and check IOPS, throughput and snapshots. Quote separately billed local shares.", "Azure Files"),
         transfer
       ]),
     "Dedicated Host": guide("virtual-machines/dedicated-host",
@@ -83,10 +84,11 @@
           "Use Linux VM prices for both roles. Split by size and runtime. Exclude the OpenShift license from these rates.", "Virtual Machines"),
         disks, balancing, ip, transfer
       ]),
+    // https://learn.microsoft.com/en-us/azure/azure-local/manage/vm-activate
     "Azure Local": guide("azure-local",
       "Price each host’s physical core-months at the applicable L1 or L2 fee. Check trial dates, OEM coverage and Hybrid Benefit first. Budget owned hardware separately.", [
         meter("Windows Server guest subscription", "physical core-month for Windows guests",
-          "For the optional subscription count covered host cores once after trial and benefit exclusions, regardless of guest count.")
+          "Use a quote per physical host core-month after the trial, OEM and Hybrid Benefit checks. Count each covered core once across all Windows Server guests. VM-size vCPU prices cannot verify this fee.")
       ]),
 
     // https://learn.microsoft.com/en-us/azure/redis/private-link
@@ -145,8 +147,9 @@
           "Use the average consumed backup capacity. Keep local volume snapshots within pool capacity."),
         meter("Backup restores", "GiB restored",
           "Sum backup GiB restored across all restore requests, separate from ongoing backup storage."),
+        // https://learn.microsoft.com/en-us/azure/azure-netapp-files/replication#cost-model-for-cross-region-replication
         meter("Cross-region replication", "GiB replicated",
-          "Use the destination region quote by replication frequency and the metered transfer volume. Price the target pool separately."),
+          "Confirm a supported pair. Record the source, original destination and frequency (10 minutes, hourly or daily) in the SKU. Use the original destination’s per-GiB quote. Sum this month’s initial copy, changed blocks and reverse resync once. Exclude same-region copies. Price the target pool separately and avoid duplicate bandwidth."),
         meter("Flexible throughput", "MiB/s-hour above baseline",
           "Only for Flexible pools. Sum provisioned MiB/s above 128 for each pool each hour. Apply the baseline before combining pools.")
       ], "Count capacity pools. Several volumes can share the same pool."),
@@ -154,9 +157,9 @@
     "Disk Snapshots": guide("managed-disks",
       "Use retained Standard LRS incremental snapshot GB-months from initial occupied blocks and later deltas. Price source disks and destination copies separately. Instant access restores use different terms.", [
         meter("Managed cross-region copy reads", "source snapshot read transaction",
-          "For managed cross-region copies use the billed source read count and a quote normalized per read. Exclude ordinary retention."),
-        meter("Cross-region copy bandwidth", "GB",
-          "Use the billable GB transferred for managed snapshot copies to other regions. Skip same-region retention.", "Bandwidth")
+          "Use billed source reads for managed incremental copies only. Enter a verified per-read quote. Divide a quote for 10,000 such reads by 10,000 once. Transferred GB and ordinary disk operations cannot establish the read count or rate."),
+        meter("Cross-region copy bandwidth", "GB inter-region outbound",
+          "Count outbound GB once in the source snapshot region. Confirm a different region on the same continent for retail lookup. Quote other routes. Exclude Internet allowances and same-region retention.", "Bandwidth")
       ]),
     "Elastic SAN": guide("elastic-san",
       "Choose Premium LRS or ZRS and match the redundancy for base and capacity-only units. Each base TiB includes performance. Weight GiB by active hours divided by 730 for a 730-hour monthly quote.", [

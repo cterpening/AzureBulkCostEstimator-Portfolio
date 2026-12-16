@@ -33,7 +33,9 @@ function fixture(service) {
     // Match the first source's per-network GB to the combined receiving end.
     const peer = service === "Virtual Network Peering" && i === 1;
     const usage = peer ? examples[0] * 2 : i % 101 === 100 ? 0 : base + i % 4 * 125;
-    const included = peer ? 0 : i % 5 * 25;
+    // A routed transfer is already billable GB. The Internet grant
+    // cannot be applied to these links, even on a per-GB manual quote.
+    const included = peer || ["GB inter-region outbound","GB outbound inter-VNet"].includes(meter.unit) ? 0 : i % 5 * 25;
     const price = i % 97 === 96 ? 0 : 125000 + i;
     const gross = combined ? usage : usage * quantity;
     const billed = Math.max(gross - included, 0);

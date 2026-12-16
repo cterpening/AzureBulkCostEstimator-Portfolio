@@ -135,7 +135,7 @@ def _full_inventory(new, upload, download, submit):
 def run_regions(new, upload, download, submit):
     pg = new(390)
     pg.click("#first-add")
-    assert pg.locator("#regions option").count() == 74
+    assert pg.locator("#regions option").count() == 77
     pg.fill("#region", "Saudi Arabia East")
     assert "Preview" in pg.inner_text("#location-help")
     pg.fill("#region", "China East 3")
@@ -159,11 +159,11 @@ def run_regions(new, upload, download, submit):
     source = book["Inventory"]
     assert [source[f"D{i}"].value for i in range(6, 9)] == ["eastus2", "canadacentral", "Global"]
     assert book["Review"]["E6"].value == "4 VMs | East US 2"
-    assert list(book.defined_names["RegionCodes"].destinations) == [("Regions", "$B$6:$B$79")]
+    assert list(book.defined_names["RegionCodes"].destinations) == [("Regions", "$B$6:$B$82")]
     assert any(v.type == "list" and "D6" in v and v.formula1 == "RegionCodes"
                for v in source.data_validations.dataValidation)
     region_codes = list(book["Regions"].iter_rows(min_row=6, min_col=2, max_col=5, values_only=True))
-    assert len(region_codes) == 74
+    assert len(region_codes) == 77
     assert ("uaecentral", "UAE Central", "Public", "Restricted") in region_codes
     assert ("southeastasia3", "Southeast Asia 3", "Public", "Preview") in region_codes
     book.close()

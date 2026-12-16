@@ -7,6 +7,7 @@ import openpyxl
 
 APIM = "API Management"
 GRID = "Event Grid"
+# Paste the original labels to exercise saved inventories and their linked meters.
 BASIC = "Basic v2 first unit only (quote requests above 10M/month separately)"
 STANDARD = "Standard v2 first unit only (quote requests above 50M/month separately)"
 NAMESPACE = "Standard namespace"
@@ -57,7 +58,7 @@ def _links(rows):
                 tier = row["sku"].split(" first unit")[0]
                 expected = tier + " calls (add gateway separately)"
             else:
-                expected = ""
+                expected = row["sku"].split(" first unit")[0] + " additional units"
             assert child["sku"] == expected
     assert targets == {r["id"] for r in rows if "parentService" in r}
     return len(targets)
@@ -156,6 +157,20 @@ def _mixed(new, upload, download, submit):
         "Test subscription",
         "Test basic",
     ]
+    for label in (BASIC, STANDARD):
+        old = next(r for r in saved if r["sku"] == label)
+        pg.click(f'#lines tr[data-id="{old["id"]}"] button[data-do="edit"]')
+        assert pg.input_value("#sku") == label
+        selected = pg.locator("#offer option:checked").inner_text()
+        assert selected == f"{label.split(' (quote')[0]} · {GATEWAY}"
+        assert pg.is_enabled("#vm-url")
+        pg.click("#cancel")
+    pg.click("#retail")
+    for tier in ("Basic v2", "Standard v2"):
+        offer = pg.locator("#retail-list details", has_text=f"{tier} first unit only")
+        assert "quote requests" not in offer.locator("strong").text_content()
+        assert f"under {tier} calls" in offer.text_content()
+    pg.click("#cancel")
     edited = _check_workbook(workbook, saved)
     pg.close()
 
@@ -175,7 +190,10 @@ def _mixed(new, upload, download, submit):
 
 
 def _individual(new, download, submit):
-    for service, sku, unit in [(APIM, BASIC, GATEWAY), (GRID, NAMESPACE, THROUGHPUT)]:
+    for service, sku, unit in [
+        (APIM, "Basic v2 first unit only", GATEWAY),
+        (GRID, NAMESPACE, THROUGHPUT),
+    ]:
         pg = new(390)
         pg.click("#first-add")
         pg.select_option("#service", service)
@@ -200,7 +218,14 @@ def _individual(new, download, submit):
             if not child["sku"]:
                 continue
             pg.click(f'#lines tr[data-id="{child["id"]}"] button[data-do="edit"]')
-            assert pg.is_hidden("#companions") and pg.is_disabled("#vm-url")
+            assert pg.is_hidden("#companions")
+            if child["unit"] == "additional gateway unit-hour":
+                assert pg.is_enabled("#vm-url")
+                pg.click("#lookup summary")
+                assert "Secondary Unit" in pg.inner_text("#lookup-status")
+                pg.click("#cancel")
+                continue
+            assert pg.is_disabled("#vm-url")
             pg.click("#lookup summary")
             assert pg.inner_text("#lookup-status").count("free per month") == 1
             pg.fill("#scope", "One eligible group")
@@ -210,7 +235,51 @@ def _individual(new, download, submit):
         pg.close()
 
 
+def _mixed_tiers(new, download, submit):
+    pg = new(390)
+    pg.click("#first-add")
+    pg.select_option("#service", APIM)
+    pg.fill("#region", "eastus")
+    pg.select_option("#offer", label="Premium v2 first unit only · gateway unit-hour")
+    pg.click("#companion-count")
+    choices = pg.locator("#companion-options input")
+    assert choices.count() == 1 and "Gateway requests" not in pg.inner_text("#companion-options")
+    choices.check()
+    pg.fill("#sku", "Basic classic all units")
+    assert pg.is_hidden("#companions") and choices.count() == 0
+    pg.fill("#sku", "Premium classic first unit only")
+    assert choices.count() == 1 and not choices.is_checked()
+    choices.check()
+    submit(pg)
+    rows = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert len(rows) == 2 and rows[1]["sku"] == "Premium classic additional units"
+    pg.close()
+
+    premium = "1 API Management | eastus | Premium classic first unit only | gateway unit-hour"
+    standard = (
+        "1 API Management | eastus | Standard v2 first unit only | gateway unit-hour"
+    )
+    for lines in ((premium, standard), (standard, premium)):
+        pg = new(390)
+        pg.click("#paste")
+        pg.fill("#pasted", "\n".join(lines))
+        pg.click("#extras-summary")
+        assert pg.locator("#meter-options fieldset").count() == 2
+        requests = pg.locator("#meter-options label", has_text="Gateway requests")
+        assert requests.count() == 1
+        requests.locator("input").check()
+        assert "3 Excel rows" in pg.inner_text("#sheet-size")
+        submit(pg)
+        rows = json.loads(download(pg, "#save"))["project"]["rows"]
+        assert len(rows) == 3
+        calls = next(r for r in rows if r["unit"] == "10K gateway operations")
+        assert calls["sku"] == "Standard v2 calls (add gateway separately)"
+        assert pg.evaluate("document.body.scrollWidth <= innerWidth")
+        pg.close()
+
+
 def run_capacity_offers(new, upload, download, submit):
+    _mixed_tiers(new, download, submit)
     _mixed(new, upload, download, submit)
     _individual(new, download, submit)
     print(

@@ -388,10 +388,10 @@
       const offers=PlanRetail.options(service);
       $('offer-wrap').hidden=!offers.length;
       $('offer').innerHTML='<option value="">Use the entered SKU and unit</option>'+offers.map((rule,i)=>
-        `<option value="${i}">${esc(rule.sku)} · ${esc(rule.unit)}${rule.zone?' · '+esc(rule.zone):rule.global===true?' · Global':''}${rule.thresholds?' · graduated':''}</option>`).join('');
+        `<option value="${i}">${esc(rule.sku)} · ${esc(rule.unit)}${rule.zones?' · '+esc(rule.zones.join(', ')):rule.zone?' · '+esc(rule.zone):rule.global===true?' · Global':''}${rule.thresholds?' · graduated':''}</option>`).join('');
       updateLookup();
       $('sku').placeholder=service==='Virtual Desktop' && standard?'e.g. Standard_D2s_v5':o(service,2)?'e.g. '+o(service,2):'Optional';
-      const extras=row.parentService?[]:PlanReview.choices({service,unit:key('unit')});
+      const extras=row.parentService?[]:PlanReview.choices({service,unit:key('unit'),sku:key('sku'),meterId:key('meter-id')});
       $('companions').hidden=!extras.length;
       text('companion-count','Add related charges · '+extras.length+' to check');
       const existing=new Set(project.rows.filter(r=>r.id!==row.id).map(r=>JSON.stringify([r.service,r.unit])));
@@ -406,7 +406,9 @@
       const info=globalThis.PlanChargeGuides?.[service];
       const companion=PlanReview.allComponents[row.parentService||service]?.find(c=>(c.service||row.parentService||service)===service && c.unit===key('unit'));
       const tierNote={
-        'API Management|gateway unit-hour':'Use billed first-unit hours. Add a separate request row for Basic v2 or Standard v2. Check additional gateway units.',
+        'API Management|gateway unit-hour':'Use the selected tier’s billing basis. Count included units only once. Check scale-out hours, request grants and any additional regions separately.',
+          'API Management|additional gateway unit-hour':'Sum billable extra units × hours in the region. Exclude the first unit. Check tier and hourly scale limits.',
+          'Machine Learning|endpoint node-hour':'Use billed deployment replica-hours by VM size. Exclude reserved upgrade quota, training and serverless calls.',
         'API Management|10K gateway operations':'Count individual operations within requests in groups of 10,000 before the monthly grant. Include gateway capacity on a separate row.',
         'Azure Pipelines|agent-minute':'Count billed GitHub-hosted minutes by runner size. Price parallel jobs separately and check for existing pipeline rows.',
         'Update Manager|server-month':'Divide eligible managed and connected server-days by 31. Exclude days covered by other plans.',
@@ -444,7 +446,8 @@
       $('host-os-wrap').hidden=!host;
       $('host-os').value=host?.[1]||'';
       const offers=PlanRetail.options(row.service,row.region);
-      const idx=offers.findIndex(r=>r.sku===row.sku && r.unit===row.unit);
+      const selected=PlanRetail.pricingRule(row);
+      const idx=offers.findIndex(r=>r.sku===selected?.sku && r.unit===row.unit);
       $('offer').value=idx>=0 && !row.meterId ? String(idx) : '';
       const quoteOnly=PlanRetail.quoteAdvice(row);
       text('lookup-title',quoteOnly?'Verify a quote or meter ID':desktop?'Get session host compute price':vm?'Get VM price · Linux on demand':'Get a Microsoft retail price');
@@ -457,7 +460,7 @@
         PlanRetail.checkScope(row);
         const offer=offers[idx];
         const why=row.meterId?'Exact meter ID':desktop?'Session host · hourly at Linux rate':vm?'Linux VM · hourly':
-          `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}`;
+          `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}${offer.priceUnits?' per '+qty(offer.priceUnits)+' '+offer.unit:''}`;
         const grant=offer?.usageNote || PlanRetail.allowance(offer);
         const pair=!row.meterId && offer?.regionalPair && PlannerUI.pairGuidance;
         text('lookup-status',[why+'.',grant,pair,'Open the filtered query at Microsoft and paste the fresh, complete JSON response.'].filter(Boolean).join(' '));
@@ -493,7 +496,11 @@
     $('unit').oninput=()=>{clearAmounts();invalidateRate();guidance();};
     for (const k of ['quantity','usage','rate','bands','included','resource','custom','sku','region','meter-id']) {
       $(k).oninput=()=>{
-        if (['sku','region','custom','meter-id'].includes(k)) {invalidateRate();updateLookup();}
+        if (['sku','region','custom','meter-id'].includes(k)) {
+          invalidateRate();
+          if (key('service')==='API Management' && (k==='sku'||k==='meter-id')) guidance();
+          else updateLookup();
+        }
         if (['included','quantity','usage'].includes(k)) updateLookup();
         if (k==='quantity') calculation();
         if (k==='rate'||k==='bands') {

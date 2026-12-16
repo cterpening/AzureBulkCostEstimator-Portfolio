@@ -134,7 +134,20 @@
     return row.usage===(row.usageBasis==="combined"?row.quantity:1);
   }
 
+  // The usage is billed seconds after applying the one-minute minimum
+  // to each custom graph query. Combined usage covers the given count.
+  function shortGraphQuery(row) {
+    return row.service==="Microsoft Sentinel" && row.unit==="billed graph query-second" &&
+      row.usage>0 && row.usage<60*(row.usageBasis==="combined" ? row.quantity||1 : 1);
+  }
+
   function netOnly(row) {
+    if (row.service==="Microsoft Sentinel" &&
+        ["graph build-second","billed graph query-second","GB-month analytics retention"].includes(row.unit)) return true;
+    if (row.service==="VPN Gateway" && row.unit==="GB outbound inter-VNet") return true;
+    if (row.service==="Confidential Ledger" && row.unit==="GB-month") return true;
+    if (row.service==="DNS Security Policy" && row.unit==="1K listed domains-month") return true;
+    if (row.service==="API Management" && ["gateway unit-hour","additional gateway unit-hour"].includes(row.unit)) return true;
     return row.service==="Load Balancer" && ["rule bundle-hour","rule-hour"].includes(row.unit) ||
       row.service==="Bandwidth" && row.unit==="GB inter-region outbound" ||
       row.service==="Blob Storage" && row.unit==="10K replication operations" ||
@@ -145,6 +158,9 @@
   }
   function fixedPriceMismatch(row) {
     if (row.source!=="lookup" || row.meterId) return false;
+    if (shortGraphQuery(row)) return true;
+    if (row.service==="DNS Security Policy" && row.unit==="1K listed domains-month" &&
+        row.usage!=null && !Number.isInteger(row.usage)) return true;
     if ((netOnly(row) || row.service==="Defender for Cloud" || row.service==="VPN Gateway" && ["S2S tunnel-hour","P2S connection-hour"].includes(row.unit)) && row.included) return true;
     if (row.priceUnits===31 && ["user-day","job-day"].includes(row.unit) && (row.included || row.usage!=null && (!Number.isInteger(row.usage) || row.usage<1))) return true;
     if (row.bands || fullMonth(row)) return false;
@@ -188,6 +204,7 @@
       if (rule?.fullMonth && entries.some(e=>!fullMonth(e.row))) {
         problem = first.service==="Key Vault" ? "Use one complete period per active HSM key version. Check the key creation anniversary and exclude inactive versions." :
           first.service==="DNS" ? "Use one full month per DNS zone. For changing populations verify daily counts and use a quote." :
+          first.service==="Automation" ? "Enter a constant number of non-Azure nodes registered all month. Use a quote for partial months." :
           "Use one complete period per protected IP. For variable populations use a verified quote.";
       }
       if (rule?.maxUsage && gross>BigInt(rule.maxUsage)*1_000_000n) {
@@ -541,7 +558,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, meterService, fullMonth, netOnly, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
+  const api = Object.freeze({ calculate, compare, meterService, fullMonth, netOnly, shortGraphQuery, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

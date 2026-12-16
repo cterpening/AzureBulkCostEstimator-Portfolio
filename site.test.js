@@ -25,8 +25,9 @@ test('the related-charge table counts checklist entries and resolves the billed 
   assert.ok(entries.size>0);
   assert.ok(table.includes(total+' entries across '+entries.size+' guides'));
   assert.match(entries.get('Microsoft Fabric'),/Power BI Pro · Power BI Pro licenses/);
-  assert.match(entries.get('API Management'),/\*\*Alternate\*\* · Additional gateway units/);
-  for(const name of ['Logic Apps','Azure Migrate','Site Recovery','Entra Domain Services','AI Content Understanding','Bandwidth']) {
+  assert.match(entries.get('Azure Local'),/Windows Server guest subscription/);
+  for(const name of ['API Management','Automation','Confidential Ledger','DNS Security Policy','Microsoft Sentinel','Virtual Desktop',
+      'Logic Apps','Azure Migrate','Site Recovery','Entra Domain Services','AI Content Understanding','Bandwidth']) {
     assert.ok(!entries.has(name),name);
   }
   assert.ok(!entries.has('Communication Services'));

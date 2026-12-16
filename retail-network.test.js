@@ -17,7 +17,7 @@ test("network and security identifiers are immutable offline metadata in both en
   vm.runInNewContext(readFileSync("docs/retail-network.js", "utf8"), context);
   assert.equal(JSON.stringify(context.RetailNetwork), JSON.stringify(rules));
   assert.ok(Object.isFrozen(rules));
-  assert.equal(rules.length, 72);
+  assert.equal(rules.length, 74);
   assert.equal(new Set(rules.map(r => r.service)).size, 17);
   const plannerKeys = new Set();
   const meterKeys = new Set();
@@ -26,11 +26,18 @@ test("network and security identifiers are immutable offline metadata in both en
     const { service, sku, unit, apiService, product, apiSku, meter, apiUnit } = r;
     const fields = { service, sku, unit, apiService, product, apiSku, meter, apiUnit };
     // No price, raw response, region, account or client-specific metadata.
-    if (service==="VPN Gateway") {
+    if (service==="VPN Gateway" && unit==="GB outbound inter-VNet") {
+      assert.equal(r.productId,"DZH318Z0CNCK");
+      assert.equal(r.allowedRegions.length,16);
+      assert.ok(Object.isFrozen(r.allowedRegions) && Object.isFrozen(r.regions));
+    } else if (service==="VPN Gateway") {
       assert.ok(r.regionalPair && r.productId==="DZH318Z0BNXL");
       assert.equal(r.sharedSku,unit==="gateway-hour"?undefined:"Basic");
       assert.equal(r.pairRegion,unit==="gateway-hour" && /[45]AZ$/.test(sku)?"eastus":undefined);
       assert.ok(Object.isFrozen(r.blockedRegions));
+    } else if (service==="Confidential Ledger") {
+      assert.equal(r.productId,"DZH318Z0HC1C");
+      assert.ok(Object.isFrozen(r.allowedRegions) && r.allowedRegions.length===18 && r.usageNote);
     } else if (service==="Load Balancer") {
       assert.deepEqual(r,{...fields,productId:"DZH318Z0BNXH",global:true,usageNote:r.usageNote});
       assert.ok(r.usageNote);
@@ -56,11 +63,12 @@ test("network and security identifiers are immutable offline metadata in both en
     meterKeys.add(JSON.stringify([apiService, product, apiSku, meter, apiUnit]));
     if (unit.endsWith("-hour")) assert.match(apiUnit, /^1[ /]Hour$/);
     else if (unit==="reachability analysis run") assert.equal(apiUnit,"1");
+    else if (service==="Confidential Ledger") assert.equal(apiUnit,"1 GB/Month");
     else if (service==="Key Vault") {
       assert.equal(apiUnit, unit.startsWith("10K ") ? "10K" : unit==="scheduled key rotation" ? "1 Rotation" : "1");
     }
     else {
-      assert.match(unit, /^GB( processed| peering inbound)?$/);
+      assert.match(unit, /^GB( processed| peering inbound| outbound inter-VNet)?$/);
       assert.equal(apiUnit, "1 GB");
     }
   }

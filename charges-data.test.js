@@ -43,7 +43,8 @@ test("all 29 reviewed guides load independently in the browser and Node with the
       assert.ok(Object.isFrozen(option), key);
       assert.ok(!meters.has(key) && !labels.has(label.toLowerCase()), key);
       assert.ok(label.length <= 42 && unit.length <= 48 && hint.length >= 30, key);
-      if (service) assert.equal(unit, profiles[service].unit, key);
+      if (service) assert.ok(unit===profiles[service].unit ||
+        require("./docs/plan-retail.js").options(service).some(r=>r.unit===unit), key);
       meters.add(key);
       labels.add(label.toLowerCase());
     }
@@ -122,7 +123,7 @@ test("provisioned storage, performance baselines and differential snapshots are 
   example("File Sync", [["server-month", 4, 1, 5, 1], ["GiB-month", 1, 500, 0.1]], 6500);
   example("Elastic SAN", [["GiB-month", 1, 1024, 0.1], ["GiB-month of capacity-only storage", 1, 2048, 0.05]], 20480);
   example("Disk Snapshots", [
-    ["GB-month", 1, 80 + 10, 0.05], ["source snapshot read transaction", 1, 10000, 0.0001], ["GB", 1, 10, 0.1]
+    ["GB-month", 1, 80 + 10, 0.05], ["source snapshot read transaction", 1, 10000, 0.0001], ["GB inter-region outbound", 1, 10, 0.1]
   ], 650);
   example("OneLake", [
     ["GB-month", 1, 200 - 50, 0.1], ["GB-month of cool data", 1, 50, 0.02], ["GB-month of cache", 1, 10, 0.2]

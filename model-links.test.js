@@ -75,13 +75,14 @@ test("API Management and Event Grid capacity checks stay off Consumption and Bas
   assert.equal(review.inspect(rows).linked,4);
   assert.equal(review.choices(rows[0]).length+review.choices(rows[4]).length,0);
   assert.ok(rows[2].sku.startsWith("Basic v2"));
-  assert.equal(rows[3].sku,"");
+  assert.equal(rows[3].sku,"Basic v2 additional units");
   assert.equal(retail.groups([rows[2],rows[6],rows[7]]).ready.length,0);
   const operations = [rows[2],rows[6],rows[7]].map(r=>({...r,scope:"monthly "+r.id}));
   assert.equal(retail.makeRequests(operations).meters.length,3);
   const mistake=retail.options("API Management").find(r=>r.unit===rows[2].unit && r.apiSku==="Standard v2");
   assert.equal(review.matches({service:rows[2].service,unit:rows[2].unit,row:rows[1]},{...rows[2],sku:mistake.sku}),false);
   const revised=rows.map(r=>r===rows[1]?{...r,unit:"10K API operations"}:r);
-  assert.equal(review.inspect(revised).open,2);
+  // Two retired links plus the two usage rows that lost first-unit evidence.
+  assert.equal(review.inspect(revised).open,4);
   assert.equal(review.inspect(revised).linked,2);
 });

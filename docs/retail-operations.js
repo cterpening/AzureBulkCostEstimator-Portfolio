@@ -52,18 +52,51 @@
 
   // Simplified Analytics includes ingestion. Lake ingestion and processing
   // apply only to lake-only tables. Stored GB are compressed and query scans
-  // count uncompressed GB. Use compute-hours for notebooks and custom graphs.
+  // count uncompressed GB. Notebook/Spark and graph operations use distinct
+  // hourly meters. Price each operation's elapsed seconds at its core count.
   // https://learn.microsoft.com/en-us/azure/sentinel/billing
-  const sentinel = group("Microsoft Sentinel", "Sentinel");
-  sentinel("Analytics pay-as-you-go", "GB", "Pay-as-you-go", "Pay-as-you-go Analysis", "1 GB");
+  function sentinel(sku,unit,apiSku,meter,apiUnit,options) {
+    rules.push(Object.freeze({service:"Microsoft Sentinel",sku,unit,apiService:"Sentinel",
+      product:"Sentinel",productId:"DZH318Z0CF6H",apiSku,meter,apiUnit,...options}));
+  }
+  sentinel("Analytics pay-as-you-go", "GB", "Pay-as-you-go", "Pay-as-you-go Analysis", "1 GB", {
+    usageNote:"Use billable decimal GB after benefits for simplified Analytics only. Log Analytics ingestion is included. Quote classic and commitment plans separately."
+  });
+  // Interactive Analytics retention beyond 90 days stays on the modern
+  // workspace meter. It is distinct from Data Archive and compressed lake GB.
+  // https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/cost-meters
+  // https://azure.microsoft.com/en-us/pricing/details/monitor/
+  sentinel("Analytics retention after 90 days", "GB-month analytics retention",
+    "Analytics Logs", "Analytics Logs Data Retention", "1 GB/Month", {
+      apiService:"Log Analytics",product:"Log Analytics",productId:"DZH318Z0BQD2",regionalPair:true,
+      usageNote:"Use billable GB-months of interactive Analytics retention from day 91, prorated daily in UTC. Exclude lake storage. Link existing workspace retention once. Verify legacy plans separately."
+    });
   sentinel("Data lake ingestion", "GB lake-only ingestion", "Data lake ingestion",
-    "Data lake ingestion Data Processed", "1 GB");
+    "Data lake ingestion Data Processed", "1 GB", {
+      usageNote:"Use decimal GB ingested directly into lake-only tables. Exclude Analytics data mirrored to the lake. Check processing separately."
+    });
   sentinel("Data lake processing", "GB lake-only processing", "Data processing",
-    "Data processing Data Processed", "1 GB");
+    "Data processing Data Processed", "1 GB", {
+      usageNote:"Use billable processing GB for direct lake-only ingestion after applicable benefits. Exclude mirrored Analytics records."
+    });
   sentinel("Data lake storage", "compressed GB-month", "Data lake storage",
-    "Data lake storage Data Stored", "1 GB/Month");
-  sentinel("Data lake query", "GB scanned", "Data lake query", "Data lake query Data Analyzed", "1 GB");
-  sentinel("Advanced Data Insights", "compute-hour", "Advanced Data Insights", "Advanced Data Insights", "1 Hour");
+    "Data lake storage Data Stored", "1 GB/Month", {
+      usageNote:"Count only lake-only storage or days beyond interactive retention. Divide uncompressed GB-months by six once. Check preview benefits."
+    });
+  sentinel("Data lake query", "GB scanned", "Data lake query", "Data lake query Data Analyzed", "1 GB", {
+    usageNote:"Sum uncompressed GB scanned across KQL queries and jobs. Repeated reads count again. Keep graph queries separate."
+  });
+  sentinel("Advanced Data Insights", "compute-hour", "Advanced Data Insights", "Advanced Data Insights", "1 Hour", {
+    usageNote:"Multiply notebook or Spark runtime hours by pool cores (12, 32 or 80). Include node and edge preparation here. Price graph builds and queries separately."
+  });
+  sentinel("Custom graph build", "graph build-second", "Graph", "Graph", "1 Hour", {
+    multiplier:49,priceUnits:3600,
+    usageNote:"Enter elapsed build seconds only. The lookup applies 49 vCores and converts to hours. Exclude notebook time, graph queries and free embedded experiences."
+  });
+  sentinel("Custom graph query", "billed graph query-second", "Graph", "Graph", "1 Hour", {
+    multiplier:6,priceUnits:3600,
+    usageNote:"Use at least 60 seconds per billable query before summing. Two queries of 10 and 90 seconds bill 150 seconds. The lookup applies 6 vCores and converts to hours."
+  });
 
   // Explicit Global primary offers. The Standard and Premium base fee
   // includes two instances. Extra instance-hours use a separate meter.

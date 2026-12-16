@@ -46,6 +46,25 @@
   for (const sku of ["ErGw1AZ", "ErGw2AZ", "ErGw3AZ"]) {
     express(sku, "gateway-hour", sku, sku + " Gateway", "1 Hour");
   }
+  // The VPN FAQ maps only these named sources to transfer zones.
+  // Do not infer a zone from geography or use the Internet egress grant.
+  const transferRegions={}, transferNote="Count outbound GB only on cross-region VNet-to-VNet VPN connections. Price each direction at its source. Exclude inbound, same-region, P2S, Internet and peering traffic.";
+  for (const [billingZone,codes] of [
+    ["Zone 1","westus eastus northcentralus southcentralus westeurope northeurope francecentral francesouth"],
+    ["Zone 2","eastasia southeastasia japaneast japanwest southindia westindia centralindia"],
+    ["Zone 3","brazilsouth"]
+  ]) {
+    for (const code of codes.split(" ")) transferRegions[code]=Object.freeze({billingZone,
+      usageNote:code+" uses "+billingZone+". "+transferNote});
+  }
+  group("VPN Gateway","VPN Gateway","VPN Gateway Bandwidth")(
+    "Cross-region VNet-to-VNet outbound","GB outbound inter-VNet","Standard",
+    "Standard Inter-Virtual Network Data Transfer Out","1 GB",{
+      productId:"DZH318Z0CNCK",regions:Object.freeze(transferRegions),
+      allowedRegions:Object.freeze(Object.keys(transferRegions)),usageNote:transferNote,
+      regionNote:"Use the source ARM region in the VPN pricing FAQ. "+transferNote
+    });
+
   const vpn = group("VPN Gateway", "VPN Gateway", "VPN Gateway");
   // https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/
   // A shared connection rate is usable only with a matching record for
@@ -130,8 +149,19 @@
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/confidential-ledger/
-  group("Confidential Ledger", "Azure confidential ledger", "Azure confidential ledger")(
-    "Ledger instance", "instance-hour", "Standard", "Standard Instance", "1 Hour");
+  const ledger=group("Confidential Ledger", "Azure confidential ledger", "Azure confidential ledger");
+  const ledgerLocations=Object.freeze([
+    "australiaeast","australiasoutheast","canadacentral","centralindia","eastus","germanywestcentral",
+    "italynorth","japaneast","northcentralus","northeurope","southcentralus","southeastasia",
+    "swedencentral","uaenorth","uksouth","ukwest","westeurope","westus"
+  ]);
+  const ledgerOffer={productId:"DZH318Z0HC1C",allowedRegions:ledgerLocations};
+  ledger("Ledger instance","instance-hour","Standard","Standard Instance","1 Hour",{
+    ...ledgerOffer,usageNote:"Use one instance per ledger, including all three nodes. Keep excess storage in its own row."
+  });
+  ledger("Storage above 100 GB per ledger","GB-month","Additional Storage","Additional Storage Data Stored","1 GB/Month",{
+    ...ledgerOffer,usageNote:"Subtract the included 100 GB on each ledger separately before averaging excess GB over the month. Leave included units at zero. Never pool unused capacity across ledgers."
+  });
 
   // https://azure.microsoft.com/en-us/pricing/details/key-vault/
   // check_key_vault_prices.py compares separately identified Standard,

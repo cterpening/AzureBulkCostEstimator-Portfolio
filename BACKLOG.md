@@ -16,12 +16,12 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 382 extra charges for 126 guides, with 59 quantity checks. The
+- [x] Offer 384 extra charges for 126 guides, with 59 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
   editing, export and baselines in [Chromium](check_expiry.py).
-- [x] Exercise all 135 starting meters and 382 optional charges in a
+- [x] Exercise all 135 starting meters and 384 optional charges in a
   [10,000-row browser test](check_catalog.py). Synthetic inputs produced
   the same $15,149.32 monthly total in CSV and Excel with every ID intact.
 - [x] Check mismatched currencies, usage units and billing quantities on
@@ -65,11 +65,24 @@ private inventories, credentials and price data outside the repository.
   missing or conflicting bandwidth. Verify cross-continent routes,
   cache transaction classes beyond reads and writes and other deployment
   types for linked models. Require evidence before pricing these cases.
-- [ ] Verify the [remaining related units](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit)
-  against Microsoft pricing. Prioritize API Management additional gateways,
-  Machine Learning endpoints, Sentinel retention and Virtual Desktop access.
-  Keep quote routes for unverifiable charges. Repeat the regional, quantity,
-  expiry and return checks when introducing each supported meter.
+- [x] Filter pasted lines by missing inputs, pricing details and readiness.
+  [Phone tests](check_list_usage.py) keep all source lines in the Excel file.
+  Add eight linked examples with quantities and billing guidance.
+- [x] Check [API Management](check_apim_prices.py), [managed online replicas](check_endpoint_prices.py),
+  [Sentinel](check_sentinel_prices.py), [Virtual Desktop](check_external_access_prices.py),
+  [Automation, Confidential Ledger and DNS Security Policy](check_operations_prices.py).
+  Keep registration periods, graph minima, scale-out units and zone selections explicit.
+  Record exceptions in [service coverage](SERVICE-COVERAGE.md#what-the-checks-establish).
+- [x] Verify [VPN transfer pricing](check_vpn_transfer_prices.py) from 16 named
+  source locations across three zones. Preserve source regions and hold
+  unlisted routes. Keep [snapshot bandwidth](disk-snapshots.test.js) separate
+  from Internet traffic. [NetApp replication](check_netapp_replication_prices.py)
+  remains on a volume quote while the API returns an hourly unit.
+- [ ] Verify the [11 remaining related units](SERVICE-COVERAGE.md#related-charges-without-a-matching-retail-unit).
+  Recheck snapshot copy reads and per-GiB NetApp replication evidence.
+  Keep physical-core, software license and provider charges on quotes unless
+  the exact product, unit, region and applicable terms can be verified.
+  Repeat the regional, quantity, expiry and return checks for new meters.
 - [ ] Verify additional scenarios for each guide, including regional
   restrictions, commitments and licenses. Distinguish user confirmation
   from automatic checks before describing the whole estimate as complete.
@@ -84,12 +97,12 @@ private inventories, credentials and price data outside the repository.
   [pooled zones](check_dns_zones.py), [managed nodes](check_managed_nodes.py)
   and [hourly charges](check_account_hours.py). Record pricing exceptions
   and regional gaps in [service coverage](SERVICE-COVERAGE.md#what-the-checks-establish).
-- [x] Match 1,597 SKU and unit combinations for 124 guides plus VM
+- [x] Match 1,723 SKU and unit combinations across 126 guides and VM
   compute on seven guides. Support exact retail IDs, private requests, bulk
   selection, nine-decimal prices and evidence in Excel and CSV. See
   [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
 - [x] [Select SKUs before downloading Excel](check_list_offers.py). Test
-  all 1,597 [unit and SKU choices](plan-sheet.test.js), apply one to
+  all 1,723 [unit and SKU choices](plan-sheet.test.js), apply one to
   10,000 matching lines and preserve original text, IDs and exceptions.
 - [x] [Keep noncommercial clouds out of retail requests](check_bulk_regions.py).
   Price a 71-region plan with 60 synthetic public rates and 11 manual
@@ -112,7 +125,7 @@ private inventories, credentials and price data outside the repository.
   exclusions. Paste 2,000 Azure Files shares on mobile. Verify that 8,000
   linked charge rows bring the total to 10,000 IDs and only five retail
   requests. [Check quoting instructions](check_quote_help.py) for the four
-  starting units without a built-in match. Verify 1,597 offers and one
+  starting units without a built-in match. Verify 1,723 offers and one
   exact meter ID over repeated Excel and CSV returns in [Chromium](check_evidence.py).
 - [x] [Review several pasted prices together](check_retail.py). Keep each
   response with its query and entry time across pages, searches and retries.
@@ -326,7 +339,7 @@ Blob Storage
 
   Passed in [Chromium](check_usage.py) and [10,000 reordered rows](usage-answers.test.js).
   A missing or unconfirmed count also requires a choice for ambiguous readings.
-  The [mixed inventory](check_catalog.py) exercises both bases for all 517 meters.
+  The [mixed inventory](check_catalog.py) exercises both bases for all 519 meters.
 
 - [x] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each
@@ -335,7 +348,7 @@ Blob Storage
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
 
-  Verified all 382 decisions in [model tests](plan-review.test.js), including
+  Verified all 384 decisions in [model tests](plan-review.test.js), including
   changed or missing targets. [Browser tests](check_reviews.py) cover shared
   links, bulk exclusions, per-row drafts, reports and repeated imports.
   The [10,000-row review workbook](review-workbook.test.js) includes 50,000

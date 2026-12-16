@@ -178,7 +178,7 @@ console.log(JSON.stringify({ok,paired,held,failures}));
 def verify():
     rates, codes = tables()
     offers, locations = _node("""console.log(JSON.stringify([
-        require('./docs/retail-network.js').filter(r=>["VPN Gateway","Virtual Network Manager","Route Server","Virtual Network Peering"].includes(r.service)),
+        require('./docs/retail-network.js').filter(r=>r.product!=="VPN Gateway Bandwidth" && ["VPN Gateway","Virtual Network Manager","Route Server","Virtual Network Peering"].includes(r.service)),
         require('./docs/plan-regions.js').entries.filter(r=>r.cloud==="Public")
     ]))""")
     if len(offers) != 23 or len(locations) != 60:

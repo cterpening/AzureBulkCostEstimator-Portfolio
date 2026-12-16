@@ -16,7 +16,7 @@ test("integration selectors are read-only, price-free and tied to distinct guide
   assert.deepEqual(JSON.parse(JSON.stringify(browser.RetailIntegration)), rules);
   assert.ok(Object.isFrozen(rules));
   const alternatives = new Set([
-    "API Management|gateway unit-hour", "Event Hubs|processing unit-hour", "Event Hubs|capacity unit-hour",
+    "API Management|additional gateway unit-hour", "API Management|gateway unit-hour", "Event Hubs|processing unit-hour", "Event Hubs|capacity unit-hour",
     "Service Bus|messaging unit-hour", "Relay|listener-hour"
   ]);
   const meters = new Set(), inputs = new Set();
@@ -29,6 +29,7 @@ test("integration selectors are read-only, price-free and tied to distinct guide
     if (r.zone) fields.push("zone");
     if (r.productId) fields.push("productId");
     if (r.usageNote) fields.push("usageNote");
+    if (r.siblingUnit) fields.push("siblingUnit");
     if (r.blockedRegions) fields.push("blockedRegions");
     assert.deepEqual(Object.keys(r).sort(), fields.sort());
     assert.ok(Object.isFrozen(r));
@@ -143,17 +144,17 @@ test("Service Bus alternatives and Relay hours never supply a Standard fee or tr
 });
 
 test("v2 first gateway and Event Hubs capacity cannot stand in for the guide defaults", () => {
-  const gateway = forService("API Management");
+  const gateway = forService("API Management").filter(r=>r.apiSku.endsWith(" v2") && r.unit==="gateway unit-hour");
   assert.equal(gateway.length,3);
   assert.deepEqual(gateway.map(r=>r.meter),["Basic v2 Unit","Standard v2 Unit","Premium v2 Unit"]);
   for (const rule of gateway) {
-    assert.match(rule.sku,/first unit only/);
+    assert.equal(rule.sku,rule.apiSku+" first unit only");
     assert.equal(rule.unit,"gateway unit-hour");
     assert.equal(rule.apiUnit,"1 Hour");
     assert.throws(() => read(rule,{...offer(rule),meterName:rule.apiSku+" Secondary Unit"}));
   }
-  assert.match(gateway[0].sku,/10M/);
-  assert.match(gateway[1].sku,/50M/);
+  assert.match(gateway[0].usageNote,/Basic v2 calls/);
+  assert.match(gateway[1].usageNote,/Standard v2 calls/);
   const hubs = forService("Event Hubs");
   assert.equal(hubs.find(r=>r.unit==="processing unit-hour").meter,"Premium Processing Unit");
   assert.equal(hubs.find(r=>r.unit==="capacity unit-hour").meter,"Dedicated Capacity Unit");

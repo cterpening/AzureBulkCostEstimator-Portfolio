@@ -66,16 +66,29 @@
     "Basic","Basic Runtime","1 Minute",grant(500,accounts,global));
   offer("Automation","Process automation watchers","watcher-hour","Automation","Process Automation",
     "Basic","Watcher","1 Hour",grant(744,accounts,global));
-  // Non-Azure nodes are prorated hourly. A monthly average alone cannot
-  // establish the eligible number of registered nodes.
+  // Partial registrations are prorated hourly. A monthly average cannot
+  // establish which nodes qualify, so the grant is for full months only.
+  offer("Automation","Non-Azure nodes (full month)","registered node-month","Automation",
+    "Configuration Management","Non-Azure","Non-Azure Node","1/Month",grant(5,accounts,{
+      global:true,fullMonth:true,productId:"DZH318Z0BQF4",
+      usageNote:"Legacy State Configuration only. Check eligibility before retirement on 30 September 2027. Count only non-Azure nodes registered for the entire month. Use one month each, in a single eligible subscription group. The first five apply once. Quote hourly changes, excluded plans and Azure Machine Configuration separately."
+    }));
 
   // https://azure.microsoft.com/en-us/pricing/details/api-management/
   // Do not reuse the subscription grant for gateways on a dedicated tier.
+  // A pricing table alone cannot prove the excess rate. Exclude
+  // locations without the matching paid tier in the retail API.
+  const apiCalls={productId:"DZH318Z0BQCM"};
+  const missingCalls=["saudiarabiaeast","southeastasia3"];
   offer("API Management","Consumption","10K API operations","API Management","API Management",
-    "Consumption","Consumption Calls","10K",grant(100,"Consumption operations in one subscription"));
+    "Consumption","Consumption Calls","10K",grant(100,"Consumption operations in one subscription",
+      {...apiCalls,blockedRegions:Object.freeze([...missingCalls,"brazilsoutheast"])}));
   for (const [tier, packs] of [["Basic v2",1000],["Standard v2",5000]]) {
     offer("API Management",tier+" calls (add gateway separately)","10K gateway operations",
-      "API Management","API Management",tier,tier+" Calls","10K",grant(packs,"requests for one "+tier+" service"));
+      "API Management","API Management",tier,tier+" Calls","10K",grant(packs,"requests for one "+tier+" service",{
+        ...apiCalls,blockedRegions:Object.freeze([...missingCalls,"israelcentral","mexicocentral","taiwannorth",
+          "belgiumcentral","italynorth","spaincentral","swedencentral",...(tier==="Standard v2"?["chilecentral"]:[])])
+      }));
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/event-grid/

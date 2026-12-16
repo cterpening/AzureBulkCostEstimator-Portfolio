@@ -42,6 +42,14 @@
             <option value="storage">NetApp hot and cool capacity</option>
             <option value="cassandra">Cassandra nodes and backups</option>
             <option value="database">DocumentDB with high availability</option>
+            <option value="endpoint">ML training and online replicas</option>
+            <option value="gateway">API Management scale and requests</option>
+            <option value="sentinel">Sentinel retention and custom graphs</option>
+            <option value="ledger">Ledger storage above the allowance</option>
+            <option value="policy">DNS policy and domain lists</option>
+            <option value="nodes">Automation across two accounts</option>
+            <option value="desktop">Virtual Desktop and external access</option>
+            <option value="fleet">5,000 VMs and disks across five regions</option>
             <option value="bulk">10,000 Service Bus rows</option>
           </select>
         </label>
@@ -78,8 +86,15 @@
         </div>
         <div class="bar review-bar"><strong id="match-count" role="status"></strong>
           <label class="inline"><input id="unmatched" type="checkbox">Only unresolved</label></div>
-        <div id="list-search-wrap" hidden>
-          <label>Find lines<input id="list-search" type="search" placeholder="Service, region, SKU, unit or #42" maxlength="128" autocomplete="off"></label>
+        <div id="list-search-wrap">
+          <div class="list-progress"><strong id="list-ready" role="status"></strong>
+            <progress id="list-progress" aria-labelledby="list-ready"></progress>
+            <small>A line can need several fixes. Verify prices and related charges after import.</small>
+          </div>
+          <div class="form-grid">
+            <label>Show lines<select id="list-step"></select></label>
+            <label>Find lines<input id="list-search" type="search" placeholder="Service, region, SKU, unit or #42" maxlength="128" autocomplete="off"></label>
+          </div>
           <small id="list-hits" role="status"></small>
         </div>
         <small id="match-guide">Review flagged counts before setting usage. Choose a region and SKU first when known. Use Custom meter to keep a name and fill its unit later, or finish unresolved lines in Excel.</small>
@@ -227,7 +242,43 @@
       else list.delete(label);
       sizePreview();
     };
-    const findLines=$('list-search');
+    const findLines=$('list-search'), step=$('list-step');
+    const filters={
+      all:'All lines', count:'Billing count', region:'Missing region', unit:'Missing unit',
+      usage:'Missing usage', pricing:'SKU, group or quote', ready:'Ready for lookup'
+    };
+    let reviewLines=[];
+    // Check the same local input rules as a retail request. This never
+    // contacts Microsoft or assumes that a SKU is available in a region.
+    function lineChecks(i,pending) {
+      if (pending) return {};
+      const {row}=resolved(i);
+      const issues={count:!row.quantity,region:!row.region,unit:!row.unit,usage:row.usage===null};
+      if (row.region && row.unit) {
+        try {
+          PlanRetail.request(row);
+          PlanRetail.checkScope(row);
+        } catch(e) {
+          issues.pricing=e.message;
+        }
+      }
+      issues.ready=!Object.values(issues).some(Boolean);
+      return issues;
+    }
+    function refreshSteps(indexes,pending) {
+      reviewLines=indexes.map(i=>lineChecks(i,pending(i)));
+      const selected=step.value;
+      const counts={all:indexes.length};
+      step.innerHTML=Object.entries(filters).map(([id,label])=>{
+        if (id!=='all') counts[id]=reviewLines.reduce((n,r)=>n+Number(!!r[id]),0);
+        return `<option value="${id}">${label} · ${qty(counts[id])}</option>`;
+      }).join('');
+      step.value=selected||'all';
+      $('list-progress').max=counts.all;
+      $('list-progress').value=counts.ready;
+      text('list-ready',`${qty(counts.ready)} of ${qty(counts.all)} pasted ${counts.all===1?'line':'lines'} ready for a rate lookup`);
+    }
+    step.onchange=()=>{page=0;$('unmatched').checked=false;showMatches(true);};
     findLines.oninput=()=>{page=0;showMatches(true);};
     findLines.onkeydown=e=>{
       if (e.key==='Enter') {
@@ -253,10 +304,11 @@
       const indexes=rows.map((_,i)=>i);
       const unknown=indexes.filter(pending);
       const query=findLines.value.trim().toLowerCase();
-      $('list-search-wrap').hidden=rows.length<=size && !query;
+      if (!searchOnly) refreshSteps(indexes,pending);
+      const mode=step.value, filtered=mode!=='all';
       const batch=unknown.filter(i=>!matches[i].ambiguous);
       const canUndo=Array.from(choices.values()).some(c=>c.batch);
-      $('custom-batch').hidden=!!query || (batch.length<2 && !canUndo);
+      $('custom-batch').hidden=!!query || filtered || (batch.length<2 && !canUndo);
       text('custom-batch',canUndo?'Undo bulk custom meters':`Keep ${qty(batch.length)} lines as custom meters`);
       click('custom-batch',()=>{
         if (canUndo) {
@@ -276,7 +328,7 @@
       for(const m of matches) if (m.reading) batches.set(m.reading,(batches.get(m.reading)||0)+1);
       for(const m of matches) if (m.offer) batches.set(m.offer,(batches.get(m.offer)||0)+1);
       for(const m of matches) if (m.confirmed) batches.set(m.confirmed,(batches.get(m.confirmed)||0)+1);
-      const candidates=filter.checked?unknown:indexes;
+      const candidates=filter.checked?unknown:filtered?indexes.filter(i=>reviewLines[i][mode]):indexes;
       const words=query.split(/\s+/);
       const visible=query?candidates.filter(i=>{
         const {original,number}=matches[i];
@@ -284,8 +336,8 @@
         const label=[original,row.service,row.region,row.sku,row.unit,row.scope].join(' ').toLowerCase();
         return words.every(word=>/^#\d+$/.test(word)?word==='#'+number:label.includes(word));
       }):candidates;
-      text('list-hits',query?(visible.length?qty(visible.length)+(visible.length===1?' match':' matches'):'No matching lines')+
-        '. Search only changes the preview. Batch actions, Excel and Add to plan use the full list.':'');
+      text('list-hits',query||filtered?(visible.length?qty(visible.length)+(visible.length===1?' match':' matches'):'No matching lines')+
+        '. Filters only change the preview. Batch actions, Excel and Add to plan use the full list.':'');
       page=Math.max(0,Math.min(page,Math.ceil(visible.length/size)-1));
       const first=page*size;
       $('match-pages').hidden=visible.length<=size;
@@ -303,7 +355,7 @@
         const suggested=workspace?PlanImport.workspaceChoices:suggestions;
         const choicesForRow=[...new Set([...suggested,...services])];
         if (!pending(i) && !choicesForRow.includes(row.service)) choicesForRow.unshift(row.service);
-        const repeated=!query && !ambiguous && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
+        const repeated=!query && !filtered && !ambiguous && pending(i) && unknown.some(j=>i!==j && matchKey(i)===matchKey(j));
         const detail=workspace?'Which workspace is this? Choose the matching service and check its billing unit.':
           ambiguous?'Choose the billable service. '+(candidates||type):
           indexed?'Azure resource identified. Check the meter for '+(candidates||type)+'.':
@@ -313,6 +365,7 @@
           <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(choicesForRow,pending(i)?'':row.service)}</select>
           <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${needsUnit?'—':esc(row.unit)}</div>
           ${pending(i)||check?`<small class="${workspace?'workspace-help':'meter-help'}">${esc(pending(i)?detail:check)}</small>`:''}
+          ${mode==='pricing'?`<small class="meter-help">${esc(reviewLines[i].pricing)}</small>`:''}
           ${offered?`<div class="list-sku"><strong>${esc(row.sku)}</strong>
             <button type="button" class="text-button" data-clear-offer="${i}" aria-label="Clear SKU for line ${number}">Clear SKU</button>
             ${batchSize>1?`<button type="button" class="text-button" data-undo-batch="${i}">Undo batch (${qty(batchSize)})</button>`:''}</div>`:
@@ -557,7 +610,7 @@
       const list=$('match-list');
       (list.querySelector(`[data-index="${i}"]`) || list.querySelector('select') || findLines).focus({preventScroll:true});
     };
-    $('unmatched').onchange=()=>{page=0;showMatches();};
+    $('unmatched').onchange=()=>{page=0;step.value='all';showMatches(true);};
     click('match-prev',()=>{page--;showMatches();$('match-count').scrollIntoView({block:'nearest'});});
     click('match-next',()=>{page++;showMatches();$('match-count').scrollIntoView({block:'nearest'});});
     function review() {
@@ -570,6 +623,8 @@
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
       findLines.value='';
+      step.value='all';
+      $('unmatched').checked=false;
       text('list-offer-note','');
       $('paste-example').hidden=!table || !!$('pasted').value.trim();
       $('find-types').hidden=table;
@@ -701,6 +756,55 @@
         extras:['DocumentDB','General purpose storage'],
         hint:'Three primary shards and three billed standbys give 6 nodes. Confirm 720 hours each. At 512 GiB per node, enter 6 storage quantities of 512 GiB-months each. Check regional replicas separately.'
       },
+      endpoint:{
+        lines:'2 Machine Learning | eastus | Standard_D2s_v5 | node-hour\n3 Machine Learning | eastus | Standard_D2ds_v5 | endpoint node-hour',
+        readings:[80,720], confirmHosts:2,
+        links:[['Online endpoint compute',1]],
+        hint:'Confirm two training VMs running 80 hours each. Three separate replicas stay allocated for 720 hours each, including idle time. Count 160 training and 2,160 endpoint hours. Check quota, disks, storage and telemetry separately.'
+      },
+      gateway:{
+        lines:'1 API Management | eastus | Standard v2 first unit only | gateway unit-hour\n2 API Management | eastus | Standard v2 additional units | additional gateway unit-hour\n1 API Management | eastus | Standard v2 calls (add gateway separately) | 10K gateway operations | | Example API',
+        readings:[720,120,5400],
+        links:[['Additional gateway units',1],['Gateway requests',2]],
+        hint:'One Standard v2 service runs all month with two extra units for 120 hours each. Enter 54 million total operations as 5,400 packs. Apply the 50 million allowance once for this service, leaving 400 paid packs.'
+      },
+      sentinel:{
+        lines:'1 Microsoft Sentinel | eastus | Analytics pay-as-you-go | GB\n1 Microsoft Sentinel | eastus | Analytics retention after 90 days | GB-month analytics retention\n1 Microsoft Sentinel | eastus | Custom graph build | graph build-second\n1 Microsoft Sentinel | eastus | Custom graph query | billed graph query-second',
+        readings:[240,80,600,150],
+        links:[['Extended analytics retention',1],['Custom graph build',2],['Custom graph query',3]],
+        hint:'Simplified Analytics covers 240 billable GB including workspace ingestion. An older 80 GB stays online for a full month beyond day 90. A ten-minute build uses 600 seconds. Two queries lasting 20 and 90 seconds bill 60 + 90 seconds. The lookup applies the core counts.'
+      },
+      ledger:{
+        lines:'1 Confidential Ledger | eastus | Ledger instance | instance-hour\n1 Confidential Ledger | eastus | Storage above 100 GB per ledger | GB-month',
+        readings:[720,35],
+        links:[['Additional ledger storage',1]],
+        hint:'One three-node ledger holds 135 GB for a 30-day month. Enter 720 instance-hours and 35 GB-months above its included 100 GB. Check each ledger separately.'
+      },
+      policy:{
+        lines:'1 DNS Security Policy | Zone 2 | Queries with rules configured | million queries\n1 DNS Security Policy | Zone 2 | Full 1K domain groups (full month) | 1K listed domains-month',
+        readings:[2.5,4],
+        links:[['Domain lists',1]],
+        hint:'Use the verified billing zone for the policy. This example has 2.5 million evaluated queries and a list of 4,000 domains for the full month. Enter four groups. Check shared lists and ordinary zone hosting separately.'
+      },
+      nodes:{
+        lines:'1 Automation | Global | Process automation | job minute | | Example jobs\n4 Automation | Global | Non-Azure nodes (full month) | registered node-month | | Example subscription\n3 Automation | Global | Non-Azure nodes (full month) | registered node-month | | Example subscription',
+        readings:[760,1,1],
+        links:[['Non-Azure configuration nodes',1,2]],
+        hint:'One eligible subscription has 760 job minutes and seven full-month legacy configuration nodes across two accounts. The job and node grants apply separately. Check the subscription qualifies before counting only 260 paid minutes and two paid nodes.'
+      },
+      desktop:{
+        lines:'4 Virtual Desktop | eastus | Windows 11 Standard_D2s_v5 | VM-hour\n60 Virtual Desktop | eastus | External users, desktops + apps | external user-month',
+        readings:[180,1], confirmHosts:4,
+        links:[['External access',1]],
+        hint:'Confirm four Azure session hosts running 180 hours each. Sixty unique external users connect to desktops this month. Count each once, including anyone who also used apps. Confirm eligibility and check disks and profiles separately.'
+      },
+      fleet:{
+        lines:()=>Array(1000).fill(['eastus','westeurope','japaneast','uksouth','australiaeast'].map(region=>
+          `1 VMs | ${region} | Standard_D2s_v5 | hour\n1 Managed Disks | ${region} | P10 LRS | disk-month`).join('\n')).join('\n'),
+        readings:[720,1,176,1,720,1,176,1,720,1],all:true,
+        links:[['Managed disks',1]],pairs:true,
+        hint:'Each region has 1,000 VMs and one P10 disk per VM. West Europe and UK South VMs run 176 hours each. The others run 720. Disks remain provisioned all month. Link each disk once and check licensing, backup, monitoring and traffic separately. Ten retail queries cover all 10,000 rows.'
+      },
       bulk:{
         lines:()=>('1 Service Bus | eastus | Standard operations | million operations | | Example traffic\n').repeat(10000).trimEnd(),
         readings:[1],all:true,
@@ -713,10 +817,14 @@
     function buildList() {
       const list=PlanSheet.build(draft,choices,selected,id,$('list-region').value.trim());
       if (!example?.applied || !example.links || example.lines!==$('pasted').value ||
-          list.rows.length!==example.readings.length ||
-          !list.rows.every((r,i)=>draft.matches[i].example && r.usage===example.readings[i] &&
+          list.rows.length!==draft.rows.length ||
+          !list.rows.every((r,i)=>draft.matches[i].example && r.usage===example.readings[i%example.readings.length] &&
             r.usageBasis!=='combined' && ['quantity','service','sku','region','unit','scope'].every(k=>r[k]===draft.rows[i][k]))) return list;
-      const decisions=example.links.map(([label,...indices])=>{
+      // Only the built-in fleet has an explicit VM/disk relationship
+      // for every pair. Never infer links by adjacency on pasted input.
+      const decisions=example.pairs ? Array.from({length:list.rows.length/2},(_,i)=>({
+        id:list.rows[2*i].id,label:'Managed disks',link:list.rows[2*i+1].id
+      })) : example.links.map(([label,...indices])=>{
         const targets=indices.map(i=>list.rows[i].id);
         return {id:list.rows[0].id,label,...(targets.length===1?{link:targets[0]}:{links:targets})};
       });
@@ -731,7 +839,7 @@
       if (item.extras) selected.set(item.extras[0],new Set(item.extras.slice(1)));
       $('pasted').value=lines;
       text('example-hint',item.hint);
-      text('example-usage',item.confirmRecovery?'Confirm 1 group, apply usage and link charges':
+      text('example-usage',item.confirmHosts?`Confirm ${item.confirmHosts} VMs, apply usage and link charges`:item.confirmRecovery?'Confirm 1 group, apply usage and link charges':
         item.links?'Apply fictional usage and link charges':item.confirmPolicies?'Confirm 3 policies and apply fictional usage':'Apply fictional usage');
       review();
       $('pasted').focus();
@@ -743,6 +851,11 @@
         // of an example in the user's inventory.
         const next={...draft,matches:draft.matches.map(m=>({...m}))};
         let count=0;
+        if (example.confirmHosts) {
+          const {row,inputCount,confirmedCount}=resolved(0);
+          if (!['Machine Learning','Virtual Desktop'].includes(row.service) || inputCount!==example.confirmHosts) throw Error('Check the VM count before setting usage.');
+          if (!confirmedCount) PlanSheet.confirmCounts(next,choices,fallbackRegion,0);
+        }
         if (example.confirmRecovery) {
           const {row,inputCount,confirmedCount}=resolved(0);
           if (row.service!=='Site Recovery' || row.unit!=='instance-month' || inputCount!==1) throw Error('Review the changed replication group before setting usage.');
@@ -831,7 +944,21 @@
   text('type-count',qty(PlanSheet.typeCount));
   click('paste',paste);
   click('paste-more',paste);
-  if(location.hash==='#sheet') paste();
+  function openExample(name) {
+    paste();
+    const menu=$('example-kind');
+    // A link can select a bundled example only. Applying usage and
+    // importing the draft remain explicit choices in the dialog.
+    if (!Array.from(menu.options).some(o=>o.value===name)) return;
+    menu.value=name;
+    $('try-list').click();
+    $('example-guide').scrollIntoView({block:'center'});
+    ($('example-usage').hidden?$('list-excel'):$('example-usage')).focus({preventScroll:true});
+  }
+  click('try-fleet',()=>openExample('fleet'));
+  const shortcut=/^#sheet\/([a-z]+)$/.exec(location.hash);
+  if(shortcut) openExample(shortcut[1]);
+  else if(location.hash==='#sheet') paste();
   const drop=$('drop');
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('dragging');};
   drop.ondragleave=()=>drop.classList.remove('dragging');

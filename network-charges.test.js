@@ -52,6 +52,50 @@ test("combining billing models or standalone and secured firewalls requires a re
   }
 });
 
+test("VPN outbound pricing preserves 16 explicit source regions across three billing zones",()=>{
+  const service="VPN Gateway", label="Inter-VNet transfer", sku="Cross-region VNet-to-VNet outbound";
+  const unit="GB outbound inter-VNet", now=Date.UTC(2026,9,1);
+  const sources=[
+    ["westus","eastus","northcentralus","southcentralus","westeurope","northeurope","francecentral","francesouth"],
+    ["eastasia","southeastasia","japaneast","japanwest","southindia","westindia","centralindia"],
+    ["brazilsouth"]
+  ];
+  const rows=[], expected=[];
+  for (const [i,regions] of sources.entries()) {
+    const zone="Zone "+(i+1), price=(i+1)/10;
+    const item={serviceName:service,productName:"VPN Gateway Bandwidth",productId:"DZH318Z0CNCK",skuName:"Standard",
+      meterName:"Standard Inter-Virtual Network Data Transfer Out",armRegionName:zone,unitOfMeasure:"1 GB",
+      meterId:"00000000-0000-4000-b000-00000000000"+i,isPrimaryMeterRegion:true,
+      currencyCode:"USD",type:"Consumption",tierMinimumUnits:0,retailPrice:price,unitPrice:price,
+      effectiveStartDate:"2026-01-01T00:00:00Z"};
+    for (const region of regions) {
+      const owner=line("base",service,"VpnGw2AZ","gateway-hour",720,region);
+      const [parent,created]=review.apply([owner],[{id:owner.id,label,add:region}]);
+      assert.deepEqual([created.region,created.unit,created.sku],[region,unit,sku]);
+      const row={...created,usage:100,quantity:2,usageBasis:"combined"};
+      const read=patch=>retail.read(row,JSON.stringify({BillingCurrency:"USD",CustomerEntityType:"Retail",
+        CustomerEntityId:"Default",Items:[{...item,...patch}],Count:1,NextPageLink:null}),now);
+      assert.ok(new URL(retail.url(retail.request(row))).searchParams.get("$filter").includes("armRegionName eq '"+zone+"'"));
+      assert.throws(()=>read({armRegionName:region}));
+      assert.throws(()=>read({armRegionName:"US Gov Zone 1"}));
+      assert.throws(()=>read({meterName:"Standard Data Transfer Out"}));
+      assert.throws(()=>retail.checkScope({...row,included:100}));
+      const priced={...row,...read({})};
+      assert.equal(review.inspect([parent,priced],now).linked,0); // quantity changed since the draft
+      const linked=review.apply([parent,priced],[{id:owner.id,label,link:region}],now);
+      assert.equal(review.inspect(linked,now).linked,1);
+      assert.equal(review.inspect([linked[0],{...priced,region:"westus3"}],now).linked,0);
+      rows.push(priced);
+      expected.push((i+1)*1000);
+    }
+  }
+  const restored=files.open(files.save(project(rows)),now).project;
+  assert.deepEqual(model.calculate(restored).rows.map(r=>r.cost),expected);
+  for (const region of ["westus3","eastus2","canadacentral","Zone 1","Global","usgovtexas"]) {
+    assert.throws(()=>retail.request({service,sku,unit,region}));
+  }
+});
+
 test("a VPN connection needs the selected gateway, location and matching shared primary",()=>{
   const row=line("gateway","VPN Gateway","VpnGw1AZ","S2S tunnel-hour",20,"eastus");
   const record={

@@ -25,7 +25,7 @@ const globalOnly = retail.rules.find(r => r.global === true && !r.thresholds);
 const projectRow = (r = regional, i = 0) => ({
   id: "input-" + i, name: "Private resource " + i, origin: "List line " + (i + 1),
   region: r.zone || (r.global === true ? "Global" : "eastus"), sku: r.sku, service: r.service,
-  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.fullMonth ? 1 : r.thresholds || model.netOnly(r) || (r.priceUnits===31 && r.unit!=="server-day") || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 3 : 3.25,
+  unit: r.unit, quantity: r.fullMonth ? 6 : 2, usage: r.unit==="billed graph query-second" ? 60 : r.fullMonth ? 1 : r.thresholds || model.netOnly(r) || (r.priceUnits===31 && r.unit!=="server-day") || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 3 : 3.25,
   included: r.fullMonth || r.thresholds || model.netOnly(r) || (r.priceUnits===31 && r.unit!=="server-day") || r.sharedSku || ["Functions","Defender for Cloud"].includes(r.service) ? 0 : 0.5,
   ...(r.thresholds ? {scope:"group-"+i} : {}), rate: null, source: "missing"
 });
@@ -33,9 +33,10 @@ const projectRow = (r = regional, i = 0) => ({
 function item(r = regional, i = 0) {
   return {
     serviceName: r.apiService, productName: r.product, skuName: r.apiSku,
+    ...(r.apiService==="Virtual Machines" ? {serviceFamily:"Compute"} : {}),
     ...(r.productId ? {productId:r.productId,armSkuName:r.armSkuName} : {}),
     meterName: r.meter, unitOfMeasure: r.apiUnit, meterId: guid(i),
-    isPrimaryMeterRegion: true, armRegionName: r.zone === "Nonregional" ? "" : r.zone || (r.global === true ? "Global" : "eastus"),
+    isPrimaryMeterRegion: true, armRegionName: r.zone === "Nonregional" ? "" : r.regions?.eastus?.billingZone || r.zone || (r.global === true ? "Global" : "eastus"),
     effectiveStartDate: iso(now - day), retailPrice: 0.25, unitPrice: 0.25,
     tierMinimumUnits: 0, currencyCode: "USD", type: "Consumption"
   };
@@ -80,7 +81,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.equal(uri.searchParams.get("meterRegion"), r.regionalPair || r.primaryProduct ? null : "'primary'");
     const filter = uri.searchParams.get("$filter");
     for (const [field, value] of Object.entries({
-      armRegionName: r.zone === "Nonregional" ? "" : rows[i].region, priceType: "Consumption", serviceName: r.apiService,
+      armRegionName: r.zone === "Nonregional" ? "" : r.regions?.eastus?.billingZone || rows[i].region, priceType: "Consumption", serviceName: r.apiService,
       productName: r.product, skuName: r.apiSku, meterName: r.meter
     })) assert.ok(filter.includes(`${field} eq '${value.replaceAll("'", "''")}'`), filter);
     const initial = r.freeMeter || r.freeFirst && !r.publishedGrant ? 0 : 0.25;
@@ -113,7 +114,7 @@ test("every curated selector crosses the Node helper and standalone browser in b
     assert.equal(row.source, "lookup");
     assert.equal(row.checkedAt, checkedAt);
     const free = rules[i].freeFirst ? rules[i].thresholds[0] : 0;
-    const billed = Math.max(6-free,0);
+    const billed = Math.max((row.unit==="billed graph query-second"?120:6)-free,0);
     assert.equal(row.billed, billed);
     assert.equal(row.rate, free || rules[i].freeMeter ? 0 : 0.25 * multiplier);
     assert.equal(row.priceUnits,rules[i].priceUnits);

@@ -58,7 +58,7 @@
     try {
       retail.request(row);
       retail.checkScope(row);
-      const rule = !row.meterId && retail.options(row.service,row.region).find(r => r.sku === row.sku && r.unit === row.unit);
+      const rule = !row.meterId && retail.pricingRule(row);
       if (row.primaryRegion && (!rule?.regionalPair || row.primaryRegion!==(rule.pairRegion||"Global") ||
           row.primaryRegion===row.region)) return false;
       if (row.priceUnits !== rule?.priceUnits) return false;

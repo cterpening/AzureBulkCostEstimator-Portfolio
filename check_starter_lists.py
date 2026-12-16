@@ -59,11 +59,20 @@ def run_starter_lists(new, upload, download, submit):
         ("workflow", [720, 2520, 500, 120, 51000]),
         ("documents", [1, 1, 3, 1, 0.5]),
         ("domain", [720, 720, 340]),
+        ("endpoint", [80, 720]),
+        ("gateway", [720, 120, 5400]),
+        ("sentinel", [240, 80, 600, 150]),
+        ("ledger", [720, 35]),
+        ("policy", [2.5, 4]),
+        ("nodes", [760, 1, 1]),
+        ("desktop", [180, 1]),
     ]:
         _use(pg, key, len(readings))
         example = _rows(pg, download)
         assert [r["Monthly usage"] for r in example] == readings
         linked = {"workflow": [1, 2, 3], "documents": [1, 2, 3, 4], "domain": [1, 2], "recovery": [1, 2, 3]}
+        if key in {"endpoint", "gateway", "sentinel", "ledger", "policy", "nodes", "desktop"}:
+            linked[key] = list(range(1, len(readings)))
         if key in linked:
             checks = json.loads(example[0]["Related decisions"])
             actual = [t["link"] for c in checks for t in c.get("links", [c])]
@@ -152,4 +161,38 @@ def run_starter_lists(new, upload, download, submit):
     pg.click("#retail")
     assert pg.locator("#retail-list details").count() == 1
     pg.close()
-    print("All guided examples kept prices blank. The largest kept 10,000 Excel IDs and one query.")
+    pg = new(390)
+    pg.click("#try-fleet")
+    assert pg.is_visible("#example-usage") and pg.inner_text("#list-ready").startswith("0 of 10,000")
+    assert pg.evaluate("modal.scrollWidth <= modal.clientWidth")
+    pg.close()
+
+    pg = new(390, fragment="#sheet/fleet")
+    assert pg.input_value("#example-kind") == "fleet"
+    assert pg.inner_text("#sheet-size").startswith("10,000 Excel rows")
+    assert pg.inner_text("#list-ready").startswith("0 of 10,000")
+    pg.press("#example-usage", "Enter")
+    assert pg.inner_text("#list-ready").startswith("10,000 of 10,000")
+    pg.select_option("#list-step", "ready")
+    pg.fill("#list-search", "Australiaeast #10000")
+    assert pg.locator(".match-line").count() == 1
+    rows = _rows(pg, download, read_only=True)
+    ids = [r["Planner row ID"] for r in rows]
+    assert len(rows) == len(set(ids)) == 10000
+    for i in range(0, len(rows), 2):
+        vm, disk = rows[i:i+2]
+        assert vm["Region"] == disk["Region"]
+        assert vm["Monthly usage"] == (176 if vm["Region"] in {"westeurope", "uksouth"} else 720)
+        assert disk["SKU"] == "P10 LRS" and disk["Monthly usage"] == 1
+        decision, = json.loads(vm["Related decisions"])
+        assert decision["label"] == "Managed disks" and decision["link"] == ids[i+1]
+    submit(pg)
+    saved = json.loads(download(pg, "#save"))["project"]["rows"]
+    assert [r["id"] for r in saved] == ids and all(r["rate"] is None for r in saved)
+    assert pg.evaluate("PlanReview.inspect(PlannerUI.current().rows).linked") == 5000
+    pg.click("#retail")
+    meters = json.loads(download(pg, "#retail-requests"))["meters"]
+    assert len(meters) == len({(r["region"], r["service"]) for r in meters}) == 10
+    assert all(set(r) == {"region", "service", "sku", "unit"} for r in meters)
+    pg.close()
+    print("Examples retained blank prices. The 10,000-line fleet kept 5,000 disk links and ten queries.")

@@ -159,7 +159,7 @@ def run_companions(new, upload, download, submit):
       }))""")
     assert len(catalog) == 135
     checks = _select_all(pg, catalog, submit)
-    assert len(checks) >= 135 + 382
+    assert len(checks) >= 135 + 384
     _pending(pg, len(checks), len(catalog))
     assert pg.inner_text("#monthly") == "$135.00"
     rows = _saved(pg, download)
@@ -181,8 +181,11 @@ def run_companions(new, upload, download, submit):
                     "rule-hour": "Standard additional rules only",
                     "GB processed": "Standard",
                 }[unit]
+            same_source = service == parent or (
+                parent == "Disk Snapshots" and service == "Bandwidth" and unit == "GB inter-region outbound"
+            )
             assert row["region"] == (
-                "Global" if global_recording or balancer else "eastus" if service == parent else ""
+                "Global" if global_recording or balancer else "eastus" if same_source else ""
             )
             assert row["name"] == f"{label} · {parent}"
 

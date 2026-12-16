@@ -159,6 +159,12 @@ dialog #retail-filters label {margin:0 0 4px}
 :is(#list-offer-picker,#list-usage-picker,#list-count-picker) select {max-width:100%;min-width:0;text-overflow:ellipsis}
 :is(#list-offer-picker,#list-usage-picker,#list-count-picker) small {display:block;margin:4px 0 10px}
 @media(max-width:580px){#list-usage-picker .form-grid {grid-template-columns:minmax(0,1fr)}}
+#list-search-wrap .form-grid {grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:12px;margin:10px 0}
+#list-search-wrap label {min-width:0}
+.list-progress {padding:10px 12px;border-radius:9px;background:#edf4ff;color:#224b82;font-size:14px}
+.list-progress progress {display:block;width:100%;height:10px;accent-color:var(--blue);margin:5px 0}
+.list-progress small {display:block;font-size:12px;line-height:1.4}
+@media(max-width:580px) {#list-search-wrap .form-grid {grid-template-columns:1fr;gap:8px}}
 #list-hits:not(:empty) {display:block;margin:6px 0 10px;color:#224b82}
 #list-offer-note:not(:empty) {display:block;margin:8px 0;color:#224b82}
 .match-line.needs-choice {background:#fff6e3}

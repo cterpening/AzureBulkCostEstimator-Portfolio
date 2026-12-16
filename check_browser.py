@@ -14,6 +14,7 @@ from check_ai_language import run_ai_language
 from check_allowances import run_allowances
 from check_alternate_units import run_alternate_units
 from check_analytics_usage import run_analytics_usage
+from check_apim import run_apim
 from check_avd import run_avd
 from check_bandwidth import run_bandwidth
 from check_bulk_offers import run_bulk_offers
@@ -30,8 +31,10 @@ from check_devops import run_devops
 from check_dns_zones import run_dns_zones
 from check_domain_services import run_domain_services
 from check_edge_windows import run_edge_windows
+from check_endpoints import run_endpoints
 from check_evidence import run_evidence, run_repricing
 from check_expiry import run_expiry
+from check_external_access import run_external_access
 from check_fabric import run_fabric
 from check_focus_inventory import run_focus_inventory
 from check_foundry import run_foundry
@@ -46,6 +49,7 @@ from check_messaging import run_messaging
 from check_messaging_base import run_messaging_base
 from check_network_charges import run_network_charges
 from check_offer_search import run_file_shares, run_offer_search
+from check_operations import run_operations
 from check_overlap import run_overlap
 from check_price_search import run_price_search
 from check_quote_editor import run_quote_editor
@@ -57,6 +61,7 @@ from check_retail import run_retail
 from check_reviews import run_reviews
 from check_row_grants import run_row_grants
 from check_schedule_return import run_schedule_return
+from check_sentinel import run_sentinel
 from check_sheet import run_sheet
 from check_split_links import run_split_links
 from check_starter_lists import run_starter_lists
@@ -74,12 +79,12 @@ with sync_playwright() as p:
     errors = []
     network = []
 
-    def new(width=1280):
+    def new(width=1280, fragment=""):
         pg = browser.new_page(accept_downloads=True, viewport={"width": width, "height": 900})
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.on("console", lambda m: errors.append(m.text[:150]) if m.type == "error" else None)
         pg.set_default_timeout(15000)
-        pg.goto(root)
+        pg.goto(root + fragment)
         pg.on("request", lambda r: network.append(r.url))
         return pg
 
@@ -109,6 +114,11 @@ with sync_playwright() as p:
         return buffer.getvalue().encode()
 
     run_repricing(new, upload, download, submit)
+    run_endpoints(new, upload, download, submit)
+    run_operations(new, upload, download, submit)
+    run_apim(new, upload, download, submit)
+    run_external_access(new, upload, download, submit)
+    run_sentinel(new, upload, download, submit)
     run_time_prices(new, upload, download, submit)
     run_starter_lists(new, upload, download, submit)
     run_analytics_usage(new, upload, download, submit)

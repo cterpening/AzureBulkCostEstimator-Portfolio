@@ -18,7 +18,7 @@ const draft = (rule, id, usage, scope="March A") => ({
   id, name:id, quantity:1, usage, included:0, source:"missing", rate:null, scope
 });
 function item(rule, minimum, rate) {
-  return {serviceName:rule.apiService, productName:rule.product, skuName:rule.apiSku, meterName:rule.meter,
+  return {serviceName:rule.apiService, productName:rule.product, ...(rule.productId?{productId:rule.productId}:{}), skuName:rule.apiSku, meterName:rule.meter,
     unitOfMeasure:rule.apiUnit, meterId:"11111111-1111-4111-8111-000000000001", type:"Consumption",
     currencyCode:"USD", isPrimaryMeterRegion:true, armRegionName:rule.global?"Global":"eastus",
     tierMinimumUnits:minimum, effectiveStartDate:checked, retailPrice:rate, unitPrice:rate};

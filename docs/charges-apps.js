@@ -29,7 +29,7 @@
     "Machine Learning": guide("machine-learning",
       "Quote one training node-hour at its underlying VM rate. Include allocated idle hours. There is no additional Machine Learning fee for that VM. Check shared resources and network costs separately.", [
         meter("Online endpoint compute", "endpoint node-hour",
-          "Only for separate VM-backed deployments. Sum allocated replica hours per VM size. Exclude training nodes and serverless model calls."),
+          "For managed online deployments, sum allocated replica-hours by ARM size, including idle time. Exclude unused upgrade quota, training and serverless calls. Count the VM only once."),
         meter("Training data and artifacts", "GB-month",
           "Use average stored GB by access tier and redundancy. Exclude any shared storage already priced and check operations separately.", "Blob Storage"),
         meter("Image registry", "day",

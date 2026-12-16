@@ -31,7 +31,7 @@ const expected = owners.flatMap(owner => (parts[owner.service] || []).map(meter 
 
 test("every starting guide exposes only its own pending checks and each accepts an explicit exclusion", () => {
   assert.equal(owners.length, 135);
-  assert.equal(expected.length, 382);
+  assert.equal(expected.length, 384);
   const initial = review.inspect(owners);
   assert.equal(initial.open, expected.length);
   assert.equal(initial.total, initial.open);
@@ -115,7 +115,7 @@ function domainSku(parent,service,unit) {
 test("each optional charge can link to an exact existing meter, with no new quantity or duplicate cost", () => {
   const targets = expected.map(({id, label, service, unit}, i) => {
     const balancer=domainSku(owners.find(r=>r.id===id).service,service,unit);
-    const sameRegion=["Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra","DDoS Protection"].includes(service) ||
+    const sameRegion=["Disk Snapshots","Cosmos DB","DocumentDB","Managed Instance for Apache Cassandra","DDoS Protection","Microsoft Sentinel","Confidential Ledger","DNS Security Policy"].includes(service) ||
       unit==="GB inter-region outbound";
     return row("target-" + i, service, {
       unit, sku:balancer || (label==="Access reviewers"?"P2":"Example"),
@@ -155,7 +155,8 @@ test("draft creation preserves every charge's service and unit without copying c
     const calls=service==="Communication Services";
     const domain=domainSku(owner.service,service,unit);
     const global=domain || calls && ["mixed recording minute","recorded participant-minute","caption minute"].includes(unit);
-    assert.equal(target.region, global?"Global":service === owner.service ? owner.region : "");
+    const sameSource=service===owner.service || (owner.service==="Disk Snapshots" && service==="Bandwidth");
+    assert.equal(target.region, global?"Global":sameSource ? owner.region : "");
     const sku=calls && ({"recorded participant-minute":"Unmixed audio","caption minute":"Closed captions",
       "chat message sent":"Basic chat messages","email sent":"Email sends","MB of email data":"Email transfer"})[unit];
     assert.equal(target.sku, expected[index].label === "Access reviewers" ? "P2" : domain||sku||"");

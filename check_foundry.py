@@ -23,12 +23,12 @@ CPU = _hosted(911, "Hosted vCPU Usage", 0.125)
 MEMORY = _hosted(912, "Hosted Memory Usage", 0.0325)
 
 
-def _reversed_inventory(data):
+def _reversed_inventory(data, count=10_000):
     # Simulate sorting the editable inventory before sending it back.
     source = openpyxl.load_workbook(BytesIO(data), read_only=True)
     rows = list(source["Inventory"].values)
     source.close()
-    assert len(rows) == 10_005
+    assert len(rows) == count + 5
     outgoing = openpyxl.Workbook(write_only=True)
     sheet = outgoing.create_sheet("Inventory")
     for row in rows[:5]:

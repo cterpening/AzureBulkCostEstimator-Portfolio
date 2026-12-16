@@ -7,6 +7,47 @@
     rules.push(Object.freeze({service, sku, unit, apiService, product, apiSku, meter, apiUnit, ...location}));
   }
 
+  // https://learn.microsoft.com/azure/machine-learning/reference-managed-online-endpoints-vm-sku-list
+  // https://azure.microsoft.com/pricing/details/machine-learning/
+  // Only managed online endpoint sizes reconciled with Linux PAYG offers.
+  // ARM sizes, API SKU labels and meter names are not interchangeable.
+  // Legacy NCv2/v3 and NDv2 hardware is excluded despite appearing on lists.
+  const unverifiedEndpointRegions=Object.freeze(["saudiarabiaeast","southeastasia3"]);
+  const endpointNote="Use actual allocated managed endpoint replica-hours, including idle time. Confirm capacity and SKU availability. Exclude unused upgrade quota, training and serverless calls. Count each underlying VM once.";
+  function endpoint(family, productId, sizes, template, style="label", label=s=>s.replaceAll("_"," ")) {
+    const product=family.endsWith("Linux") ? family : "Virtual Machines "+family+" Series";
+    for (const n of sizes) {
+      const size=template.replace("#",n), armSkuName="Standard_"+size;
+      const apiSku=style==="arm"?armSkuName:label(size);
+      const meter=style==="shared"?apiSku+"/"+apiSku.replace("a ","as "):label(size);
+      add("Machine Learning",armSkuName,"endpoint node-hour","Virtual Machines",product,apiSku,meter,"1 Hour",
+        {productId,armSkuName,blockedRegions:unverifiedEndpointRegions,usageNote:endpointNote});
+    }
+  }
+  const sizes=[2,4,8,16,32,48,64], large=[...sizes,96], memory=[2,4,8,16,20,32,48,64,96], local=[8,16,32,48,64,80];
+  endpoint("Dadsv5","DZH318Z08W2R",large,"D#ads_v5","arm");
+  // Dasv4, DSv2 and ESv3 returned only secondary records. Do not
+  // substitute a similar unsuffixed VM, even if it shares the price.
+  endpoint("Dav4","DZH318Z0CM2B",large,"D#a_v4","shared");
+  endpoint("Ddsv5","DZH318Z08MC6",large,"D#ds_v5","arm");
+  endpoint("Ddv4","DZH318Z0D1L2",[64],"D#d_v4");
+  endpoint("Ddv5","DZH318Z08MC2",large,"D#d_v5","arm");
+  endpoint("Ebdsv5","DZH318Z09LQP",sizes,"E#bds_v5","arm");
+  endpoint("Edsv5","DZH318Z096SN",memory,"E#ds_v5");
+  endpoint("Edv5","DZH318Z08M9R",memory,"E#d_v5","arm");
+  endpoint("FSv2","DZH318Z0BQ4X",[...sizes,72],"F#s_v2");
+  endpoint("FX","DZH318Z08Q75",[4,12,24,36,48],"FX#mds","arm");
+  endpoint("Lasv3 Series Linux","DZH318Z08NR9",local,"L#as_v3","arm");
+  endpoint("LSv2","DZH318Z0BQM3",local,"L#s_v2");
+  endpoint("Lsv3","DZH318Z08NR7",local,"L#s_v3","arm");
+  endpoint("MSv2","DZH318Z0BX5L",["208ms","208s","416ms","416s"],"M#_v2");
+  endpoint("NCads A100 v4 Series Linux","DZH318Z09TGJ",[24,48,96],"NC#ads_A100_v4","arm",s=>s);
+  endpoint("NCadsH100v5","DZH318Z0F8W2",["40ads","80adis"],"NC#_H100_v5","label",s=>s.replaceAll("_",""));
+  // The two smaller T4 sizes have a space before T4 in both API labels.
+  endpoint("NCasT4 v3","DZH318Z0DF49",[4,8],"NC#as_T4_v3");
+  endpoint("NCasT4 v3","DZH318Z0DF49",[16,64],"NC#as_T4_v3","label",s=>s.replace("_T4_v","T4 v"));
+  endpoint("NVadsA10v5","DZH318Z09JCN",["6ads","12ads","18ads","36ads","36adms","72ads"],"NV#_A10_v5","arm");
+
   // https://azure.microsoft.com/en-us/pricing/details/site-recovery/
   // Regional copies are nonprimary. Count the monthly average of daily
   // billable instances. The initial 31 days apply individually to each VM.

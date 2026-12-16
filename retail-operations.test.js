@@ -21,7 +21,7 @@ test("operations selectors are frozen, offline and match an actual starting or o
   assert.deepEqual(JSON.parse(JSON.stringify(browser.RetailOperations)), rules);
   assert.equal(rules, globalThis.RetailOperations);
   assert.ok(Object.isFrozen(rules));
-  assert.equal(rules.length, 31);
+  assert.equal(rules.length, 34);
   assert.equal(new Set(rules.map(r => r.service)).size, 7);
   const keys = new Set(), apiKeys = new Set();
   for (const rule of rules) {
@@ -36,13 +36,25 @@ test("operations selectors are frozen, offline and match an actual starting or o
     assert.ok(profiles[service].unit === unit || components[service]?.some(c => !c.service && c.unit === unit),
       `${service} / ${unit}`);
     if (service === "Bastion") fields.global = true;
+    if (service === "Microsoft Sentinel") {
+      const retention=unit==="GB-month analytics retention";
+      fields.productId=retention?"DZH318Z0BQD2":"DZH318Z0CF6H";
+      if (retention) fields.regionalPair=true;
+      if (meter==="Graph") {
+        fields.multiplier=unit==="graph build-second"?49:6;
+        fields.priceUnits=3600;
+      }
+      assert.ok(rule.usageNote.length>40);
+      fields.usageNote=rule.usageNote;
+    }
     assert.deepEqual(rule, fields);
     keys.add(JSON.stringify([service, sku, unit]));
     // Different workspace guides can reference the same underlying meter.
     apiKeys.add(JSON.stringify([service, apiService, product, apiSku, meter]));
   }
   assert.equal(keys.size, rules.length);
-  assert.equal(apiKeys.size, rules.length);
+  // Build and query seconds share the Graph meter at distinct core counts.
+  assert.equal(apiKeys.size, rules.length-1);
 });
 
 test("Prometheus ingestion and query samples are separate 10-million packs", () => {
@@ -106,7 +118,9 @@ test("simplified Sentinel and data lake storage, processing, scans and compute u
     ["Data lake processing", "GB lake-only processing", "Data processing Data Processed", "1 GB"],
     ["Data lake storage", "compressed GB-month", "Data lake storage Data Stored", "1 GB/Month"],
     ["Data lake query", "GB scanned", "Data lake query Data Analyzed", "1 GB"],
-    ["Advanced Data Insights", "compute-hour", "Advanced Data Insights", "1 Hour"]
+    ["Advanced Data Insights", "compute-hour", "Advanced Data Insights", "1 Hour"],
+    ["Custom graph build", "graph build-second", "Graph", "1 Hour"],
+    ["Custom graph query", "billed graph query-second", "Graph", "1 Hour"]
   ];
   for (const [sku, unit, meter, apiUnit] of meters) {
     const rule = offer(p.name, sku, unit);
@@ -114,6 +128,11 @@ test("simplified Sentinel and data lake storage, processing, scans and compute u
     assert.equal(rule.meter, meter);
     assert.equal(rule.apiUnit, apiUnit);
   }
+  const retained=offer(p.name,"Analytics retention after 90 days","GB-month analytics retention");
+  assert.equal(retained.apiService,"Log Analytics");
+  assert.equal(retained.apiSku,"Analytics Logs");
+  assert.equal(retained.meter,"Analytics Logs Data Retention");
+  assert.equal(retained.apiUnit,"1 GB/Month");
 });
 
 test("Bastion prices the host and any units above the included pair independently", () => {
@@ -140,16 +159,19 @@ test("Bastion prices the host and any units above the included pair independentl
 test("operations quotes apply in billed units and preserve usage, counts and row allowances", () => {
   const retail = require("./docs/plan-retail.js");
   const checkedAt = "2026-01-01T12:00:00Z", now = Date.parse(checkedAt);
-  const inputs = rules.map(({service, sku, unit, global}, index) => ({
+  // Net-only Sentinel retention and graph time have their own billing cases.
+  const flat=rules.filter(r=>!r.priceUnits && r.unit!=="GB-month analytics retention");
+  const inputs = flat.map(({service, sku, unit, global}, index) => ({
     id: "row-" + index, name: service, service, sku, unit,
     region: global ? "Global" : "eastus",
     quantity: 4, usage: 12, usageBasis: "combined", included: 3,
     source: "missing", rate: null
   }));
-  const results = rules.map((rule, i) => {
+  const results = flat.map((rule, i) => {
     const request = retail.request(inputs[i]);
     const sample = {
       serviceName: rule.apiService, productName: rule.product, skuName: rule.apiSku,
+      ...(rule.productId?{productId:rule.productId}:{}),
       meterName: rule.meter, unitOfMeasure: rule.apiUnit,
       armRegionName: request.region,
       type: "Consumption", currencyCode: "USD", isPrimaryMeterRegion: true,
@@ -167,7 +189,7 @@ test("operations quotes apply in billed units and preserve usage, counts and row
     return select(sample);
   });
   const preview = retail.preview(inputs, {kind: retail.resultsKind, results}, now);
-  assert.equal(preview.matched.length, rules.length);
+  assert.equal(preview.matched.length, flat.length);
   const rows = retail.apply(inputs, preview.matched, now);
   const estimate = model.calculate({name:"Fictional exercise", budget:null, rows});
   for (const [i, row] of estimate.rows.entries()) {
