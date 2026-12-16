@@ -27,7 +27,7 @@ test("the same API runs as a CommonJS module and a standalone browser script", (
   assert.equal(globalThis.PlanModel, model);
   const browser = {};
   vm.runInNewContext(fs.readFileSync(require.resolve("./docs/plan-model.js"), "utf8"), browser);
-  assert.deepEqual(Object.keys(browser.PlanModel).sort(), ["calculate", "compare", "expiry", "holdPrice", "reviewPrices", "validateRow"]);
+  assert.deepEqual(Object.keys(browser.PlanModel).sort(), ["calculate", "compare", "decimalText", "expiry", "holdPrice", "meterId", "numericSyntax", "reviewPrices", "validateRow"]);
   const plan = project([item()], 2.3);
   assert.equal(JSON.stringify(browser.PlanModel.calculate(plan)), JSON.stringify(calculate(plan)));
   assert.equal(browser.PlanModel.compare(plan, plan).delta, 0);
@@ -214,6 +214,18 @@ test("draft quantity or usage stays null and each incomplete row counts once", (
   assert.equal(comparison.changes[0].delta, null);
 });
 
+test('nine decimal rate precision is exact at both sides of the half-cent threshold',()=>{
+  const price=1e-9;
+  const amounts=[4999999.999999,5000000,5000000.000001];
+  const rows=amounts.map((usage,i)=>item({id:String(i),rate:price,quantity:1,usage,included:0}));
+  const result=calculate(project(rows));
+  assert.deepEqual(result.rows.map(r=>r.cost),[0,1,1]);
+  assert.equal(result.total,2);
+  assert.equal(result.annual,24);
+  assert.throws(()=>validateRow(item({usage:1e-7})),/6 decimal/);
+  assert.throws(()=>validateRow(item({rate:1e-10})),/9 decimal/);
+});
+
 test("drafts still require explicit nulls and validation of other fields", () => {
   for (const fields of [
     { quantity: undefined, usage: null }, { quantity: null, usage: undefined },
@@ -224,10 +236,11 @@ test("drafts still require explicit nulls and validation of other fields", () =>
 });
 
 test("price provenance and numeric fields are validated even for a row with no usage", () => {
-  const invalid = [NaN, Infinity, -Infinity, -1, "1", true, undefined, 1e-7, 0.0000011];
+  const invalid = [NaN, Infinity, -Infinity, -1, "1", true, undefined, 1e-10, 0.0000000011];
   for (const [field, max] of Object.entries({
     quantity: 1_000_000, usage: 1_000_000_000, included: 1_000_000_000, rate: 1_000_000
   })) {
+    if (field !== 'rate') assert.throws(() => validateRow(item({[field]:1e-7})));
     for (const value of [...invalid, max + 1]) {
       assert.throws(() => validateRow(item({ usage: 0, [field]: value })));
     }

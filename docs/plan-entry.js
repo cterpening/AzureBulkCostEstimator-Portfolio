@@ -1,7 +1,7 @@
 (()=>{
   'use strict';
   const {$,esc,qty,money,click,text,options,id,dialog,error,toast,commitRows,current,issues} = PlannerUI;
-  const {services,query,readQuote}=PlanServices;
+  const {services}=PlanServices;
   const o = (key,value) => Object.hasOwn(services,key)?services[key][value]:services['Custom meter'][value];
   const numeric = k=>$(k).value===''?null:$(k).valueAsNumber;
   const key = k=>$(k).value.trim();
@@ -15,7 +15,7 @@
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
-    let {source, checkedAt, validUntil, previousRate}=row;
+    let {source, checkedAt, validUntil, previousRate, matchedMeter}=row;
     let quoteTimer;
     dialog(original&&!copy?'Edit charge':'Add a resource',`
       <div class="form-grid">
@@ -26,6 +26,10 @@
         <label>SKU or tier<input id="sku" maxlength="80" value="${esc(row.sku)}"></label>
         <datalist id="regions">${options(['eastus','eastus2','westus2','centralus','northeurope','westeurope','uksouth','canadacentral','australiaeast','southeastasia','Global'])}</datalist>
       </div>
+      <label id="offer-wrap" hidden>Microsoft retail offer
+        <select id="offer"></select>
+        <small>Choosing another unit clears usage and allowances. Verify the offer before pricing.</small>
+      </label>
       <div class="help-box"><strong>What to enter</strong><p id="tip"></p><p id="caution"></p><a id="service-help" target="_blank" rel="noopener noreferrer" hidden></a></div>
       <div class="form-grid">
         <label><span id="q-label">Quantity</span>${numericBox('quantity',row.quantity,1,1,1e6)}</label>
@@ -48,15 +52,18 @@
       <div class="form-grid three">
         <label>Billing unit<input id="unit" placeholder="Required for a price" maxlength="48" value="${esc(row.unit)}"></label>
         <label>Included per row${numericBox('included',row.included)}</label>
-        <label>USD per unit${numericBox('rate',row.rate,'0.000001',0,1000000)}</label>
+        <label>USD per unit${numericBox('rate',row.rate,'0.000000001',0,1000000)}</label>
       </div>
       <small id="price-note" role="status"></small>
       <small>Use your price sheet or check the <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Azure Pricing Calculator</a>. Match the rate to the billing unit above.</small>
-      <details id="lookup"><summary>Get VM price · Linux on demand</summary>
-        <p>Enter the exact ARM region and size above. Open the filtered query at Microsoft and copy the complete response here. Only the region and VM size are sent when you open the link.</p>
+      <details id="lookup"><summary id="lookup-title"></summary>
+        <p id="lookup-help"></p>
+        <label>Retail meter ID (optional)<input id="meter-id" maxlength="36" value="${esc(row.meterId)}" placeholder="Microsoft meter GUID"></label>
+        <small>With an ID, use the exact service, SKU name and unit from the API. Only region and meter ID go into that query.</small>
+        <p id="lookup-status"></p>
         <button type="button" class="text-button" id="vm-url">Open Microsoft price query ↗</button>
         <textarea id="json-rate" aria-label="Microsoft response" placeholder="Paste the JSON response" maxlength="262144"></textarea>
-        <label>Or choose a local compute.json<input type="file" accept=".json,application/json" id="rate-file"></label>
+        <label>Or choose a price response file<input type="file" accept=".json,application/json" id="rate-file"></label>
         <button type="button" class="btn" id="apply-price">Check and apply price</button>
       </details>
       <div class="preview-box" id="preview" role="status"></div>
@@ -78,7 +85,8 @@
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=numeric('rate');
-      return {id:row.id,service:charge,name:key('resource')||charge,region:key('region'),sku:key('sku'),
+      return {id:row.id,service:charge,meterId:key('meter-id')||undefined,
+        matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,name:key('resource')||charge,region:key('region'),sku:key('sku'),
         quantity:numeric('quantity'),usage:numeric('usage'),unit:key('unit'),included:numeric('included')??0,
         rate,source:rate===null?'missing':source==='missing'?'manual':source,
         checkedAt:rate===null?undefined:checkedAt,validUntil:rate===null?undefined:validUntil,
@@ -90,13 +98,13 @@
         const [checked]=PlanModel.reviewPrices({rows:[get()]}).rows;
         if (checked.previousRate) {
           previousRate=checked.previousRate;
-          $('rate').value='';source='missing';checkedAt=validUntil=undefined;
+          $('rate').value='';source='missing';matchedMeter=checkedAt=validUntil=undefined;
         }
       }
       const prior=previousRate;
-      const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date'};
+      const why={meter:'Billing details changed',expired:'The price is outside its validity window',undated:'The price has no lookup date',imported:'Lookup copied from a spreadsheet'};
       text('price-note',prior?`${why[prior.reason]}. Previous ${prior.source} price of $${qty(prior.rate)} is excluded. Check the meter and enter a current price.`:
-        checkedAt?`${source==='lookup'?'Lookup':'Price entered'} · ${checkedAt}`:'');
+        checkedAt?`${source==='lookup'?'Lookup':'Price entered'} · ${checkedAt}${matchedMeter?' · Meter '+matchedMeter:''}`:'');
       $('price-note').classList.toggle('issues',!!prior);
       try {
         const r=PlanModel.calculate({name:'Preview',budget:null,rows:[get()]}).rows[0];
@@ -106,9 +114,9 @@
     }
     function invalidateRate() {
       if(numeric('rate')!==null) {
-        previousRate=PlanModel.holdPrice({rate:numeric('rate'),source,checkedAt},'meter').previousRate;
+        previousRate=PlanModel.holdPrice({rate:numeric('rate'),source,checkedAt,matchedMeter,validUntil},'meter').previousRate;
       }
-      $('rate').value='';source='missing';checkedAt=validUntil=undefined;
+      $('rate').value='';source='missing';matchedMeter=checkedAt=validUntil=undefined;
       $('json-rate').value=''; $('rate-file').value='';
     }
     const methods={runtime:['Hours per day','Active days',8,22],daily:['Units per day','Days per month',1,30],
@@ -138,7 +146,11 @@
         link.textContent='Microsoft guidance for '+service+' ↗';
       }
       $('custom-wrap').hidden=service!=='Custom meter';
-      $('lookup').hidden=service!=='Virtual Machines' || key('unit')!=='hour';
+      const offers=PlanRetail.options(service);
+      $('offer-wrap').hidden=!offers.length;
+      $('offer').innerHTML='<option value="">Use the entered SKU and unit</option>'+offers.map((rule,i)=>
+        `<option value="${i}">${esc(rule.sku)} · ${esc(rule.unit)}${rule.global===true?' · Global':''}</option>`).join('');
+      updateLookup();
       $('sku').placeholder=o(service,2)?'e.g. '+o(service,2):'Optional';
       text('q-label',guide.quantity);
       text('u-label',guide.usage+' / month');
@@ -167,22 +179,54 @@
     click('apply-usage',()=>{ $('usage').value=calculated;preview(); });
     $('service').onchange=()=>{
       $('unit').value=key('service')==='Custom meter'?'':o(key('service'),0);
-      $('sku').value='';$('usage').value='';$('included').value=0;
+      $('sku').value='';$('meter-id').value='';$('usage').value='';$('included').value=0;
       invalidateRate();guidance();
     };
+    function updateLookup() {
+      const row=get(),vm=PlanRetail.linux(row)&&!row.meterId;
+      const offers=PlanRetail.options(row.service);
+      const idx=offers.findIndex(r=>r.sku===row.sku && r.unit===row.unit);
+      $('offer').value=idx>=0 && !row.meterId ? String(idx) : '';
+      text('lookup-title',vm?'Get VM price · Linux on demand':'Get a Microsoft retail price');
+      text('lookup-help',vm?
+        'Only use this for Linux on-demand compute. Check licenses and additional charges separately.':
+        'Choose a supported retail offer or enter a meter ID below. Check the region and SKU against your deployment.');
+      try {
+        PlanRetail.request(row);
+        const offer=offers[idx];
+        const why=row.meterId?'Exact meter ID':vm?'Linux VM · hourly':
+          `${offer.product} · ${offer.meter} · ${offer.apiUnit}${offer.multiplier?' × '+qty(offer.multiplier):''}`;
+        text('lookup-status',`${why}. Open the filtered query at Microsoft and paste the fresh, complete JSON response.`);
+        $('vm-url').disabled=false;
+      } catch(e) {
+        text('lookup-status',e.message);
+        $('vm-url').disabled=true;
+      }
+    }
+    $('offer').onchange=()=>{
+      if (!key('offer')) return;
+      const rule=PlanRetail.options(key('service'))[Number(key('offer'))];
+      if (rule.unit!==key('unit')) { $('usage').value='';$('included').value=0; }
+      invalidateRate();
+      $('sku').value=rule.sku;
+      $('unit').value=rule.unit;
+      $('meter-id').value='';
+      guidance();
+      $('lookup').open=true;
+    };
     $('unit').oninput=()=>{invalidateRate();guidance();};
-    for (const k of ['quantity','usage','rate','included','resource','custom','sku','region']) {
+    for (const k of ['quantity','usage','rate','included','resource','custom','sku','region','meter-id']) {
       $(k).oninput=()=>{
-        if (k==='sku'||k==='region'||k==='custom') invalidateRate();
+        if (['sku','region','custom','meter-id'].includes(k)) {invalidateRate();updateLookup();}
         if (k==='rate') {
-          source='manual';previousRate=validUntil=undefined;
+          source='manual';matchedMeter=previousRate=validUntil=undefined;
           checkedAt=numeric('rate')===null?undefined:new Date().toISOString();
         }
         preview();
       };
     }
     click('vm-url',()=>{
-      try { error();window.open(query(key('region'),key('sku')),'_blank','noopener,noreferrer'); }
+      try { error();window.open(PlanRetail.url(PlanRetail.request(get())),'_blank','noopener,noreferrer'); }
       catch(e) {error(e.message);}
     });
     $('json-rate').oninput=()=>{$('rate-file').value='';};
@@ -193,7 +237,8 @@
         if (file && file.size>262144) throw Error('Price file is too large.');
         const data=file?await file.text():key('json-rate');
         if (field!==$('rate') || file!==$('rate-file').files[0]) return;
-        const quote=readQuote(data,key('region'),key('sku'));
+        const quote=PlanRetail.read(get(),data);
+        matchedMeter=quote.matchedMeter;
         field.value=quote.rate;source='lookup';checkedAt=quote.checkedAt;
         validUntil=quote.validUntil;previousRate=undefined;
         clearTimeout(quoteTimer);
@@ -213,7 +258,7 @@
     for (const r of matched) {
       // Unclassified meters can represent unrelated charges even when every
       // other label is blank. Keep them apart until the user identifies them.
-      const group=JSON.stringify([r.service,r.region,r.sku,r.unit,r.service==='Custom meter'||!r.unit?r.id:null]);
+      const group=JSON.stringify([r.service,r.region,r.sku,r.unit,r.meterId,r.service==='Custom meter'||!r.unit?r.id:null]);
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(r);
     }
@@ -222,13 +267,13 @@
       <label>Service, region, SKU and unit<select id="b-group">
       ${list.map((items,i)=>{
         const r=items[0];
-        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit||'No unit'].join(' · '))} (${items.length})</option>`;
+        return `<option value="${i}">${esc([r.service==='Custom meter'?r.name:r.service,r.region||'No region',r.sku||'No SKU',r.unit||'No unit',r.meterId].filter(Boolean).join(' · '))} (${items.length})</option>`;
       }).join('')}</select></label>
       <p id="b-counts"></p>
       <div class="form-grid three">
         <label>Quantity${numericBox('b-quantity',null,1,1,1e6)}</label>
         <label>Usage each${numericBox('b-usage',null)}</label>
-        <label>USD per unit${numericBox('b-rate',null,'0.000001',0,1000000)}</label>
+        <label>USD per unit${numericBox('b-rate',null,'0.000000001',0,1000000)}</label>
       </div>
       <label class="inline"><input type="checkbox" id="overwrite">Overwrite existing values for fields I enter</label>
       <div id="b-preview" class="preview-box" role="status"></div>`,'Apply to group',()=>{
@@ -250,7 +295,7 @@
             next={...next,[field]:n};
             if (field==='rate') {
               next.source='manual';next.checkedAt=new Date().toISOString();
-              delete next.validUntil;delete next.previousRate;
+              delete next.validUntil;delete next.previousRate;delete next.matchedMeter;
             }
           }
         }

@@ -206,6 +206,10 @@
     ]
   };
 
+  const extras = globalThis.RetailExtras || require("./retail-extras.js");
+  for (const [service,list] of Object.entries(extras)) {
+    components[service] = [...(components[service] || []), ...list];
+  }
   for (const list of Object.values(components)) Object.freeze(list);
   globalThis.PlanComponents = Object.freeze(components);
 

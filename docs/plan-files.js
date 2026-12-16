@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "previousRate"]) {
+        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -128,8 +128,8 @@
         if (field !== "included" && row[field] === "") {
           row[field] = null;
         } else {
-          if (!/^(?:\d+|\d*\.\d{1,6})$/.test(row[field])) {
-            throw new Error(label + " needs a nonnegative number with up to six decimal places for " + column + ".");
+          if (!model.numericSyntax(field,row[field])) {
+            throw new Error(label + " needs a nonnegative number with up to " + (field === "rate" ? "nine" : "six") + " decimal places for " + column + ".");
           }
           row[field] = Number(row[field]);
         }
@@ -139,7 +139,7 @@
         throw new Error(label + " needs sample, manual, lookup or missing for Source.");
       }
       if (row.rate === null) row.source = "missing";
-      else if (row.source === "lookup") row.source = "manual";
+      else if (row.source === "lookup") return model.holdPrice(row,"imported");
       return row;
     });
     return inputs({ name: "CSV import", budget: null, rows }).rows;
@@ -157,7 +157,7 @@
 
   function cell(value) {
     if (value == null) return "";
-    const text = String(value).replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " ");
+    const text = (typeof value === "number" ? model.decimalText(value) : String(value)).replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " ");
     const safe = /^[=+@-]/.test(text.normalize("NFKC").trimStart()) ? "'" + text : text;
     return /[",]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
   }
@@ -189,6 +189,9 @@
       "Project", "Record", "ID", ...COLUMNS, "GrossUnits", "BilledUnits", "Status",
       "IncompleteRows", "MissingRates", "SampleRates"
     ];
+    if (current.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt)) {
+      columns.push("RetailMeterID","MatchedMeterID","PriceCheckedUTC","OfferEndsUTC");
+    }
     const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
     if (comparison) {
       columns.push("CostChange");
@@ -208,6 +211,8 @@
       const record = {
         Project: plan.name, Record: kind === "Removed" ? "Removed" : "Item", ID: row.id,
         GrossUnits: row.gross, BilledUnits: row.billed,
+        RetailMeterID: row.meterId, MatchedMeterID: row.matchedMeter,
+        PriceCheckedUTC: row.checkedAt, OfferEndsUTC: row.validUntil,
         Status: missing.length ? "Missing " + missing.join(" and ") : "Priced",
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
       };
@@ -255,14 +260,23 @@
 
   // Input sheets have no calculated columns, project metadata or baseline.
   // The preview, CSV and workbook all use the same redacted records.
-  function inventory(project, includeRates = false) {
+  function inventory(project, includeRates = false, offerColumn = false) {
     const headers = ["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit",
       "Usage each", "Included units", "USD per unit", "Rate source", "Planner row ID"];
-    const records = inputs(project).rows.map(row => {
+    const rows = inputs(project).rows;
+    const evidence=includeRates === true && rows.some(row=>row.source==="lookup" && row.checkedAt);
+    const includeMeter = offerColumn || evidence || rows.some(row => row.meterId);
+    if (includeMeter) headers.push("Retail meter ID");
+    if (evidence) headers.push("Matched meter ID","Lookup checked UTC","Offer ends UTC");
+    const records = rows.map(row => {
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
-      return [row.name, row.service, row.region, row.sku, row.quantity, row.unit, row.usage,
+      const record=[row.name, row.service, row.region, row.sku, row.quantity, row.unit, row.usage,
         row.included, rate, sample ? "sample" : rate === null ? null : row.source, row.id];
+      if (includeMeter) record.push(row.meterId || "");
+      if (evidence) record.push(...(row.source==="lookup" ?
+        [row.matchedMeter || "",row.checkedAt || "",row.validUntil || ""] : ["","",""]));
+      return record;
     });
     return { headers, records };
   }

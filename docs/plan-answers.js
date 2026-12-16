@@ -7,24 +7,26 @@
   const headings = {
     id: "Planner row ID", name: "Resource name", service: "Service", region: "Region", sku: "SKU",
     quantity: "Quantity", unit: "Billing unit", usage: "Usage each", included: "Included units",
-    rate: "USD per unit", source: "Rate source"
+    rate: "USD per unit", source: "Rate source", meterId: "Retail meter ID"
   };
+  const evidenceFields = { matchedMeter:"Matched meter ID",checkedAt:"Lookup checked UTC",validUntil:"Offer ends UTC" };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
-  const billing = new Set(["service", "region", "sku", "unit"]);
+  const billing = new Set(["service", "region", "sku", "unit", "meterId"]);
   const normalize = cell => String(cell ?? "").trim().toLowerCase();
 
   function recognizes(headerCells) {
     const names = new Set(headerCells.map(normalize));
     // A removed ID column must not silently turn a return into an append.
     return names.has(normalize(headings.id)) ||
-      Object.entries(headings).every(([field, heading]) => field === "id" || names.has(normalize(heading)));
+      Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" || names.has(normalize(heading)));
   }
 
   function columns(headerCells) {
     const names = headerCells.map(normalize);
-    return Object.entries(headings).map(([field, heading]) => {
+    return Object.entries({...headings,...evidenceFields}).map(([field, heading]) => {
       const name = normalize(heading);
       const index = names.indexOf(name);
+      if (index < 0 && (field === "meterId" || Object.hasOwn(evidenceFields,field))) return [field, -1];
       if (index < 0) throw new Error(`Missing column “${heading}”. Keep the headings from the downloaded inputs.`);
       if (names.lastIndexOf(name) !== index) throw new Error(`Duplicate column “${heading}”. Keep only one.`);
       return [field, index];
@@ -34,19 +36,21 @@
   // No service aliases or quantity defaults here. A returned blank supplies
   // no answer, even when the original value was omitted from the download.
   function answers(cells, mapping) {
-    const values = {};
+    const values = {}, evidence = {};
     for (const [field, index] of mapping) {
-      const raw = String(cells[index] ?? "");
+      const raw = typeof cells[index]==="number" ? model.decimalText(cells[index]) : String(cells[index] ?? "");
       if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(raw)) {
-        throw new Error(`${headings[field]} contains a control character.`);
+        throw new Error(`${headings[field]||evidenceFields[field]} contains a control character.`);
       }
       const text = raw.trim();
       if (!text) continue;
       if (text === "#ERROR") throw new Error(`${headings[field]} contains a spreadsheet error.`);
-      if (numbers.has(field)) {
+      if (Object.hasOwn(evidenceFields,field)) {
+        evidence[field]=text;
+      } else if (numbers.has(field)) {
         const whole = field === "quantity";
-        if (!(whole ? /^\d+$/ : /^(?:\d+|\d*\.\d{1,6})$/).test(text)) {
-          throw new Error(`${headings[field]} needs ${whole ? "a whole number" : "a nonnegative number with up to six decimal places"}.`);
+        if (!model.numericSyntax(field,text)) {
+          throw new Error(`${headings[field]} needs ${whole ? "a whole number" : "a nonnegative number with up to " + (field === "rate" ? "nine" : "six") + " decimal places"}.`);
         }
         values[field] = Number(text);
       } else values[field] = text;
@@ -63,7 +67,7 @@
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    return { values, source };
+    return { values, source, evidence };
   }
 
   function replaceRate(row, rate, source) {
@@ -72,6 +76,7 @@
     delete row.previousRate;
     delete row.checkedAt;
     delete row.validUntil;
+    delete row.matchedMeter;
   }
 
   function review(currentRows, headerCells, records) {
@@ -85,7 +90,7 @@
 
     for (const { number, cells } of records) {
       try {
-        const { values, source } = answers(cells, mapping);
+        const { values, source, evidence } = answers(cells, mapping);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
@@ -98,16 +103,38 @@
         if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source);
         else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
         const incoming = model.validateRow(candidate);
+        // Workbook evidence is editable. Only the original plan can
+        // retain a verified rate. A detached copy stays visible for review.
+        let changed = false;
+        const detached=source==="lookup" && values.rate!==undefined &&
+          (!row || (row.rate===null && !row.previousRate));
+        if (source==="lookup" && row?.previousRate?.reason==="imported" &&
+            row.previousRate.rate===values.rate && !meterChanges.length) {
+          delete values.rate;
+          delete values.source;
+        }
+        if (detached) {
+          const prior={rate:values.rate,source:"lookup",reason:"imported",...evidence};
+          if (!row) {
+            additions.push(model.validateRow({...incoming,rate:null,source:"missing",previousRate:prior}));
+            continue;
+          }
+          delete values.rate;
+          delete values.source;
+          if (!meterChanges.some(field=>row[field])) {
+            row.previousRate=model.validateRow({...row,previousRate:prior}).previousRate;
+            changed = true;
+          }
+        }
         if (!row) {
           additions.push(incoming);
           continue;
         }
-        let changed = false;
         const priorConflicts = conflicts.length;
         // A number supplied for a different SKU, unit, region or service
         // may be wrong for the retained meter, even if it fills a blank.
-        const differentMeter = meterChanges.some(field => row[field] !== "");
-        const filledMeter = meterChanges.some(field => row[field] === "");
+        const differentMeter = meterChanges.some(field => !!row[field]);
+        const filledMeter = meterChanges.some(field => !row[field]);
         const hadPrice = row.rate !== null;
         for (const field of Object.keys(values)) {
           if (field === "source" || field === "id") continue;
@@ -122,7 +149,7 @@
           const billingConflict = differentMeter && numbers.has(field);
           // Reimporting a sheet must not silently reinstate a held price.
           const pendingRate = field === "rate" && row.previousRate;
-          if (!billingConflict && !pendingRate && (before === null || before === "")) {
+          if (!billingConflict && !pendingRate && (before == null || before === "")) {
             if (field === "rate") replaceRate(row, after, incoming.source);
             else row[field] = after;
             changed = true;

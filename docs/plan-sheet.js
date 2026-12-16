@@ -158,7 +158,7 @@
   }
 
   function inventory({rows,review}) {
-    const sheet=files.inventory({rows,name:'List',budget:null});
+    const sheet=files.inventory({rows,name:'List',budget:null},false,true);
     return {...sheet,review};
   }
 

@@ -2,7 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const qty = value => value == null ? '—' : value.toLocaleString('en-US',{maximumFractionDigits:6});
+  const qty = value => value == null ? '—' : value.toLocaleString('en-US',{maximumFractionDigits:9});
   const money = cents => {
     if (cents == null) return '—';
     const digits = String(Math.abs(cents)).padStart(3,'0');
@@ -194,7 +194,7 @@
       if (filter==='missing' && r.cost!==null) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.sku,r.service,r.region,r.unit,r.id].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.sku,r.service,r.region,r.unit,r.id,r.meterId||'',r.matchedMeter||''].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
@@ -337,7 +337,7 @@
       <p class="small-note">Scroll across to review all columns. A dash marks a blank cell. Share only with authorized people. Save your plan separately to keep the budget and baseline.</p>`,
       'Download',()=>{
         if ($('input-format').value==='xlsx') {
-          const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides);
+          const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides,PlanRetail);
           if(data.length>25*1024*1024) throw Error('This workbook exceeds the import limit. Choose CSV.');
           download('estimate-inputs.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         } else {
@@ -352,8 +352,8 @@
     function preview() {
       const {headers,records}=sheet;
       // Keep the price decision visible even in the narrow preview.
-      const columns=[0,8,9,4,6,5,7,1,2,3,10];
-      const cell=v=>v==null||v===''?'—':esc(v);
+      const columns=[0,8,9,4,6,5,7,1,2,3,10,...headers.slice(11).map((_,i)=>11+i)];
+      const cell=v=>v==null||v===''?'—':esc(typeof v==='number'?PlanModel.decimalText(v):v);
       $('sheet-table').innerHTML=`<thead><tr>${columns.map(i=>`<th>${esc(headers[i])}</th>`).join('')}</tr></thead>
         <tbody>${records.slice(offset,offset+size).map(line=>`<tr>${columns.map(i=>`<td>${cell(line[i])}</td>`).join('')}</tr>`).join('')}</tbody>`;
       $('input-pages').hidden=records.length<=size;
@@ -367,7 +367,7 @@
       $('share-rates').disabled=!available;
       if (!available) $('share-rates').checked=false;
       const prices=$('share-rates').checked;
-      sheet=PlanFiles.inventory(project,prices);
+      sheet=PlanFiles.inventory(project,prices,true);
       text('rate-note',prices?`${qty(available)} ${available===1?'price':'prices'} included`:'Prices left blank');
       preview();
     }

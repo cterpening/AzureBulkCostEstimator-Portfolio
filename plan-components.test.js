@@ -15,6 +15,7 @@ const { review, apply } = require("./docs/plan-answers.js");
 
 test("the same read-only companion catalog loads in a browser without Node or network access", () => {
   const context = {};
+  runInNewContext(readFileSync(require.resolve("./docs/retail-extras.js"), "utf8"), context);
   runInNewContext(readFileSync(require.resolve("./docs/plan-components.js"), "utf8"), context);
   assert.deepEqual(JSON.parse(JSON.stringify(context.PlanComponents)), JSON.parse(JSON.stringify(components)));
   assert.deepEqual({ ...context.PlanCountChecks }, { ...countChecks });
@@ -53,8 +54,8 @@ test("resource counts needing review explain the quantity used in the guide", ()
 });
 
 test("companions have canonical guides, distinct billing units and no assumed inputs", () => {
-  assert.ok(Object.keys(components).length >= 38);
-  assert.ok(Object.values(components).flat().length >= 93);
+  assert.ok(Object.keys(components).length >= 43);
+  assert.ok(Object.values(components).flat().length >= 104);
   for (const [parent, options] of Object.entries(components)) {
     assert.ok(Object.hasOwn(profiles, parent), parent);
     assert.equal(match(parent), parent);

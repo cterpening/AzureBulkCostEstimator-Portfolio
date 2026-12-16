@@ -61,7 +61,7 @@
       try {
         error();
         const sheet=PlanSheet.inventory(PlanSheet.build(draft,choices,selected,id));
-        const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides);
+        const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides,PlanRetail);
         if(data.length>25*1024*1024) throw Error('This workbook exceeds 25 MiB. Split your list to keep each workbook importable.');
         download('azure-import.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         text('sheet-info','Edit Inventory, then import it here. Keep the row IDs to avoid duplicates.');
@@ -187,7 +187,7 @@
       $('submit').disabled=!$('pasted').value.trim();
       text('submit',table?'Match columns':'Add to plan');
       text('paste-help',table?'Copy your column headings and data together. Match your columns next.':
-        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit. Only the service is required.');
+        'One Azure service or resource type per line. Use count and service | region | SKU | billing unit | meter ID. Only the service is required.');
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
       $('find-types').hidden=table;
@@ -343,7 +343,8 @@
           <button type="button" id="return-next" aria-label="Next results">›</button>
         </div>
       </div>
-      <small>Changing a service, region, SKU or unit puts the old price on hold. Confirm the returned price for that meter or enter a new one in the plan.</small>
+      ${result.rows.some(r=>r.previousRate?.reason==='imported')?'<p class="issues">Imported lookup prices are on hold. Use Find retail rates or enter a current quote. Reopen your saved plan to keep its verified prices.</p>':''}
+      <small>Changing a service, region, SKU, unit or meter ID puts the old price on hold. Confirm the returned price for that meter or enter a new one in the plan.</small>
       ${result.sampleInputs.size?`<label class="inline issues"><input type="checkbox" id="confirm-samples">I verified the example inputs in ${qty(result.sampleInputs.size)} sample rows. Blank prices remove the sample label on new rows.</label>`:''}
       <div class="preview-box" id="apply-summary" role="status"></div>`,
       'Apply answers',()=>{
@@ -384,6 +385,7 @@
           <span>Replace ${label(row.field)} · ${value(row.before)} ${esc(row.beforeSource)} → <strong>${value(row.after)} ${esc(row.afterSource)}</strong>${row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
+          (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+
           fields.filter(k=>old[k]!==row[k]).map(k=>`${label(k)} · ${value(old[k])} → ${value(row[k])}`).join('<br>'):
           `${esc(row.service)} · ${esc(row.region)} ${esc(row.sku)}<br>Count ${qty(row.quantity)} · ${qty(row.usage)} ${esc(row.unit)} each · ${qty(row.rate)} USD/unit (${esc(row.source)}) · ${qty(row.included)} included`;
         return `<div class="answer-line">${name}<div>${detail}</div></div>`;
@@ -477,8 +479,10 @@
           const summary=PlanModel.calculate({name:'Import',budget:null,rows:parsed.rows});
           const list=summary.rows.slice(0,4);
           const problems=parsed.issues;
+          const held=parsed.rows.filter(r=>r.previousRate).length;
           $('import-review').innerHTML=`
             <div class="preview-box">${qty(summary.rows.length)} rows · ${qty(summary.missing)} incomplete · ${money(summary.known)} priced subtotal</div>
+            ${held?`<p class="issues">${qty(held)} imported lookup prices on hold. Use Find retail rates or enter verified quotes.</p>`:''}
             ${report?'<small>Only current item rows from this cost report will be imported.</small>':''}
             ${problems.length?`<div class="issues"><strong>${qty(problems.length)} invalid values will be left blank.</strong>
             ${problems.slice(0,3).map(i=>`<small>Row ${i.number} · ${esc(i.message)}</small>`).join('')}

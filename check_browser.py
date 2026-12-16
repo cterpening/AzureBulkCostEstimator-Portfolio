@@ -10,7 +10,9 @@ import openpyxl
 from playwright.sync_api import sync_playwright
 
 from check_catalog import run_catalog
+from check_evidence import run_evidence
 from check_expiry import run_expiry
+from check_retail import run_retail
 from check_sheet import run_sheet
 
 root = (Path(__file__).resolve().parent / "docs/index.html").as_uri()
@@ -54,7 +56,9 @@ with sync_playwright() as p:
         return buffer.getvalue().encode()
 
     run_catalog(new, upload, download, submit)
+    run_evidence(new, upload, download, submit)
     run_expiry(new, upload, download, submit)
+    run_retail(new, upload, download, submit)
     run_sheet(new, upload, download, submit)
     pg = new(390)
     pg.click("#paste")
@@ -182,7 +186,8 @@ with sync_playwright() as p:
             if (picker.value !== name || byId('rate').value || byId('usage').value ||
                 byId('sku').value || byId('unit').value !== profile.unit ||
                 byId('service-help').getAttribute('href') !== profile.url ||
-                byId('lookup').hidden === (name === 'Virtual Machines') ||
+                byId('lookup').hidden || !byId('lookup-title').textContent ||
+                byId('offer-wrap').hidden !== (PlanRetail.options(name).length === 0) ||
                 byId('modal').scrollWidth > byId('modal').clientWidth) invalid.push(name);
             for (const button of document.querySelectorAll('#suggestions button')) {
                 button.click();
@@ -250,7 +255,12 @@ with sync_playwright() as p:
     pg.click("#excel-template")
     pg.click("#check-all")
     book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
-    assert book.sheetnames == ["Inventory", "Guidance"]
+    assert book.sheetnames == ["Inventory", "Guidance", "Retail offers"]
+    offers = list(book["Retail offers"].iter_rows(min_row=6, min_col=2, values_only=True))
+    assert len(offers) == pg.evaluate(
+        "PlanRetail.rules.length + Object.keys(PlanRetail.linuxUnits).length"
+    )
+    assert any(row[:3] == ("Managed Disks", "P10 LRS", "disk-month") for row in offers)
     ws = book["Inventory"]
     assert ws.max_row == 5 + 136  # 135 service guides and one custom meter
     assert ws["C6"].value == "Virtual Machines"

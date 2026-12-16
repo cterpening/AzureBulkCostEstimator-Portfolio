@@ -12,7 +12,7 @@
   const fields = Object.freeze({
     name: "Resource name", service: "Service", region: "Region", sku: "SKU / tier",
     quantity: "Quantity", unit: "Billing unit", usage: "Usage per resource",
-    included: "Included units", rate: "USD unit price", source: "Rate source"
+    included: "Included units", rate: "USD unit price", source: "Rate source", meterId: "Retail meter ID"
   });
 
   // Inspect the first record containing separators, ignoring quoted delimiters.
@@ -110,7 +110,8 @@
     included: ["includedunits", "included", "includedusage", "freeunits", "allowance"],
     rate: ["usdunitprice", "unitpriceusd", "usdperunit", "rateusd", "usdprice", "priceusd", "unitprice",
       "unitrate", "retailprice", "hourlyrate", "rate", "price"],
-    source: ["ratesource", "pricesource", "source"]
+    source: ["ratesource", "pricesource", "source"],
+    meterId: ["retailmeterid", "meterid"]
   };
 
   function guess(cells) {
@@ -179,13 +180,12 @@
         const value = values[field];
         if (!value) return field === "included" ? 0 : null;
         const whole = field === "quantity";
-        const syntax = whole ? /^\d+$/ : /^(?:\d+|\d*\.\d{1,6})$/;
-        if (syntax.test(value)) {
+        if (model.numericSyntax(field,value)) {
           const n = Number(value);
           if (n >= (whole ? 1 : 0) && n <= max) return n;
         }
         const range = whole ? "a whole number from 1 to " + max :
-          "a number from 0 to " + max + " with up to six decimal places";
+          "a number from 0 to " + max + " with up to " + (field === "rate" ? "nine" : "six") + " decimal places";
         const message = `${fields[field]} must be ${range}.`;
         if (field === "included") throw new Error(`Row ${number}. ${message}`);
         issues.push({ number, field, message });
@@ -204,11 +204,12 @@
         throw new Error(`Row ${number}. Rate source must be manual, sample or lookup for a price, or missing for a blank price.`);
       }
       try {
-        const row = model.validateRow({
+        let row = model.validateRow({
           id: "row-" + number, name: values.name || "Resource",
           service, region: values.region || "", sku: values.sku || "", unit,
-          quantity, usage, included, rate, source: rate === null ? "missing" : source === "lookup" ? "manual" : source
+          meterId: values.meterId, quantity, usage, included, rate, source: rate === null ? "missing" : source
         });
+        if (row.source === "lookup") row=model.holdPrice(row,"imported");
         // Derive names only after validation so a bad service is identified
         // by its original field, even when no name column was supplied.
         rows.push(values.name ? row : model.validateRow({ ...row, name: row.service + " " + number }));
@@ -229,9 +230,9 @@
     for (const [i, raw] of lines.entries()) {
       if (!raw.trim()) continue;
       const parts = raw.trim().replace(/^[-*•]\s+/, "").split("|").map(value => value.trim());
-      const [line, region = "", sku = "", unit = ""] = parts;
-      if (!line || parts.length > 4 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
-        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit, or switch to spreadsheet mode.");
+      const [line, region = "", sku = "", unit = "", meterId = ""] = parts;
+      if (!line || parts.length > 5 || /[\t;]/.test(raw) || (parts.length === 1 && raw.includes(","))) {
+        throw Error("Line " + (i+1) + ". Use count and service | region | SKU | billing unit | meter ID, or switch to spreadsheet mode.");
       }
       const match = /^(\d+)(?:\s*[x×]\s+|\s+)(.+)$/i.exec(line);
       const service = match ? match[2].trim() : line;
@@ -241,9 +242,9 @@
       // A display label may be longer than a service key. Preserve it as
       // the resource name so it can be corrected without losing its neighbors.
       const long = service.length > 64;
-      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit] });
+      records.push({ number: i + 1, cells: [long ? "Custom meter" : service, match ? match[1] : "", long ? service : "", region, sku, unit, meterId] });
     }
-    const { rows, issues } = convert(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5 });
+    const { rows, issues } = convert(records, { service: 0, quantity: 1, name: 2, region: 3, sku: 4, unit: 5, meterId: 6 });
     // Check the canonical services after alias matching. Keep preview metadata
     // separate so only validated plan fields make it into a saved row.
     const matches = records.map(({ number }, i) => ({

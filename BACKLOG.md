@@ -16,7 +16,7 @@ private inventories, credentials and price data outside the repository.
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
   service, type and display entries and a separate 10,000-row return.
-- [x] Offer 93 extra charges for 38 guides, with 33 quantity checks. The
+- [x] Offer 104 extra charges for 43 guides, with 33 quantity checks. The
   [mixed mobile example](check_sheet.py) keeps seven IDs and returns the
   same fictional $43 monthly total twice, from both a blank and a saved list.
 - [x] Hold expired lookups and changed-meter prices. Test delayed timers,
@@ -24,9 +24,15 @@ private inventories, credentials and price data outside the repository.
 - [ ] Extend related charges and quantity checks to every applicable guide.
   Test regional, tiered, shared and commitment pricing separately. Verify
   coverage per scenario before describing an estimate as complete.
-- [ ] Extend verified price selection beyond hourly on-demand Linux VMs.
-  Record SKU, region, currency, rate scale, tier, source and validity window.
-  Require a quote or a choice when more than one meter fits.
+- [x] Match 280 SKU and unit combinations for 41 guides plus Linux VM
+  compute on six guides. Support exact retail IDs, private requests, bulk
+  selection, nine-decimal prices and evidence in Excel and CSV. See
+  [coverage and verification limits](SERVICE-COVERAGE.md#retail-matching).
+- [ ] Verify more live combinations by service and region, including
+  databases and AI deployments. Collect explicit pricing evidence for each
+  profile. Keep ambiguous, throttled and unsupported requests unpriced.
+- [ ] Support graduated and shared pricing after validating the billing
+  scope. Include a worked tier-boundary example with repeated resources.
 - [ ] Reconcile the name index with new Microsoft releases. Keep unlisted
   services and source text editable when mappings change.
 

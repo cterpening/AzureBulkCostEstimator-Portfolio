@@ -1,0 +1,166 @@
+(()=>{
+  'use strict';
+  const {$,esc,qty,money,text,dialog,error,toast,click,download,current,modal,commitRows}=PlannerUI;
+  const api=PlanRetail;
+  const name=({service,unit,sku,region})=>[service,sku||'No SKU',region||'No region',unit||'No unit'].join(' · ');
+  const label=g=>`${qty(g.rows.length)} ${g.rows.length===1?'row':'rows'} · ${g.rows[0].name}`;
+  function openRetail() {
+    const plan=current();
+    const {ready,unsupported,priced}=api.groups(plan.rows);
+    const total=ready.reduce((n,g)=>n+g.rows.length,0);
+    let offset=0, results, tab=ready.length?'ready':'missing';
+    const selected=new Set(), limit=6;
+    dialog('Find retail rates',`<p>Match unpriced rows across the whole plan. Only flat, primary USD consumption prices qualify. Check discounts, free grants and extra charges separately.</p>
+      <div class="retail-stats">
+        <span><strong>${qty(ready.length)}</strong> ${ready.length===1?'query':'queries'} for ${qty(total)} ${total===1?'row':'rows'}</span>
+        <span><strong>${qty(plan.rows.length-total-priced)}</strong> missing details or quote</span>
+        <span><strong>${qty(priced)}</strong> priced rows skipped</span>
+      </div>
+      <div id="retail-start" ${ready.length?'':'hidden'}>
+        <p>For one query, open Microsoft below and paste its complete response. For many, use the local helper.</p>
+        <div class="row">
+          <button type="button" id="retail-requests" class="btn sheet-action">Download requests ↓</button>
+          <button type="button" id="retail-load" class="btn">Load results</button>
+          <input type="file" id="retail-file" accept=".json,application/json" hidden>
+        </div>
+        <details><summary>How to run the bulk lookup</summary>
+          <ol>
+            <li>Download your requests and the <a href="https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer">estimator code</a>. Extract it, then put the requests file next to <code>lookup-prices.js</code>.</li>
+            <li>In that folder with Node.js 22 or later, run <code>node lookup-prices.js azure-requests.json</code>.</li>
+            <li>Use <strong>Load results</strong> to open <code>.price-cache/azure-results.json</code>. Review matches before applying. The helper spaces out queries and stops on a rate limit.</li>
+          </ol>
+          <small>Requests contain region and offer identifiers. Resource names, planner IDs, usage, quantities and prices stay out of the request. Only the query link or local helper contacts Microsoft. Keep your files private.</small>
+        </details>
+      </div>
+      <div class="bar review-bar">
+        <label>Show<select id="retail-tab"></select></label>
+        <button id="retail-reset" type="button" class="text-button" hidden>Back to requests</button>
+      </div>
+      <label class="inline" id="retail-all-wrap" hidden><input type="checkbox" id="retail-all">Select all matched prices across pages, including Linux VM offers</label>
+      <div id="retail-list"></div>
+      <div id="retail-pages" class="bar table-end">
+        <span id="retail-range"></span><div class="row">
+          <button type="button" id="retail-prev" aria-label="Previous price groups">‹</button>
+          <button type="button" id="retail-next" aria-label="Next price groups">›</button>
+        </div>
+      </div>
+      <div class="preview-box" id="retail-summary" role="status"></div>`,
+      'Apply rates',()=>{
+        const rows=api.apply(current().rows,[...selected]);
+        const count=Array.from(selected).reduce((n,g)=>n+g.rows.length,0);
+        commitRows(rows);
+        toast(`Applied retail prices to ${qty(count)} rows`);
+      },true,summary);
+    function summary() {
+      $('submit').disabled=!selected.size;
+      $('retail-all').checked=!!selected.size && selected.size===results?.matched.length;
+      $('retail-all').indeterminate=!!selected.size && !$('retail-all').checked;
+      if (!results) {
+        text('retail-summary',ready.length?'Lookup results are valid for up to 24 hours. Open only fresh responses.':'No eligible unpriced rows. Edit a charge to check available offers or enter a quote.');
+        return;
+      }
+      if (!selected.size) {
+        text('retail-summary',results.matched.length?'Select the exact offers you verified. Other rows stay unchanged.':'No verified matches. Review the messages above.');
+        return;
+      }
+      try {
+        const rows=api.apply(current().rows,[...selected]);
+        const next=PlanModel.calculate({...current(),rows});
+        const count=[...selected].reduce((n,g)=>n+g.rows.length,0);
+        text('retail-summary',`${qty(count)} rows selected · ${money(next.known)} priced subtotal · ${qty(next.missing)} incomplete`);
+      } catch(e) {
+        $('submit').disabled=true;
+        text('retail-summary',e.message);
+      }
+    }
+    const list=()=>({ready,missing:unsupported,matched:results?.matched,failed:results?.failures})[tab]||[];
+    function render() {
+      const items=list();
+      $('retail-all-wrap').hidden=tab!=='matched';
+      $('retail-pages').hidden=items.length<=limit;
+      text('retail-range',`${qty(offset+1)}–${qty(Math.min(items.length,offset+limit))} of ${qty(items.length)}`);
+      $('retail-prev').disabled=!offset;
+      $('retail-next').disabled=offset+limit>=items.length;
+      $('retail-list').innerHTML=items.slice(offset,offset+limit).map((group,i)=>{
+        const pos=offset+i;
+        const title=`<strong>${esc(name(group.rows[0]))}</strong><small>${esc(label(group))}</small>`;
+        if (group.reason) return `<div class="retail-group">${title}<p>${esc(group.reason)}</p>
+          ${results?.matched.length?'':`<button class="text-button" type="button" data-fix="${pos}">Edit first row →</button>`}</div>`;
+        const vm=api.linux(group.req);
+        if(!results) return `<details class="retail-group"><summary>${title}</summary>
+          <p>${vm?'Linux on-demand VM compute only. ':''}Open the exact offer query. Only the public meter filters are sent.</p>
+          <a href="${esc(api.url(group.req))}" target="_blank" rel="noopener noreferrer">Open Microsoft price query ↗</a>
+          <textarea aria-label="Price response for group ${pos+1}" id="retail-answer-${pos}" placeholder="Paste a fresh JSON response"></textarea>
+          <button class="btn" type="button" data-read="${pos}">Review this price</button></details>`;
+        const {quote,item}=group;
+        return `<label class="inline retail-group"><input type="checkbox" data-price="${pos}" ${selected.has(group)?'checked':''}>
+          <span>${title}<b>$${qty(quote.rate)} per ${esc(group.rows[0].unit)}</b>
+          <small>${vm?'Linux on demand · ':''}${esc(item.productName)} · ${esc(item.meterName)} · $${qty(item.retailPrice)} per ${esc(item.unitOfMeasure)}</small>
+          <small>${esc(quote.matchedMeter)} · checked ${esc(quote.checkedAt)}</small></span></label>`;
+      }).join('')||'<p>No groups in this view.</p>';
+      summary();
+    }
+    function update(data) {
+      results=data;
+      selected.clear();
+      offset=0;
+      const tabs=results?[['matched','Matched',results.matched],['failed','Needs review',results.failures]]:[['ready','Ready for lookup',ready]];
+      tabs.push(['missing','Missing details or quote',unsupported]);
+      tab=tabs.find(t=>t[2].length)?.[0]||'missing';
+      $('retail-tab').innerHTML=tabs.map(([key,title,items])=>`<option value="${key}">${title} (${qty(items.length)})</option>`).join('');
+      $('retail-tab').value=tab;
+      $('retail-start').hidden=!!results || !ready.length;
+      $('retail-reset').hidden=!results;
+      $('submit').hidden=!results?.matched.length;
+      text('cancel',$('submit').hidden?'Close':'Cancel');
+      error();
+      render();
+    }
+    click('retail-requests',()=>{
+      download('azure-requests.json',JSON.stringify(api.makeRequests(current().rows),null,2),'application/json');
+      text('retail-summary','Run the local helper, then load azure-results.json. See the steps above.');
+    });
+    click('retail-load',()=>$('retail-file').click());
+    $('retail-file').onchange=async e=>{
+      const field=e.target, file=field.files[0];
+      if(!file) return;
+      try {
+        if(!file.size || file.size>16*1024*1024) throw Error('Choose a result file up to 16 MiB.');
+        const content=await file.text();
+        if(!modal.open || field!==$('retail-file') || file!==field.files[0]) return;
+        update(api.preview(current().rows,JSON.parse(content)));
+      } catch(err) {
+        if(field===$('retail-file')) error(err instanceof SyntaxError?'Use the JSON result file from the helper.':err.message);
+      } finally {field.value='';}
+    };
+    $('retail-list').onclick=e=>{
+      const {fix,read}=e.target.dataset;
+      if(fix!==undefined) return PlanEntry.show(list()[Number(fix)].rows[0].id);
+      if(read===undefined) return;
+      try {
+        const text=$('retail-answer-'+read).value;
+        if(!text || text.length>262144) throw Error('Paste a complete Microsoft price response up to 256 KiB.');
+        const result=api.select(ready[Number(read)].req,JSON.parse(text),new Date().toISOString());
+        update(api.preview(current().rows,{kind:api.resultsKind,results:[result]}));
+      } catch(err) {error(err instanceof SyntaxError?'Paste the complete JSON from the Microsoft query.':err.message);}
+    };
+    $('retail-list').onchange=e=>{
+      const i=e.target.dataset.price;
+      if(i===undefined) return;
+      const group=results.matched[Number(i)];
+      if(e.target.checked) selected.add(group); else selected.delete(group);
+      summary();
+    };
+    $('retail-all').onchange=e=>{
+      selected.clear();
+      if(e.target.checked) for(const group of results.matched) selected.add(group);
+      render();
+    };
+    $('retail-tab').onchange=e=>{tab=e.target.value;offset=0;render();};
+    click('retail-prev',()=>{offset-=limit;render();$('retail-tab').focus();});
+    click('retail-next',()=>{offset+=limit;render();$('retail-tab').focus();});
+    click('retail-reset',()=>update(null));
+    update(null);
+  }
+  click('retail',openRetail);
+})();

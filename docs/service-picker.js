@@ -40,7 +40,7 @@
       // of search history. Do not copy example usage or example SKUs.
       const names=Object.keys(services).filter(name=>chosen.has(name));
       if(mode==='excel') {
-        download('inventory-template.xlsx',PlanWorkbook.template(names,services,PlanGuide.guides),
+        download('inventory-template.xlsx',PlanWorkbook.template(names,services,PlanGuide.guides,PlanRetail),
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         modal.close();
         return;

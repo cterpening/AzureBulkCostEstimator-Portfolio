@@ -78,7 +78,7 @@ test("header matching favors explicit ARM dimensions and ignores totals", () => 
   const names = ["Resource", "Resource_Name", "Type", "Location", "Region", "armRegionName", "Size",
     "skuName", "armSkuName", "Qty", "Billing Unit", "Monthly Hours", "Included", "price", "RateUSD", "source"];
   assert.deepEqual(guess(names), {
-    name: 1, service: 2, region: 5, sku: 8, quantity: 9, unit: 10, usage: 11, included: 12, rate: 14, source: 15
+    name: 1, service: 2, region: 5, sku: 8, quantity: 9, unit: 10, usage: 11, included: 12, rate: 14, source: 15, meterId: -1
   });
   const unrelated = guess(["Resource Group", "Total", "MonthlyUSD", "Cost", "Currency", "Capacity", "SKU", "sku"]);
   assert.ok(Object.values(unrelated).every(index => index === -1));
@@ -92,7 +92,7 @@ test("the workbook Charges tab maps inputs without reusing derived totals", () =
     "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit",
     "Status", "Charge ID"];
   assert.deepEqual(guess(labels), {
-    name: 0, service: 1, region: 2, sku: 3, source: 4, unit: 7, quantity: 8, usage: 9, included: 11, rate: 13
+    name: 0, service: 1, region: 2, sku: 3, source: 4, unit: 7, quantity: 8, usage: 9, included: 11, rate: 13, meterId: -1
   });
 });
 
@@ -152,8 +152,9 @@ test("worksheet records keep physical IDs and normalize explicit price provenanc
     { number: 95, cells: ["third", "0.01", " Sample "] }
   ];
   const { rows } = convert(records, { name: 0, rate: 1, source: 2 }, { onePerRow: true });
+  assert.deepEqual(rows[0].previousRate, {rate:2,source:"lookup",reason:"imported"});
   assert.deepEqual(rows.map(row => [row.id, row.source, row.quantity]), [
-    ["row-14", "manual", 1], ["row-87", "missing", 1], ["row-95", "sample", 1]
+    ["row-14", "missing", 1], ["row-87", "missing", 1], ["row-95", "sample", 1]
   ]);
 });
 

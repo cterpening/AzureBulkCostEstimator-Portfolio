@@ -67,7 +67,7 @@
   const styleIds = Object.fromEntries(Object.keys(formats).map((key, i) => [key, i]));
   const styles = `<styleSheet xmlns="${main}">
     <numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00;(&quot;$&quot;#,##0.00)"/>
-      <numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.000000"/></numFmts>
+      <numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.000000###"/></numFmts>
     <fonts count="6">${font(navy)}${font(navy, true, 14)}${font("49617C")}${font("FFFFFF", true)}${font(navy, true)}${font("993408", true)}</fonts>
     <fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
       ${[navy, blue, "EAF0FF", "FFF1DF"].map(rgb => `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/></patternFill></fill>`).join("")}</fills>
@@ -148,16 +148,19 @@
     return sheet("Summary", plan.name, "USD snapshot. Update the plan and export again to recalculate.", [36, 24, 24, 24], rows);
   }
   function charges(plan) {
+    const evidence=plan.rows.some(r=>r.meterId || r.matchedMeter || r.checkedAt);
     const rows = [headings(["Charge", "Service", "Region", "SKU", "Rate source", "Monthly USD", "Annual USD",
-      "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID"])];
+      "Unit", "Quantity", "Usage each", "Gross units", "Included units", "Billed units", "USD per unit", "Status", "Charge ID",
+      ...(evidence?["Retail meter ID","Matched meter ID","Price checked UTC","Offer ends UTC"]:[])])];
     for (const r of plan.rows) {
       rows.push([r.name, r.service, r.region, r.sku, [r.source, r.rate == null ? "warning" : "body"],
         r.cost == null ? null : money(r.cost), r.cost == null ? null : money(r.cost * 12), r.unit, [r.quantity, "count"],
         r.usage, r.gross, r.included, r.billed, [r.rate, "rate"],
-        r.cost == null ? ["Incomplete", "warning"] : "Priced", r.id]);
+        r.cost == null ? ["Incomplete", "warning"] : "Priced", r.id,
+        ...(evidence?[r.meterId||null,r.matchedMeter||null,r.checkedAt||null,r.validUntil||null]:[])]);
     }
     return sheet("Charges", "Monthly usage and costs", "Each charge receives its included units once per month.",
-      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42], rows, true);
+      [34, 28, 22, 28, 18, 23, 23, 21, 15, 18, 23, 20, 23, 21, 18, 42, ...(evidence?[42,42,32,32]:[])], rows, true);
   }
   function changes(comparison) {
     const rows = [headings(["Charge", "Status", "Baseline USD", "Current USD", "Change USD", "Charge ID"])];
@@ -180,20 +183,42 @@
     return assemble(sheets);
   }
 
-  function template(names, services, guides) {
-    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", "Usage each", "Included units", "USD per unit"])];
+  // These rows describe possible lookups, never charges to import or prices.
+  function offerSheet(sheets,names,retail) {
+    if (!retail) return;
+    const rows=[headings(["Service","SKU","Billing unit","Billing region","Offer to verify","API unit"])];
+    for (const service of new Set(names)) {
+      if (Object.hasOwn(retail.linuxUnits,service)) {
+        rows.push([service,"Enter the ARM VM size",retail.linuxUnits[service],"Exact ARM region",
+          "Linux VM compute only. Check licenses, storage and any service fees separately.","1 Hour"]);
+      }
+      for (const rule of retail.options(service)) {
+        const where=rule.global===true?"Global":rule.global?"ARM region or Global":"Exact ARM region";
+        rows.push([service,rule.sku,rule.unit,where,
+          rule.product+" · "+rule.meter,rule.apiUnit+(rule.multiplier?" × "+rule.multiplier:"")]);
+      }
+    }
+    if (rows.length>1) sheets["Retail offers"]=sheet("Retail offers","Retail offers to check",
+      "Copy only the applicable SKU and unit to Inventory. Check the region. Do not add every row. Use Find retail rates in the planner.",
+      [34,48,34,26,63,21],rows,true);
+  }
+
+  function template(names, services, guides, retail) {
+    const input = [headings(["Resource name", "Service", "Region", "SKU", "Quantity", "Billing unit", "Usage each", "Included units", "USD per unit", ...(retail?["Retail meter ID"]:[])])];
     const help = [headings(["Service", "What to count", "Usage per resource", "How to estimate it", "Checks"])];
     for (const name of names) {
       const guide = guides[name];
-      input.push([null, name, null, null, null, services[name][0], null, null, null]);
+      input.push([null, name, null, null, null, services[name][0], null, null, null, ...(retail?[null]:[])]);
       help.push([name, guide.quantity, guide.usage, guide.hint, services[name][3]]);
     }
-    return assemble({
+    const sheets = {
       Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
-        [33, 29, 18, 26, 14, 24, 18, 18, 18], input, true),
+        [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42]:[])], input, true),
       Guidance: sheet("Guidance", "How to fill in your inventory", "Use monthly usage for one resource. Leave unknown amounts or rates blank.",
         [29, 26, 30, 56, 55], help, true)
-    });
+    };
+    offerSheet(sheets,names,retail);
+    return assemble(sheets);
   }
 
   function inventoryRules(count) {
@@ -244,11 +269,11 @@
   }
 
   // The CSV writer, preview and workbook share the same rate-redacted inputs.
-  function inventory({ headers, records, review }, services, guides) {
+  function inventory({ headers, records, review }, services, guides, retail) {
     const input = [headings(headers)], names = new Set();
-    const columnStyles = ["text", "text", "text", "text", "count", "text", "body", "body", "rate", "text", "text"];
+    const columnStyles = ["text", "text", "text", "text", "count", "text", "body", "body", "rate", "text", "text", "text"];
     for (const record of records) {
-      input.push(record.map((value, i) => [value === "" ? null : value, columnStyles[i]]));
+      input.push(record.map((value, i) => [value === "" ? null : value, columnStyles[i] || "text"]));
       const service = record[1], unit = record[5];
       // Custom names and nonstandard billing units need the generic prompts.
       names.add(Object.hasOwn(services, service) && services[service][0] === unit ? service : "Custom meter");
@@ -266,6 +291,11 @@
       ["Use manual for a new price. Keep lookup for a retrieved price.", "Sample rates are omitted. Verify all other sample values before using them."],
       ["Keep existing IDs unchanged. Give each new row a distinct ID.", "Use 1 to 64 letters, digits, underscores or hyphens."]
     ];
+    if (headers.length > 11) fields.push(["Keep the exact Microsoft meter GUID.", "Use the matching region, SKU name and billing unit from the offer."]);
+    if (headers.length > 12) fields.push(
+      ["Original Microsoft meter from the lookup.", "Reference only. Use the original plan to retain verified prices."],
+      ["Time the price was checked.", "A standalone return needs a fresh lookup. Mark a new quote manual."],
+      ["Offer expiration if supplied.", "Use a current offer even if this field is blank."]);
     const help = [
       headings(["Field", "What to enter", "Checks"]),
       ...fields.map((details, i) => [headers[i], ...details]),
@@ -281,12 +311,13 @@
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
     const sheets = {
       Inventory: sheet("Inventory", "Monthly plan inputs", note,
-        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42], input, true, inventoryRules(records.length)),
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...[42,42,32,32].slice(0,headers.length-11)], input, true, inventoryRules(records.length)),
       Guidance: sheet("Guidance", "How to update the plan",
-        "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimal places.",
+        "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimals for usage and nine for rates.",
         [32, 56, 70], help)
     };
     if (review !== undefined) sheets.Review = reviewSheet(records, review);
+    if (retail) offerSheet(sheets,records.map(record=>record[1]),retail);
     return assemble(sheets);
   }
 

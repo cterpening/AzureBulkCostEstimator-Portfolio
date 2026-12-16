@@ -95,7 +95,8 @@ test("accept BOM, quoted and reordered fields, optional Source, blanks and real 
   ].join("\r\n"));
   assert.deepEqual(rows[0], {
     id: "csv-1", name: 'DB, "North"', service: "SQL", sku: "Example", region: "eastus",
-    unit: "hour", rate: .123456, quantity: 2, included: 2.25, usage: 10, source: "manual"
+    unit: "hour", rate: null, quantity: 2, included: 2.25, usage: 10, source: "missing",
+    previousRate: {source:"lookup",reason:"imported",rate:.123456}
   });
   assert.equal(new Set(rows.map(item => item.id)).size, 3);
   assert.equal(rows[1].rate, null);
@@ -120,7 +121,7 @@ test("reject ambiguous headers, wrong field counts, malformed quoting and embedd
 });
 
 test("require decimal values, valid sources and model-validated labels and limits", () => {
-  for (const value of ["-2", "+1", "1e3", "0x2", "1.1234567", "=1", "3%", "NaN"]) {
+  for (const value of ["-2", "+1", "1e3", "0x2", "1.1234567891", "=1", "3%", "NaN"]) {
     assert.throws(() => parseOne(record.replace("0.125", value)), /Line 2.*RateUSD/);
   }
   assert.throws(() => parseOne(record.replace(",2,", ",1.5,")), /Quantity/);

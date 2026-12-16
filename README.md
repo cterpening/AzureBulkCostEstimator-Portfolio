@@ -1,6 +1,6 @@
 # Azure Bulk Cost Estimator
 
-[**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Local VM prices](#local-vm-prices) · [Website backlog](BACKLOG.md)
+[**Open the estimator**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/) · [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) · [Find retail rates](#find-retail-rates) · [Local VM prices](#local-vm-prices) · [Website backlog](BACKLOG.md)
 
 [**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the final total until every row has a billing unit, quantity, monthly usage and a unit rate.
 
@@ -15,7 +15,7 @@ unit, price input and outstanding cost checks for every guide.
 - **Add several** keeps your selections across searches and categories. Review the selected list, then add one draft row per service. Quantity, usage, SKU and price start blank.
 - **Excel template** creates a workbook for your selections with a Guidance sheet.
 
-Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. Only the Linux VM workflow supports a Microsoft retail price lookup. Other rates are supplied by the user or imported. The catalog includes no price cache.
+Each guide covers one starting meter. For example, the OpenAI guide starts with uncached input tokens. Add separate rows for output and cached input when applicable. Check each unit and price against your offer. The planner offers [retail matching](#find-retail-rates) for specific offers in 47 guides and a separate exact-ID option for other public meters. You can enter authorized quotes in every guide.
 
 ## Start with a rough list
 
@@ -73,11 +73,11 @@ An input sheet opened in an empty planner creates a new plan without the old bud
 
 Choose **Open questions** above the resource table. Search by resource, SKU or source location, then filter by unit, quantity, usage or price. Select a question to focus the field in the editor. **Download questions** creates a follow-up CSV with only the filtered questions, row IDs, source locations, units and collection guidance. Enter answers in the plan or the editable input sheet. A question list is for reference.
 
-When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Changing the service, SKU, region or unit puts the prior price on hold. Confirm a price for the updated meter. New imported prices are manual unless marked sample. Verify example inputs before accepting redacted sample rows.
+When the returned SKU, unit, region or service disagrees with an existing value, check the proposed numeric answers against the meter you retain. Changing the service, SKU, region or unit puts the prior price on hold. Confirm a price for the updated meter. Prices labeled lookup in a separate file are held for review unless retained by the original plan. Unlabeled prices are manual. Verify example inputs before accepting redacted sample rows.
 
 ## Bring an existing spreadsheet
 
-1. Drop a UTF-8 CSV or a values-only Excel workbook on **Import an inventory**. For copied cells choose **Start with a list → Spreadsheet rows with a header**. For a new workbook, choose **Blank Excel template** and select the services you need. The second sheet explains each input.
+1. Drop a UTF-8 CSV or a values-only Excel workbook on **Import an inventory**. For copied cells choose **Paste a list → Spreadsheet rows with a header**. For a new workbook, choose **Blank Excel template** and select the services you need. The second sheet explains each input.
 2. Select a worksheet and header row. Match existing columns such as **Resource type**, **Location**, **Size**, **Count** or **Monthly hours**. You can leave fields unmapped. Use one resource per row if your inventory lists individual resources.
 3. Check the preview. Unreadable quantities, usage and rates become missing values, with a downloadable issue list. Invalid labels, unsafe spreadsheet text or malformed included amounts need correction before import.
 4. Choose **Needs input** to see unfinished rows. Use **Bulk edit** to fill matching service, region, SKU and unit combinations across filtered pages. By default it fills blanks only. Check the affected row count and subtotal before applying.
@@ -101,7 +101,7 @@ Each row represents one billable meter. Enter **usage per resource per month**. 
 
 - Gross units = quantity × monthly usage per resource.
 - Billed units = gross units minus the included units for that row, with a minimum of zero. A blank allowance defaults to zero. Allocate any shared allowance only once.
-- Monthly cost = billed units × USD per unit. Usage and rates allow six decimal places. Each line rounds half up to the nearest cent before summing.
+- Monthly cost = billed units × USD per unit. Usage allows six decimal places and USD rates allow nine. Each line rounds half up to the nearest cent before summing.
 - Annual estimate = monthly cost × 12. Average daily cost = annual estimate ÷ 365.
 
 A blank input is unknown. Zero usage or an explicit zero price represents a confirmed zero charge. The priced subtotal covers only complete rows. A fully priced inventory can still omit related costs such as licensing, backups, transfers, discounts and tax.
@@ -109,6 +109,43 @@ A blank input is unknown. Zero usage or an explicit zero price represents a conf
 Use the plan name or **Set budget** to add a monthly limit. Choose **Set baseline** after pricing all rows, then edit the current estimate to see the cost of the changes. The baseline stays separate. Compare different designs by duplicating, editing or removing charges.
 
 The [VM fleet calculator](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/fleet.html) also supports the original five-column format `Name,Servers,Hours,DiskGB,OutboundGB`. It applies one set of rates and one shared data allowance across up to 500 matching groups. The deployment planner accepts different rates per row.
+
+## Find retail rates
+
+[Paste a list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) or open a plan. For example, try these lines.
+
+```text
+2 Managed Disks | eastus | P10 LRS
+1 Application Gateway | eastus | Standard_v2
+4 VMs | eastus | Standard_D2s_v5
+2 Container Apps | eastus | Consumption · active CPU
+```
+
+Choose **Add to plan** and then **Find retail rates**. Each distinct unpriced offer is matched against the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices). Check the billing details and obtain a fresh response using either workflow below. Complete usage and check any extra charges before relying on the subtotal. For example, a gateway also needs a capacity check and the separate VM and disk counts may differ.
+
+### One query in the browser
+
+1. Expand a group, open the Microsoft query and paste the entire fresh JSON response. Choose **Review this price**. Check the product, meter, region, unit scale and price before selecting it. **Apply rates** updates the matching unpriced rows. Previously priced rows are skipped.
+2. For individual edits, choose **Microsoft retail offer** in the charge editor or enter the exact SKU from the **Retail offers** worksheet. Check any unit change and re-enter usage and allowance in that unit. For example, the Container Instances hourly CPU offer needs billed vCPU-seconds divided by 3,600. Do not multiply seconds by an hourly price.
+3. For a meter outside the built-in list, use its GUID in **Retail meter ID**. In a paste, this is the optional fifth field after service, region, SKU and unit. Match the service, API SKU name and API billing unit exactly. The lookup sends only the region and meter ID. Use the exact ARM region, or literal `Global` for a global billing meter. Check the actual deployment region separately.
+
+### Many queries on your computer
+
+Choose **Download requests**. Extract the [repository archive](https://github.com/cterpening/AzureBulkCostEstimator-Portfolio/archive/refs/heads/main.zip) and put `azure-requests.json` beside `lookup-prices.js`. Review the file. It contains public offer dimensions and region or an exact meter ID and region. It omits names of individual resources, row IDs, counts, usage and rates. With Node.js 22 or newer, run this from that directory.
+
+```sh
+node lookup-prices.js azure-requests.json
+```
+
+Use **Load results** in the same plan to open `.price-cache/azure-results.json`. The helper requests each distinct URL once per run, waits five seconds between calls and stops on HTTP 429. Partial results are usable. Apply only the successful offers you recognize. For throttling, wait the indicated time and download a new request for the rows still unpriced. Keep the generated files private. Starting another run replaces the prior results.
+
+### Price checks and limits
+
+- The planner checks for an active primary USD consumption meter, including exact product, SKU, region and billing unit. It rejects ambiguity, tiered schedules, incomplete responses, incompatible offers and rates that cannot be represented exactly. For supported packs it converts the quoted price to the planning unit. For example, a price per 1,000 operations is multiplied by 1,000 for a row measured in millions.
+- A Linux compute match covers only a conventional on-demand VM. Use it for underlying VM costs only when that offer applies. Check OS, licenses, service premiums, storage and other dependencies. Use separate verified prices for Windows, Spot, reservations, negotiated discounts and tiered consumption.
+- A price expires after 24 hours or earlier at the stated offer end. Local results carry their retrieval time. Pasted responses are dated when you check them. Use trusted files and fresh responses. Validation of their fields cannot establish who created or edited a file.
+- Excel and CSV input sheets omit prices by default. With prices included, they also show the matched ID and available dates. In the saved plan, unchanged verified prices retain their original dates. Imported lookup prices without that original plan are held for review. Get a fresh lookup or enter a verified manual quote. Saved JSON retains the budget, baseline and pricing history.
+- The [service tracker](SERVICE-COVERAGE.md#retail-matching) distinguishes starting units, additional meters and remaining coverage gaps. No live rates or response files are in the repository.
 
 ## Local VM prices
 
@@ -122,13 +159,13 @@ python setup_prices.py --region eastus --sku Standard_D2s_v5
 
 Select `.price-cache/compute.json` in the VM price section. In the fleet calculator choose **Edit rates → Load VM price**. Files must match the SKU and region in the planner and be less than 24 hours old. Add `--refresh` to request a fresh lookup. The helper declines an offer that would expire during the 24-hour window. Refresh files created by older versions because those files omit the offer end. A failed request leaves the prior file intact. The planner excludes undated or expired VM lookups, including after reopening a saved plan. A dated lookup expires in 24 hours or at the offer end, whichever comes first. For pasted responses the lookup clock starts at entry. Fetch a fresh response before pasting. A historical baseline keeps its original amounts. Manual rates require your own freshness check.
 
-The [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) lookup covers compute only. Enter other authorized rates separately. Use distinct rows for tier bands, storage, licensing and similar charges. The estimator does not automatically discover a full bill.
+The optional `setup_prices.py` script covers Linux VM compute only. Enter other authorized rates separately. Use distinct rows for tier bands, storage, licensing and similar charges. The estimator does not automatically discover a full bill.
 
 ## Privacy and use
 
 Opening `docs/index.html` from a downloaded checkout also works locally in a modern browser. The planner reads files and calculates costs in your tab. No account, application telemetry or automatic browser storage is required. Closing or reloading clears unsaved work. Keep downloaded reports and saved plans private.
 
-The optional VM lookup sends pricing filters, including region and SKU, to Microsoft. The Python script saves only one matching rate and its context. Delete `.price-cache` and unneeded files after use. Review your agreement and the [Microsoft API Terms](https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use) before retaining or sharing pricing data. The website host and linked services may process connection metadata. Review [Microsoft](https://privacy.microsoft.com/en-us/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) privacy information.
+The price query links and the optional local helpers send pricing filters to Microsoft. The bulk helper writes selected offer details, retrieval dates and any errors to the ignored local folder. The Python script saves only one matching rate and its context. Delete `.price-cache` and unneeded files after use. Review your agreement and the [Microsoft API Terms](https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use) before retaining or sharing pricing data. The website host and linked services may process connection metadata. Review [Microsoft](https://privacy.microsoft.com/en-us/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) privacy information.
 
 Microsoft and Azure are trademarks of the Microsoft group of companies. This independent project has no Microsoft affiliation, sponsorship or endorsement. Report security issues privately through the repository's **Security** tab. Use fictional examples for bug reports.
 

@@ -5,8 +5,8 @@
   const priceSources = new Set(["sample", "manual", "lookup", "missing"]);
   const maxRows = 10_000;
   const maxCents = BigInt(Number.MAX_SAFE_INTEGER);
-  // Millionths of a unit times millionths of a dollar, expressed per cent.
-  const perCent = 1_000_000n * 1_000_000n / 100n;
+  // Six usage places and nine price places stay integral through rounding.
+  const perCent = 1_000_000n * 1_000_000_000n / 100n;
 
   function requireRecord(value, label) {
     if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -39,13 +39,32 @@
     if (!Number.isFinite(value) || value < 0 || value > max) {
       throw new RangeError(`${field} must be a number between 0 and ${max}.`);
     }
-    const decimal = String(value);
+    const decimal = decimalText(value);
     const [whole, fraction = ""] = decimal.split(".");
-    // Nonzero numbers below 0.000001 stringify in exponential notation.
     if (decimal.includes("e") || fraction.length > places) {
       throw new RangeError(`${field} allows at most ${places} decimal places.`);
     }
     return BigInt(whole + fraction.padEnd(places, "0"));
+  }
+
+  function decimalText(value) {
+    const str = String(value);
+    // Rate fields can be below the threshold where JS writes 1e-7.
+    const match = /^(\d)(?:\.(\d+))?e-(\d+)$/.exec(str);
+    return match ? "0." + "0".repeat(Number(match[3])-1) + match[1] + (match[2] || "") : str;
+  }
+
+  function numericSyntax(field, text) {
+    if (field === "quantity") return /^\d+$/.test(text);
+    const pattern = field === "rate" ? /^(?:\d+|\d*\.\d{1,9})$/ : /^(?:\d+|\d*\.\d{1,6})$/;
+    return pattern.test(text);
+  }
+
+  function meterId(value) {
+    if (typeof value !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)) {
+      throw Error("Retail meter ID must be a Microsoft meter GUID.");
+    }
+    return value.toLowerCase();
   }
 
   function cents(value, field) {
@@ -65,9 +84,11 @@
 
   function holdPrice(row, reason) {
     if (row.rate === null) return row;
-    const {rate, source, checkedAt, validUntil, ...rest} = row;
+    const {rate, source, checkedAt, validUntil, matchedMeter, ...rest} = row;
     const previousRate = {rate, source, reason};
     if (checkedAt) previousRate.checkedAt = checkedAt;
+    if (matchedMeter) previousRate.matchedMeter = matchedMeter;
+    if (validUntil) previousRate.validUntil = validUntil;
     return {...rest, rate:null, source:"missing", previousRate};
   }
 
@@ -105,7 +126,7 @@
 
     const perInstance = usage === null ? null : fixed(usage, "Usage", 1_000_000_000);
     const allowance = fixed(included, "Included units", 1_000_000_000);
-    const price = rate === null ? null : fixed(rate, "Rate", 1_000_000);
+    const price = rate === null ? null : fixed(rate, "Rate", 1_000_000, 9);
     const row = {
       id,
       name: label(name, "Row name", 128),
@@ -120,6 +141,12 @@
       rate: rate === 0 ? 0 : rate,
       source
     };
+    if (input.meterId !== undefined && input.meterId !== "") row.meterId = meterId(input.meterId);
+    if (input.matchedMeter !== undefined) {
+      if (source !== "lookup" || !input.checkedAt) throw Error("A matched meter requires a dated lookup.");
+      row.matchedMeter = meterId(input.matchedMeter);
+      if (row.meterId && row.meterId !== row.matchedMeter) throw Error("The lookup is for a different meter.");
+    }
     if (input.checkedAt !== undefined) {
       if (rate === null) throw new Error("A price date requires a price.");
       row.checkedAt = utc(input.checkedAt);
@@ -131,11 +158,13 @@
     if (input.previousRate !== undefined) {
       const prior = input.previousRate;
       requireRecord(prior, "Previous price");
-      if (rate !== null || !["meter", "undated", "expired"].includes(prior.reason) ||
+      if (rate !== null || !["meter", "undated", "expired", "imported"].includes(prior.reason) ||
           !["manual", "lookup", "sample"].includes(prior.source)) throw new Error("Invalid previous price.");
-      fixed(prior.rate, "Previous price", 1_000_000);
+      fixed(prior.rate, "Previous price", 1_000_000, 9);
       row.previousRate = { rate: prior.rate, source: prior.source, reason: prior.reason };
       if (prior.checkedAt !== undefined) row.previousRate.checkedAt = utc(prior.checkedAt);
+      if (prior.validUntil !== undefined) row.previousRate.validUntil = utc(prior.validUntil);
+      if (prior.matchedMeter !== undefined) row.previousRate.matchedMeter = meterId(prior.matchedMeter);
     }
     // A draft has no calculable units, even if the price is zero.
     if (!row.unit || quantity === null || perInstance === null) {
@@ -244,7 +273,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry });
+  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

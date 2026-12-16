@@ -8,9 +8,23 @@ const render=()=>{
   const {typeCount}=require('./docs/plan-sheet.js');
   const components=require('./docs/plan-components.js');
   const countChecks=globalThis.PlanCountChecks;
-  const ratePaths=new Map([
-    ['Virtual Machines','Hourly Linux retail lookup or quote']
-  ]);
+  const retail=require('./docs/plan-retail.js');
+  const byService=name=>retail.options(name);
+  const staticServices=new Set(retail.rules.map(r=>r.service));
+  const linuxNames=Object.keys(retail.linuxUnits);
+  const retailNames=new Set([...staticServices,...linuxNames]);
+  const primaryNames=[...retailNames].filter(name=>Object.hasOwn(retail.linuxUnits,name) ||
+    byService(name).some(r=>r.unit===profiles[name].unit));
+  function pricing(name) {
+    if(Object.hasOwn(retail.linuxUnits,name)) return 'Linux VM compute by ARM size or quote';
+    const offers=byService(name);
+    if (!offers.length) return 'Meter ID or quote';
+    const example=offers.find(r=>r.sku===profiles[name].sku && r.unit===profiles[name].unit)||
+      offers.find(r=>r.unit===profiles[name].unit)||offers[0];
+    const kind=example.unit===profiles[name].unit?'Retail':'Other unit only';
+    const region=example.global===true?'Global':example.global?'regional or Global':'regional';
+    return `${kind} (${offers.length}) · ${md(example.sku)} / ${md(example.unit)} · ${region}`;
+  }
   const md=value=>value.replaceAll('|','\\|').replaceAll('\n',' ');
   const total=Object.keys(profiles).length;
   const lines=[
@@ -24,11 +38,21 @@ const render=()=>{
     '',
     `There are **${total} starting meters** with guidance, plus ${Object.values(components).flat().length} optional charges across ${Object.keys(components).length} guides. For ${Object.keys(countChecks).length} guides, resource counts need review before use as billing quantities. The original count stays in the workbook. Other products need a confirmed meter and quote. Full automatic pricing remains open.`,
     '',
+    '## Retail matching',
+    '',
+    `**${retailNames.size} guides** have a built-in lookup for at least one offer. This covers the starting unit in ${primaryNames.length} guides. The remaining ${retailNames.size-primaryNames.length} require another unit or a separate charge. There are ${retail.rules.length} specific SKU and unit combinations across ${staticServices.size} guides plus hourly Linux VM compute by size for ${linuxNames.length} guides. A lookup covers only the matched charge.`,
+    '',
+    'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. A regional or Global offer must match the exact region on the returned primary meter. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
+    '',
+    'Flat USD consumption meters only. Tiered bands, commitments, reservations, shared allowances, grants, licensing and negotiated prices need separate review. The current name and price mappings do not establish regional availability. A missing mapping or a rate-limited request is a gap in verification.',
+    '',
     '## What the checks establish',
     '',
     `- The [calculation and CSV tests](catalog-costs.test.js) cover all ${total} starting meters with fictional rates, incomplete inputs, saved plans and reordered returns.`,
     `- The [browser workbook check](check_catalog.py) covers all ${total} starting meters in one editable Excel file. [Additional browser tests](check_browser.py) exercise 10,000 rows.`,
     '- [List checks](plan-sheet.test.js) cover the full name index, unlisted products, every related charge, capacity checks and incomplete imports. The [mobile browser check](check_sheet.py) prices a mixed seven-row workbook and returns it twice to both a blank and an existing plan.',
+    '- [Selector tests](plan-retail.test.js) use fictional responses for every mapping and check identity, meter dimensions, scale, currency, date, uniqueness and the 10,000-row path. [Browser tests](check_retail.py) exercise selection. [Excel and CSV checks](check_evidence.py) return every offer twice and hold detached lookups for review.',
+    '- Live metadata checks used selected regional and Global queries. The full lookup path was also checked with primary East US P10 LRS disk and Standard_v2 gateway offers. The automated tests do not check every live price.',
     '- **Quote** means a user supplies the unit price. **Retail lookup** means the estimator can select a matching Microsoft retail rate within the stated scope. These labels describe implemented paths. A quote entry does not establish that Microsoft has no public rate.',
     '- The last column lists checks still left to the user. A priced row covers its own meter. It cannot establish that a deployment includes all required charges.',
     '',
@@ -53,7 +77,7 @@ const render=()=>{
       const {url,sku,unit,check}=profiles[name];
       const extras=(components[name]||[]).map(m=>md(m.label)+' ('+md(m.unit)+')').join(', ')||'Enter separately';
       const notes=[countChecks[name],check].filter(Boolean).join(' ');
-      lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${ratePaths.get(name)||'Quote'} | ${extras} | ${md(notes)} |`);
+      lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${pricing(name)} | ${extras} | ${md(notes)} |`);
     }
     lines.push('');
   }

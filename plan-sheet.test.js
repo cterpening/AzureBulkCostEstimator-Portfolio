@@ -96,7 +96,7 @@ test('region, SKU and explicit units stay on their own lines, and broad service 
   assert.match(review[2].type,/virtualnetworks/i);
   assert.equal(review[4].candidates.split(', ').length,5);
   assert.equal(rows[4].rate,null);
-  for(const input of ['2 VMs | =evil','VMs||+bad','VMs|||@bad','VMs|a|b|c|extra','VMs\n| eastus','VMs\n3.5 VMs']) {
+  for(const input of ['2 VMs | =evil','VMs||+bad','VMs|||@bad','VMs|a|b|c|bad-meter-id','VMs\n| eastus','VMs\n3.5 VMs']) {
     assert.throws(()=>sheet.prepare(input));
   }
 });
@@ -114,11 +114,12 @@ test('each optional charge remains separate, unpriced and linked to its input wi
   const selected=new Map(Object.entries(components).map(([k,v])=>[k,new Set(v.map(c=>c.label))]));
   const draft=sheet.prepare(Object.keys(profiles).map(name=>'2 '+name+' | eastus | 000123').join('\n'));
   const first=sheet.build(draft,new Map(),selected,randomUUID);
-  assert.equal(first.rows.length,135+93);
+  const count=135+Object.values(components).flat().length;
+  assert.equal(first.rows.length,count);
   const repeated=sheet.build(draft,new Map(),selected,randomUUID);
-  assert.equal(repeated.rows.length,228);
+  assert.equal(repeated.rows.length,count);
   assert.deepEqual(repeated.rows,first.rows);
-  assert.equal(new Set(first.rows.map(r=>r.id)).size,228);
+  assert.equal(new Set(first.rows.map(r=>r.id)).size,count);
   for(const [i,r] of first.rows.entries()) {
     assert.equal(r.origin,'List line '+first.review[i].line);
     if(!r.name.includes(' · line ') || r.name.includes(' × ')) continue;
@@ -128,7 +129,7 @@ test('each optional charge remains separate, unpriced and linked to its input wi
   assert.equal(base.rows.length,135);
   assert.ok(base.rows.every(r=>first.rows.some(x=>x.id===r.id)));
   const input=sheet.inventory(first);
-  assert.equal(returned(input,first.rows).unchanged.length,228);
+  assert.equal(returned(input,first.rows).unchanged.length,count);
 });
 
 test('multi-meter fictional example separates input, cached input and output, with no duplicate costs',()=>{
@@ -165,7 +166,7 @@ test('saved lookup evidence expires at the earlier deadline and leaves the basel
   for(const at of [Date.parse(row.validUntil),Date.parse(row.checkedAt)-1]) {
     const opened=files.open(data,at);
     assert.equal(opened.project.rows[0].rate,null);
-    assert.deepEqual(opened.project.rows[0].previousRate,{rate:row.rate,source:'lookup',reason:'expired',checkedAt:row.checkedAt});
+    assert.deepEqual(opened.project.rows[0].previousRate,{rate:row.rate,source:'lookup',reason:'expired',checkedAt:row.checkedAt,validUntil:row.validUntil});
     assert.deepEqual(opened.baseline,project);
     assert.equal(model.calculate(opened.project).total,null);
   }

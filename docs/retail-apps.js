@@ -1,0 +1,94 @@
+// Microsoft retail metadata. Prices and request payloads stay outside the catalog.
+(()=>{
+  "use strict";
+  // Exact regional primary Consumption selectors observed in eastus.
+  // https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices
+  const rules = [];
+  function group(service, apiService, product, unit, apiUnit) {
+    return (sku, apiSku, meter, multiplier) => {
+      const rule = {service, sku, unit, apiService, product, apiSku, meter, apiUnit};
+      if (multiplier) rule.multiplier = multiplier;
+      rules.push(Object.freeze(rule));
+    };
+  }
+
+  // Require an explicit Linux plan. Short names such as P1v3 alone do not
+  // distinguish OS, and the API spells SKU and meter differently by generation.
+  // https://azure.microsoft.com/en-us/pricing/details/app-service/linux/
+  for (const [plan, skus, suffix] of [
+    ["Basic", ["B1", "B2", "B3"], ""],
+    ["Standard", ["S1", "S2", "S3"], " App"],
+    ["Premium v2", ["P1 v2", "P2 v2", "P3 v2"], " App"],
+    ["Premium v3", ["P0v3", "P1 v3", "P2 v3", "P3 v3", "P1mv3", "P2mv3", "P3mv3", "P4mv3", "P5mv3"], " App"],
+    ["Premium v4", ["P0v4", "P1v4", "P2v4", "P3v4", "P1mv4", "P2mv4", "P3mv4", "P4mv4", "P5mv4"], ""]
+  ]) {
+    const app = group("App Service", "Azure App Service", `Azure App Service ${plan} Plan - Linux`, "instance-hour", "1 Hour");
+    for (const apiSku of skus) app("Linux " + apiSku.replace(" ", ""), apiSku, apiSku + suffix);
+  }
+
+  // The baseline is charged separately from both count and execution time.
+  // On Demand includes tiers and must not borrow an Always Ready rate.
+  // https://azure.microsoft.com/en-us/pricing/details/functions/
+  const flex = (unit, apiUnit) => group("Functions", "Functions", "Flex Consumption", unit, apiUnit);
+  const running = "Flex Always Ready (add baseline separately)";
+  flex("million executions", "10")(running, "Always Ready", "Always Ready Total Executions", 100000);
+  const duration = flex("GB-second", "1 GB Second");
+  duration(running, "Always Ready", "Always Ready Execution Time");
+  flex("baseline GB-second", "1 GB Second")("Flex Always Ready baseline", "Always Ready", "Always Ready Baseline");
+
+  // https://azure.microsoft.com/en-us/pricing/details/logic-apps/
+  // A Standard plan is provisioned separately from workflows using it.
+  const logic = (unit, apiUnit) => group("Logic Apps", "Logic Apps", "Logic Apps", unit, apiUnit);
+  logic("vCPU-hour", "1 Hour")("Standard plan", "Standard", "Standard vCPU Duration");
+  logic("GiB-hour", "1 GiB Hour")("Standard plan", "Standard", "Standard Memory Duration");
+  logic("standard connector call", "1")("Standard connector", "Connectors", "Connectors Standard Connector Actions");
+  logic("enterprise connector call", "1")("Enterprise connector", "Connectors", "Connectors Enterprise Connector Actions");
+  logic("GB-month retained", "1 GB/Month")("Connector data retention", "Connectors", "Connectors Data Retention");
+
+  // Match only the explicitly selected CC SKU. The default dedicated tier
+  // is a separate meter even when the size matches.
+  // https://azure.microsoft.com/en-us/pricing/details/search/
+  const search = group("AI Search", "Azure Cognitive Search", "Azure AI Search", "search unit-hour", "1 Hour");
+  for (const tier of ["Basic", "Standard S1", "Standard S2", "Standard S3", "Storage Optimized L1", "Storage Optimized L2"]) {
+    search(tier + " CC", tier + " CC", tier + " CC Unit");
+  }
+  const semantic = group("AI Search", "Azure Cognitive Search", "Azure AI Search", "1K semantic requests", "1K");
+  semantic("Semantic ranker", "Semantic Ranker", "Semantic Ranker queries");
+
+  // Hosted memory is metered in GiB-hours, even though the API reports
+  // the time unit alone. The meter name distinguishes it from hosted CPU.
+  // https://azure.microsoft.com/en-us/pricing/details/foundry-agent-service/
+  const agent = group("Foundry Agent Service", "Foundry Tools", "Foundry Agents", "GiB-hour", "1 Hour");
+  agent("Hosted agent memory", "Hosted", "Hosted Memory Usage");
+
+  // https://azure.microsoft.com/en-us/pricing/details/document-intelligence/
+  // https://azure.microsoft.com/en-us/pricing/details/content-understanding/
+  // https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/faq
+  const forms = group("AI Document Intelligence", "Foundry Tools", "Form Recognizer", "1K pages", "1K");
+  forms("S0 prebuilt invoice", "S0", "S0 Pre-built Pages");
+  const extract = group("AI Content Understanding", "Foundry Tools", "Azure Content Understanding", "1K pages", "1K");
+  extract("Standard document extraction", "Doc Content Extraction Standard", "Doc Content Extraction Standard Pages");
+
+  // These are audio-only input minutes. A video preset needs its own row.
+  // https://azure.microsoft.com/en-us/pricing/details/video-indexer/
+  const audio = group("AI Video Indexer", "Foundry Tools", "Azure Video Indexer", "input minute", "1");
+  for (const preset of ["Basic Audio Indexing Analysis", "Standard Audio Analysis", "Advanced Audio Indexing Analysis"]) {
+    audio(preset, preset, preset + " Input Content Minutes");
+  }
+
+  // https://azure.microsoft.com/en-us/pricing/details/iot-hub/
+  const updates = unit => group("Device Update for IoT Hub", "IoT Hub", "Device Update for IoT Hub", unit, "1 Month");
+  updates("device-month")("Standard device charge", "Standard", "Standard 1 Device Unit");
+  updates("instance-month")("Standard instance charge", "Standard", "Standard 1 DU instance");
+
+  // https://azure.microsoft.com/en-us/pricing/details/digital-twins/
+  // 1,000 batches of 1K per million operations. Messages and query units
+  // share the SKU but have distinct meters.
+  const twins = unit => group("Digital Twins", "Digital Twins", "Digital Twins", unit, "1K");
+  twins("million operations")("Twin operations", "Standard", "Standard Operations", 1000);
+  twins("1K messages")("Standard messages", "Standard", "Standard Message");
+  twins("1K query units")("Standard query units", "Standard", "Standard Query Units");
+
+  globalThis.RetailApps = Object.freeze(rules);
+  if (typeof module !== "undefined" && module.exports) module.exports = globalThis.RetailApps;
+})();

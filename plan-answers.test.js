@@ -79,7 +79,7 @@ test("allow an Excel margin and reordered headings, retain absent rows and appen
 
 test("blank cells preserve answers, zero fills blanks and conflicts require field-level choices", () => {
   const draft = { ...vm, sku: "", usage: null, rate: null, source: "missing" };
-  const cells = ["New name", "", " ", "Size", null, "", "0", "1", "0", "lookup", vm.id];
+  const cells = ["New name", "", " ", "Size", null, "", "0", "1", "0", "manual", vm.id];
   const preview = review([draft], headers, [record(cells)]);
   const filled = { ...draft, sku: "Size", usage: 0, rate: 0, source: "manual" };
   assert.deepEqual(preview.updates, [filled]);
@@ -110,7 +110,9 @@ test("name and usage edits preserve a dated lookup but replacement prices lose i
       [{ ...vm, sku: dated.sku, rate: 0, source: source === "sample" ? "sample" : "manual" }]);
     assert.deepEqual(preview.rows, [dated]);
   }
-  assert.equal(apply(review([], headers, [record(original)]))[0].source, "manual");
+  const imported=apply(review([], headers, [record(original)]))[0];
+  assert.equal(imported.source,"missing");
+  assert.deepEqual(imported.previousRate,{rate:vm.rate,source:"lookup",reason:"imported"});
 });
 
 test("partial meter choices withhold the old lookup and block numbers from the other meter", () => {
@@ -118,7 +120,7 @@ test("partial meter choices withhold the old lookup and block numbers from the o
   const preview = review([dated], headers, [record(cells, 17)]);
   const meter = ["service", "region", "sku", "unit"];
   const held = { ...vm, sku: dated.sku, rate: null, source: "missing",
-    previousRate: { rate: vm.rate, source: "lookup", reason: "meter", checkedAt: dated.checkedAt } };
+    previousRate: { rate: vm.rate, source: "lookup", reason: "meter", checkedAt: dated.checkedAt, validUntil: dated.validUntil } };
   for (const field of meter) {
     const { after } = preview.conflicts.find(c => c.field === field);
     assert.deepEqual(apply(preview, choose(preview, field)), [{ ...held, [field]: after }]);
@@ -234,6 +236,27 @@ test("reject duplicate and missing IDs or headings and malformed answers before 
     assert.throws(() => review([vm], headers, [record(cells, 49)]),
       error => error.message.startsWith("Row 49.") && problem.test(error.message));
   }
+});
+
+test('shared rates return to their original plan and stay on hold in a detached spreadsheet',()=>{
+  const original={...dated,rate:1e-9,matchedMeter:'00000000-0000-4000-8000-123456789abc'};
+  const shared=inventory([original],true);
+  const records=shared.records.map(cells=>record(cells));
+  const detached=apply(review([],shared.headers,records));
+  assert.equal(detached[0].rate,null);
+  assert.deepEqual(detached[0].previousRate,{rate:1e-9,source:'lookup',reason:'imported',
+    checkedAt:original.checkedAt,validUntil:original.validUntil,matchedMeter:original.matchedMeter});
+  const same=review(detached,shared.headers,records);
+  assert.equal(same.unchanged.length,1);
+  assert.equal(same.conflicts.length,0);
+  const held=apply(same);
+  assert.deepEqual(held,detached);
+  const active=review([original],shared.headers,records);
+  assert.deepEqual(apply(active),[original]);
+  const hidden=inventory([original],false);
+  assert.ok(!hidden.headers.includes('Matched meter ID'));
+  assert.ok(!JSON.stringify(hidden).includes(original.matchedMeter));
+  assert.ok(!JSON.stringify(hidden).includes(original.checkedAt));
 });
 
 test("validate the cost of a mixed selection and enforce the combined plan limit", () => {

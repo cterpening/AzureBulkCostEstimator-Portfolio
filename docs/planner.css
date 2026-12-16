@@ -79,6 +79,24 @@ dialog input[type=checkbox] {width:16px;height:16px;flex:none}
 #meter-options label+label {border-top:1px solid var(--border)}
 #meter-options span {overflow-wrap:anywhere}
 #paste-help {font-size:14px}
+#price-note,#lookup-status,#offer-wrap,#retail-list,.retail-group {min-width:0;overflow-wrap:anywhere}
+#offer-wrap small {font-weight:400}
+.retail-stats {display:flex;gap:8px;flex-wrap:wrap}
+.retail-stats span {flex:1 0 128px;font-size:13px;background:#eef4ff;padding:10px 12px;border-radius:9px}
+.retail-stats strong {display:block;font-size:22px;color:#2044a8}
+#retail-start .row {flex-wrap:wrap;gap:10px}
+#retail-start code {overflow-wrap:anywhere}
+#retail-start ol {padding-left:20px}
+#retail-start li+li {margin-top:7px}
+#retail-list .retail-group {border-bottom:1px solid var(--border);margin:0;padding:12px 0;gap:10px}
+.retail-group small,.retail-group b {display:block;font-weight:400;margin-top:3px}
+.retail-group b {font-weight:600;color:#114f47}
+.retail-group p,#lookup-status {font-size:14px;margin:6px 0}
+.retail-group textarea {margin:10px 0}
+#retail-pages {padding:12px 0}
+#retail-summary {font-size:14px}
+#type-results {padding-bottom:6px}
+#more-types {margin-top:7px}
 #type-status {display:block;margin:6px 0}
 #type-results {max-height:250px;overflow:auto}
 #type-results button {display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%;text-align:left;font-size:14px;margin:0 0 4px;overflow-wrap:anywhere}
@@ -278,6 +296,9 @@ dialog details[open] summary {margin-bottom:12px}
   .signature {font-size:14px;gap:5px}
   .plan-bar .btn {font-size:13px;padding:9px 11px}
   .table-end {flex-direction:column;align-items:flex-start}
+  .toolbar .row {width:100%}
+  .toolbar #search {min-width:130px}
+  .retail-stats span {flex-basis:80px;padding:9px;font-size:12px}
   .toolbar .btn {flex:1;padding:10px;font-size:13px;white-space:nowrap}
   #warning span {display:block;margin-left:0}
   #inventory-card .scroll {overflow:visible}
