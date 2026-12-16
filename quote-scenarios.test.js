@@ -23,6 +23,7 @@ const project = rows => ({name:"Fictional", budget:null, rows});
 const calculate = rows => model.calculate(project(rows));
 const row = id => source.find(r => r.id === id);
 const reviewer = {id:"workload", label:"Access reviewers"};
+const licenseReview = {id:"p1",label:"Potential duplicate licenses",reason:"P1 staff and P2 reviewers belong to different tenants"};
 const decisions = [
   {...reviewer, link:"reviewers"},
   {id:"replication", label:"Replica storage", link:"replica"},
@@ -136,7 +137,9 @@ test("all six examples survive a saved project, a reordered editable CSV and rep
   assert.ok(answers.recognizes(head.cells));
   assert.equal(source.length, 16);
   assert.equal(status(source), "Priced subtotal");
-  const rows = review.apply(source, decisions);
+  const pending = review.apply(source, decisions);
+  assert.equal(status(pending),"Priced subtotal");
+  const rows = review.apply(pending, [licenseReview]);
   assert.equal(status(rows), "Complete");
   assert.equal(calculate(rows).total, 51700);
   const saved = files.save(project(rows));

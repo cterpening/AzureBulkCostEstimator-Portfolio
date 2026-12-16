@@ -17,4 +17,4 @@ jobs:
           python-version: '3.13'
       - run: for file in docs/*.js; do node --check "$file"; done
       - run: node --test
-      - run: python -m unittest -q test_setup_prices
+      - run: python -m unittest -q test_setup_prices test_guide_prices

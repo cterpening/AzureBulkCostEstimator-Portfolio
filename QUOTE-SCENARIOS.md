@@ -8,7 +8,7 @@ The first four guides require a verified quote or exact meter ID. DDoS Protectio
 
 1. Start an empty [planner](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet). Choose **Paste a list** and **Spreadsheet rows with a header**. Paste the CSV below, including the header. Review and apply the 16 additions. To try just one example, keep the header and the rows listed for that example.
 2. Expect a **$517.00 priced subtotal** for all six examples before the illustrated deadline. The planner treats the imported rates as manual. Keep these rows separate from your own inventory. The examples represent independent workloads for one month.
-3. Open **Review charges**. Link each related charge to the existing row IDs shown below. Record a reason for each exclusion only after verifying it. A link documents coverage without adding a second cost. Open reviews can still hide additional expenses.
+3. Open **Review charges**. Link each related charge to the existing row IDs shown below. For **Potential duplicate licenses**, confirm distinct usage because the P1 staff and P2 reviewers in these examples belong to different tenants. Record a reason for each exclusion only after verifying it. A link documents coverage without adding a second cost. Open reviews can still hide additional expenses.
 4. Use **Save plan** for the private project. To edit a copy in Excel or CSV, use **Download input sheet**. Prices and quote terms are omitted by default. Include them only for a trusted recipient. Sort entire rows, preserve **Planner row ID** and **Related decisions**, then import into the saved plan and approve only intended changes.
 
 ```csv

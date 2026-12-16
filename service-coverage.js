@@ -12,6 +12,7 @@ const render=()=>{
   const extraCount=Object.values(components).flat().length;
   const alternateCount=Object.values(review.allComponents).flat().length-extraCount;
   const retail=require('./docs/plan-retail.js');
+  const examples=require('./docs/plan-examples.js');
   const byService=name=>retail.options(name);
   const staticServices=new Set(retail.rules.map(r=>r.service));
   const linuxNames=Object.keys(retail.linuxUnits);
@@ -68,11 +69,25 @@ const render=()=>{
     '',
     `There are **${total} starting meters** with guidance, plus ${extraCount} optional charges across ${Object.keys(components).length} guides. ${Object.keys(review.capacityGuides).length+Object.keys(review.unitGuides).length} alternative billing scenarios add ${alternateCount} distinct checks. The table separates those checklists from the starting units. For ${Object.keys(countChecks).length} guides, resource counts need review before use as billing quantities. The original count stays in the workbook. Other products need a confirmed meter and quote. Full automatic pricing remains open.`,
     '',
+    '## Try a starting charge',
+    '',
+    '**16 December 2026 · 131 retail examples passed and four require a quote or an exact meter ID.** The [live check](check_guide_prices.py) compared individual and bulk results with a separate calculation using the native [Microsoft retail API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) tiers. Each Retail link in the inventory below identifies the exact starting example tested, including its location. This is a point-in-time check of one charge per guide. Other offers and locations need their own evidence. Refresh prices for your estimate.',
+    '',
+    'Run `python check_guide_prices.py --live` with Node.js available. The audit checks complete responses, matching regional and primary prices where required, pack conversions, rounding, CSV reimport, saved plans and 24-hour expiry. A detached spreadsheet keeps its lookup evidence on hold. No response or price is committed. Use `--live --candidates` separately for the quote search.',
+    '',
+    '[Build an example list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#examples) or open a single example from the guide inventory below. Each shows one billing region, SKU, count and monthly reading. Confirm fictional usage separately. Excel and the planner start without prices. Use the linked Microsoft guidance to check the deployment and all additional charges.',
+    '',
+    'The [offline test](guide-examples.test.js) verifies individual and batch pricing, saving and expiry across all 135 examples with fictional amounts. A second pass spreads them over 10,000 rows and checks every row cost. The [mobile browser check](check_guide_examples.py) opens each example and sends all 135 through the paste list, Excel, reversed import and saved plan. Example pricing groups assume distinct usage. Review shared entitlements before using them in a budget.',
+    '',
+    'The [candidate search](check_guide_prices.py) on 16 December 2026 found 12 distinct meter and unit combinations using selected service and product names. All were for Entra External ID or SCIM provisioning. None established a consumption price for the four remaining examples. An exact-name search can miss renamed or differently packaged offers.',
+    '',
+    'Use [Power BI Pro](https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing) and [Entra ID](https://www.microsoft.com/en-us/security/business/microsoft-entra-pricing) terms for paid seats and annual commitments. Check [Entra Workload ID](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-faqs) per eligible identity. For [Azure Migrate / Catalyst](https://azure.microsoft.com/en-us/pricing/details/azure-migrate/), verify billable replication after the first 180 days for each machine. [Worked quote scenarios](QUOTE-SCENARIOS.md) show how to record the rate, reference and expiry.',
+    '',
     '## Retail matching',
     '',
     `**${retailNames.size} guides** have a built-in lookup for at least one offer. This covers the starting unit in ${primaryNames.length} guides. ${retailNames.size>primaryNames.length?`The remaining ${retailNames.size-primaryNames.length} require another unit or a separate charge. `:''}There are ${retail.rules.length.toLocaleString('en-US')} specific SKU and unit combinations across ${staticServices.size} guides and hourly VM compute by size for ${linuxNames.length} guides. ${linuxNames.filter(name=>staticServices.has(name)).join(" and ")} have both paths. A lookup covers only the matched charge. The other ${total-retailNames.size} guides need an exact meter ID or an authorized quote.`,
     '',
-    'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. Use the exact billing region. For manual Cosmos DB throughput, transactional storage, internet egress, Service Bus, Relay, Analytics Logs, Notification Hubs, Integration Accounts, Network Protection, Communication Services email and Container Instances Windows software, a Global primary requires matching regional evidence for every tier on the same page. Direct regional prices take precedence when the applicable regional schedule is complete. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
+    'Use [Find retail rates](README.md#find-retail-rates) or the individual editor. The price input column shows an example and a count of the available combinations per guide. The Excel Retail offers tab lists the choices. Use the exact billing region. For manual Cosmos DB throughput, transactional storage, internet egress, ExpressRoute gateways, static IPv4 addresses, standalone firewalls, Service Bus, Relay, Analytics Logs, Notification Hubs, Integration Accounts, Network Protection, Communication Services email and Container Instances Windows software, a Global primary requires matching regional evidence for every tier on the same page. Direct regional prices take precedence when the applicable regional schedule is complete. For all guides, an exact retail meter ID with matching service, SKU and API unit can also be checked.',
     '',
     'Primary USD consumption meters only. A Nonregional lookup requires a blank API billing region. Global and Zones 1–4 require literal matches. DNS Security Policy supports all four zones. Pricing groups support monthly graduated schedules and shared allowances. Verified schedules include Private Link, Traffic Manager, DNS, selected AI meters and monthly grants. Grants for Logic Apps built-in actions and Container Apps requests use published allowances with flat paid API meters. Other automatic grants require the API to return both the zero and paid tiers. Each group restarts its bands, so avoid splitting one allowance over multiple groups. Eligibility, daily proration, other tiers, commitments and license benefits still need review. A missing mapping or a rate-limited request is a gap in verification.',
     '',
@@ -190,8 +205,8 @@ const render=()=>{
   for(const category of categories) {
     const names=search('',category);
     lines.push(`### ${category} (${names.length})`,'',
-      '| Guide | Starting meter | Unit | Price input | Optional charges | What still needs review |',
-      '| --- | --- | --- | --- | --- | --- |');
+      '| Guide | Starting meter | Unit | Try an example | Price input | Optional charges | What still needs review |',
+      '| --- | --- | --- | --- | --- | --- | --- |');
     for(const name of names) {
       const {url,sku,unit,check}=profiles[name];
       const alt=review.capacityGuides[name]||review.unitGuides[name];
@@ -202,7 +217,11 @@ const render=()=>{
       ].filter(Boolean).join('<br>')||'Single starting offer. Confirm exclusions.';
       const quote=retail.quoteAdvice({service:name,unit});
       const notes=[countChecks[name],globalThis.PlanChargeGuides[name]?.scope||check,alt?.hint,alt?.caution,quote].filter(Boolean).join(' ');
-      lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${pricing(name)} | ${extras} | ${md(notes)} |`);
+      const example=examples[name];
+      const method=retail.linux(example)||retail.pricingRule(example)?'Retail':'Quote';
+      const link=`[${method} · ${md(example.region)}](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet/guide/${encodeURIComponent(name)})`;
+      const reading=`${example.quantity.toLocaleString('en-US')} × ${example.usage.toLocaleString('en-US')}`;
+      lines.push(`| [${md(name)}](${url}) | ${md(sku)} | ${md(unit)} | ${link}<br>${md(example.sku)}<br>${reading} | ${pricing(name)} | ${extras} | ${md(notes)} |`);
     }
     lines.push('');
   }

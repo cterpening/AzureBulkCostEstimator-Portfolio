@@ -42,9 +42,13 @@
   // https://azure.microsoft.com/en-us/pricing/details/expressroute/
   // https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/
   // Scale units, extra connections and circuits cannot use the gateway rate.
+  // A regional copy may identify a Global primary with a different
+  // SKU ID. Verify the product, named SKU, meter, rates and dates before
+  // applying the price. An explicit Global request still uses one record.
   const express = group("ExpressRoute Gateway", "ExpressRoute", "ExpressRoute Gateway", "also");
   for (const sku of ["ErGw1AZ", "ErGw2AZ", "ErGw3AZ"]) {
-    express(sku, "gateway-hour", sku, sku + " Gateway", "1 Hour");
+    express(sku, "gateway-hour", sku, sku + " Gateway", "1 Hour",
+      {regionalPair:true,productId:"DZH318Z0BXM7"});
   }
   // The VPN FAQ maps only these named sources to transfer zones.
   // Do not infer a zone from geography or use the Internet egress grant.
@@ -117,7 +121,8 @@
   group("Private Link", "Virtual Network", "Virtual Network Private Link", true)(
     "Private endpoint", "endpoint-hour", "Standard", "Standard Private Endpoint", "1 Hour");
   group("Public IP", "Virtual Network", "IP Addresses", "also")(
-    "Standard static IPv4", "address-hour", "Standard", "Standard IPv4 Static Public IP", "1 Hour");
+    "Standard static IPv4", "address-hour", "Standard", "Standard IPv4 Static Public IP", "1 Hour",
+    {regionalPair:true,productId:"DZH318Z0BNXN"});
   // These public intra-region meters bill under Global, even though the
   // two endpoints must be in the same deployment region.
   const manager = group("Virtual Network Manager", "Virtual Network", "Azure Virtual Network Manager", true);
@@ -143,9 +148,10 @@
   // https://azure.microsoft.com/en-us/pricing/details/azure-firewall/
   // Standalone firewall only. Secured virtual hubs have distinct meters.
   const firewall = group("Firewall", "Azure Firewall", "Azure Firewall", "also");
+  const standalone = {regionalPair:true,productId:"DZH318Z0BZ06"};
   for (const sku of ["Basic", "Standard", "Premium"]) {
-    firewall(sku, "deployment-hour", sku, sku + " Deployment", "1 Hour");
-    firewall(sku, "GB processed", sku, sku + " Data Processed", "1 GB");
+    firewall(sku, "deployment-hour", sku, sku + " Deployment", "1 Hour", standalone);
+    firewall(sku, "GB processed", sku, sku + " Data Processed", "1 GB", standalone);
   }
 
   // https://azure.microsoft.com/en-us/pricing/details/confidential-ledger/

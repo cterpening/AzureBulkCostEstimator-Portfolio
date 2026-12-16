@@ -26,7 +26,7 @@ test("imports the public CSV template with its units, allowances and sample prov
 test("standalone browser scripts and CommonJS expose the same mapping API", () => {
   const context = vm.createContext({ TextEncoder });
   for (const file of ["plan-model", "plan-regions", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps", "plan-services",
-    "plan-import", "retail-extras", "charges-apps", "charges-data", "charges-network", "plan-components"]) {
+    "plan-import", "retail-extras", "charges-apps", "charges-data", "charges-network", "plan-components", "plan-review"]) {
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
   const api = context.PlanImport;
@@ -254,6 +254,40 @@ test("resource counts cannot stand in for provisioned capacity without confirmat
   const total=model.calculate({name:"Reviewed",budget:null,rows});
   assert.equal(total.known,5940);
   assert.equal(total.total,null);
+});
+
+test("resource counts need review on alternate starting units in both paste and mapped imports", () => {
+  const sheet=require("./docs/plan-sheet.js");
+  const retail=require("./docs/plan-retail.js");
+  const review=require("./docs/plan-review.js");
+  const checked=new Set();
+  for (const service of Object.keys(globalThis.PlanCountChecks)) {
+    for (const unit of new Set(retail.options(service).map(r=>r.unit))) {
+      const guide=review.alternative({service,unit});
+      if (!guide) continue;
+      checked.add(service);
+      const pasted=sheet.resolve(sheet.prepare("2 "+service+" | Global | | "+unit),0);
+      assert.equal(pasted.row.quantity,null,service);
+      assert.ok(pasted.check.includes(guide.quantity.toLowerCase()),service);
+      for (const label of [unit,unit.toUpperCase()]) {
+        const mapped=read("Service,Resource count,Billing unit,Usage each,USD per unit\n"+service+",2,"+label+",30,0.4");
+        assert.equal(mapped.rows[0].quantity,null,service);
+        assert.equal(mapped.rows[0].unit,label);
+        assert.equal(model.calculate({name:"Check",budget:null,rows:mapped.rows}).total,null);
+        assert.equal(mapped.issues[0].message,"Review source count 2. "+pasted.check);
+      }
+      const implied=read("Service,Billing unit\n"+service+","+unit,{onePerRow:true});
+      assert.equal(implied.rows[0].quantity,null);
+      for (const heading of ["Quantity","Qty"]) {
+        const explicit=read("Service,"+heading+",Unit\n"+service+",2,"+unit);
+        assert.equal(explicit.rows[0].quantity,2);
+        assert.deepEqual(explicit.issues,[]);
+      }
+    }
+  }
+  for (const service of ["Azure Local","IoT Central","Virtual Network Manager","NetApp Files"]) assert.ok(checked.has(service));
+  const extra=read("Service,Count,Unit\nIoT Central,3,1K excess messages");
+  assert.equal(extra.rows[0].quantity,3);
 });
 
 test("header evidence follows manual column mapping and explicit units survive review", () => {

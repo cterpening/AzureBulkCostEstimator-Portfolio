@@ -395,7 +395,9 @@
     if (input.checks !== undefined) {
       row.checks = (globalThis.PlanReview || require("./plan-review.js")).validate(input.checks, id);
     }
+    if (input.confirmQuantity === true && quantity === null) row.confirmQuantity = true;
     if (input.confirmUsage === true && usage === null) row.confirmUsage = true;
+    if (input.confirmRate === true && rate === null && !input.previousRate) row.confirmRate = true;
     if (input.meterId !== undefined && input.meterId !== "") row.meterId = meterId(input.meterId);
     if (input.matchedMeter !== undefined) {
       if (source !== "lookup" || !input.checkedAt) throw Error("A matched meter requires a dated lookup.");

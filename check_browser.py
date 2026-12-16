@@ -23,6 +23,7 @@ from check_capacity_offers import run_capacity_offers
 from check_catalog import run_catalog, run_mixed_inventory
 from check_communication_calls import run_communication_calls
 from check_companions import run_companions
+from check_container_grants import run_container_grants
 from check_content_understanding import run_content_understanding
 from check_cosmos import run_cosmos
 from check_ddos_plans import run_ddos_plans
@@ -40,7 +41,9 @@ from check_focus_inventory import run_focus_inventory
 from check_foundry import run_foundry
 from check_grant_review import run_grant_review
 from check_groups import run_groups
+from check_guide_examples import run_guide_examples
 from check_key_vault import run_key_vault
+from check_license_overlap import run_license_overlap
 from check_list_counts import run_list_counts
 from check_list_offers import run_list_offers
 from check_list_usage import run_list_usage
@@ -58,6 +61,7 @@ from check_quote_inventory import run_quote_inventory
 from check_recovery import run_recovery
 from check_redis import run_redis
 from check_retail import run_retail
+from check_return_consent import run_return_consent
 from check_reviews import run_reviews
 from check_row_grants import run_row_grants
 from check_schedule_return import run_schedule_return
@@ -114,6 +118,10 @@ with sync_playwright() as p:
         return buffer.getvalue().encode()
 
     run_repricing(new, upload, download, submit)
+    run_guide_examples(new, upload, download, submit)
+    run_container_grants(new, upload, download, submit)
+    run_license_overlap(new, upload, download, submit)
+    run_return_consent(new, upload, download, submit)
     run_endpoints(new, upload, download, submit)
     run_operations(new, upload, download, submit)
     run_apim(new, upload, download, submit)

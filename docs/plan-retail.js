@@ -196,7 +196,19 @@
     }).join(' and '));
     return out.href;
   }
+  // Consumption compute has different active/idle meters but one free
+  // allocation per resource and subscription. A flat API price does not
+  // determine eligibility or which state consumed the free seconds.
+  // https://learn.microsoft.com/en-us/azure/container-apps/billing
+  function containerLimit(rule) {
+    if (rule?.service!=='Container Apps' || rule.apiSku!=='Standard') return;
+    if (rule.unit==='vCPU-second' && /^Standard vCPU (Active|Idle) Usage$/.test(rule.meter)) return 180000;
+    if (rule.unit==='GiB-second' && /^Standard Memory (Active|Idle) Usage$/.test(rule.meter)) return 360000;
+  }
   function allowance(rule) {
+    const limit=containerLimit(rule);
+    if (limit) return 'This flat price has no automatic deduction. Share up to '+limit.toLocaleString('en-US')+
+      ' '+rule.unit+' per eligible subscription per month across active and idle usage. Verify the split before entering included units.';
     if (!rule?.freeFirst) return '';
     const where=rule.publishedGrant?'Microsoft pricing guide':'Retail API';
     if (rule.maxUsage) return rule.usageNote;
@@ -283,7 +295,7 @@
   // Group names are local labels. Multiple groups might be legitimate
   // independent accounts, so report a review risk and never merge them.
   function allowanceRisks(rows,now=Date.now()) {
-    const groups=new Map(), grants=new Map();
+    const groups=new Map(), grants=new Map(), limits=new Map();
     for (const row of rows) {
       const scope=typeof row.scope==='string' && row.scope.trim().toLowerCase();
       if (!scope) continue;
@@ -308,6 +320,21 @@
       if (first.scope) risk.scopes.push(first.scope.trim());
       else (risk.individualIds??=[]).push(first.id);
       for (const row of members) risk.rowIds.push(row.id);
+
+      // One claim per group, or one per individual deduction. Track
+      // partial claims against a documented grant even when their paid
+      // rates differ. Do not infer an entitlement from a custom meter.
+      if (meterId || !rule) return;
+      const container=containerLimit(rule);
+      const limit=container || (rule.freeFirst && rule.thresholds[0]);
+      if (!limit || !Number.isFinite(grant.units)) return;
+      const acrossSkus=!!container || service==='Bandwidth' && rule.meter==='Standard Data Transfer Out';
+      const identity=tuple(service,acrossSkus?'*':sku,unit);
+      if (!limits.has(identity)) limits.set(identity,{service,unit,limit,keys:new Set(),claimed:0n,
+        scopeLabel:container?'one Consumption subscription across active and idle usage':rule.allowanceScope});
+      const entry=limits.get(identity);
+      entry.keys.add(key);
+      entry.claimed+=BigInt(Math.round(grant.units*1e6));
     }
     for (const members of groups.values()) {
       const rule=pricingRule(members[0]);
@@ -325,6 +352,24 @@
       if (!(now===null ? start<end : start<=now && now<end)) continue;
       const schedule=model.decimalText(row.included)+'='+model.decimalText(row.rate);
       record([row],pricingRule(row),{units:row.included,schedule});
+    }
+    // Keep an existing same-schedule decision intact. When several
+    // schedules exceed the same grant, review the whole set once. This
+    // never reallocates usage, pools distinct prices or changes a row.
+    for (const [key,{keys,claimed,limit,service,unit,scopeLabel}] of limits) {
+      if (keys.size<2 || claimed<=BigInt(Math.round(limit*1e6))) continue;
+      const fraction=String(claimed%1000000n).padStart(6,'0').replace(/0+$/,'');
+      const assigned=(claimed/1000000n).toLocaleString('en-US')+(fraction?'.'+fraction:'');
+      const combined={key,service,unit,units:limit,scopeLabel,assigned,meters:[],scopes:[],rowIds:[]};
+      for (const id of keys) {
+        const part=grants.get(id);
+        for (const name of part.meters) if (!combined.meters.includes(name)) combined.meters.push(name);
+        combined.scopes.push(...part.scopes);
+        combined.rowIds.push(...part.rowIds);
+        if (part.individualIds) (combined.individualIds??=[]).push(...part.individualIds);
+        grants.delete(id);
+      }
+      grants.set(key,combined);
     }
     return [...grants.values()].filter(risk=>risk.scopes.length+(risk.individualIds?.length||0)>1);
   }

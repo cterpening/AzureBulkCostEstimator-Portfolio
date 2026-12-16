@@ -8,7 +8,6 @@
   const model = globalThis.PlanModel || require('./plan-model.js');
   const locations = globalThis.PlanRegions || require('./plan-regions.js');
   const reviewApi = globalThis.PlanReview || require('./plan-review.js');
-  const countChecks = globalThis.PlanCountChecks;
   const key = value => value.trim().toLowerCase().replace(/\s+/g,' ');
   const types = new Map(), labels = new Map();
   const products = new Map(catalog.services.map(name=>[key(name),name]));
@@ -127,7 +126,7 @@
     if (offered) row.sku=m.offer.sku;
     const standard=Object.hasOwn(services,row.service) &&
       (row.unit===services[row.service][0] || !!reviewApi.alternative(row));
-    const check=standard && Object.hasOwn(countChecks,row.service) ? countChecks[row.service] : '';
+    const check=reviewApi.countCheck(row);
     const needsUnit=!m.suppliedUnit && row.unit==='unit';
     if (needsUnit) row.unit='';
     const inputCount=base.quantity ?? null;

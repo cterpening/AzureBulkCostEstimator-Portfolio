@@ -13,7 +13,9 @@
   click('browse',()=>browse());
   click('browse-more',()=>browse());
   click('excel-template',()=>browse('excel'));
+  click('pick-examples',()=>browse('examples'));
   if(location.hash==='#services') browse();
+  if(location.hash==='#examples') browse('examples');
 
   function browse(mode='one',category='') {
     const chosen=new Set();
@@ -22,6 +24,7 @@
         <button type="button" data-mode="one">Add one</button>
         <button type="button" data-mode="plan">Add several</button>
         <button type="button" data-mode="excel">Excel template</button>
+        <button type="button" data-mode="examples">Examples</button>
       </div>
       <div class="form-grid catalog-filter">
         <label>Find a service<input type="search" id="catalog-search" placeholder="Name, abbreviation or resource type" autocomplete="off"></label>
@@ -39,6 +42,10 @@
       // Use the same stable order in a template and a new draft, independent
       // of search history. Do not copy example usage or example SKUs.
       const names=Object.keys(services).filter(name=>chosen.has(name));
+      if(mode==='examples') {
+        PlanGuideLists.open(names.filter(name=>Object.hasOwn(PlanExamples,name)));
+        return;
+      }
       if(mode==='excel') {
         download('inventory-template.xlsx',PlanWorkbook.template(names,services,PlanGuide.guides,PlanRetail),
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -69,10 +76,10 @@
       $('submit').hidden=single;
       const limit=mode==='plan' && chosen.size+current().rows.length>10000;
       $('submit').disabled=single || !chosen.size || limit;
-      text('submit',mode==='excel'?'Download Excel':`Add ${qty(chosen.size)} ${chosen.size===1?'row':'rows'}`);
+      text('submit',mode==='examples'?`Preview ${qty(chosen.size)} ${chosen.size===1?'example':'examples'}`:mode==='excel'?'Download Excel':`Add ${qty(chosen.size)} ${chosen.size===1?'row':'rows'}`);
       text('cancel',single?'Close':'Cancel');
       text('catalog-count',`${qty(results.length)} ${results.length===1?'result':'results'}`);
-      const hint=single?'Choose a starting meter. Check the unit and related charges against your offer.':
+      const hint=mode==='examples'?'Choose one or more starting charges. Preview a fictional list, then adapt it in Excel or the planner. Prices stay blank.':single?'Choose a starting meter. Check the unit and related charges against your offer.':
         mode==='plan'?'Select services across categories. Each adds one draft row with blank quantity, usage and price.':
         'Select services for a blank workbook. The Guidance sheet explains how to measure each one.';
       text('catalog-hint',limit||atLimit && single?'A plan can contain up to 10,000 rows. Download an Excel template or start a new plan.':hint);
@@ -82,10 +89,18 @@
       controls.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
       term.disabled=categoryField.disabled=selectedOnly;
       results=selectedOnly?Array.from(chosen):search(term.value,categoryField.value);
-      if(!selectedOnly && !single && !categoryField.value && 'custom meter'.includes(term.value.trim().toLowerCase())) results.push('Custom meter');
+      if(!selectedOnly && !single && mode!=='examples' && !categoryField.value && 'custom meter'.includes(term.value.trim().toLowerCase())) results.push('Custom meter');
       selection();
       items.innerHTML=results.map(name=>{
         const profile=profiles[name];
+        if(mode==='examples') {
+          const row=PlanExamples[name];
+          const retail=PlanRetail.linux(row)||PlanRetail.pricingRule(row);
+          return `<label class="catalog-item inline"><input type="checkbox" value="${esc(name)}" ${chosen.has(name)?'checked':''}>
+            <span><strong>${esc(name)}</strong><small>${esc(row.sku)} · ${esc(row.region)}</small>
+            <small>${qty(row.quantity)} × ${qty(row.usage)} ${esc(row.unit)}</small>
+            <small class="guide-path${retail?'':' quote'}">${retail?'Retail lookup':'Quote or meter ID'}</small></span></label>`;
+        }
         const detail=`<span><strong>${esc(name)}</strong><small>${esc(profile?.category||'Other')} · ${esc(services[name][0])}</small></span>`;
         if(single) return `<button class="catalog-item" type="button" data-service="${esc(name)}" ${atLimit?'disabled':''}>${detail}<span aria-hidden="true">→</span></button>`;
         return `<label class="catalog-item inline"><input type="checkbox" value="${esc(name)}" ${chosen.has(name)?'checked':''}>${detail}</label>`;
@@ -93,6 +108,8 @@
       items.scrollTop=0;
     }
     controls.forEach(b=>b.onclick=()=>{
+      // Never carry a custom meter or a blank-template selection into examples.
+      if ((b.dataset.mode==='examples')!==(mode==='examples')) chosen.clear();
       mode=b.dataset.mode;
       selectedOnly=false;
       show();

@@ -187,6 +187,80 @@ test("filling a blank SKU preserves the earlier price for review even when the s
   assert.deepEqual(apply(preview, preview.conflicts.keys()), [{ ...row, sku: "New size" }]);
 });
 
+test("declining a changed unit preserves a blank SKU and the original manual quote", () => {
+  const before = {
+    ...vm, service: "Azure Local", region: "Global", unit: "physical core-month", sku: "",
+    usage: 1, rate: 12, source: "manual", checkedAt: dated.checkedAt, quoteRef: "Example monthly quote"
+  };
+  const daily = {
+    ...before, unit: "physical core-day", sku: "L1 Standard after trial",
+    usage: 30, rate: 0.4, quoteRef: "Example daily quote", checkedAt: "2026-04-16T00:00:00Z"
+  };
+  const input = inventory([daily], true);
+  const [header, ...data] = importer.csv(files.csvTable(input.headers, input.records));
+  const preview = review([before], header.cells, data);
+  assert.deepEqual(preview.updates, []);
+  assert.deepEqual(preview.conflicts.map(c => c.field), ["sku", "unit", "usage", "rate"]);
+  assert.deepEqual(apply(preview), [before]);
+  assert.throws(() => apply(preview, choose(preview, "sku")), /Select the matching Billing unit/);
+  assert.throws(() => apply(preview, choose(preview, "unit")), /Select the matching SKU/);
+  const [held] = apply(preview, choose(preview, "sku", "unit"));
+  assert.equal(held.unit, daily.unit);
+  assert.equal(held.sku, daily.sku);
+  assert.equal(held.usage, null);
+  assert.equal(held.rate, null);
+  assert.equal(held.previousRate.quoteRef, before.quoteRef);
+  assert.deepEqual(apply(preview, preview.conflicts.keys()), [daily]);
+  assert.deepEqual(preview.rows, [before]);
+});
+
+test("blank billing details wait for the proposed meter without blocking unrelated returned rows", () => {
+  const original = { ...dated, region: "" };
+  const next = {
+    ...vm, region: "westus", sku: "Standard_D16s_v5", scope: "Compute",
+    meterId: "00000000-0000-4000-8000-123456789abc", rate: null, source: "missing"
+  };
+  const other = { ...vm, id: "another", rate: null, source: "missing", usage: null };
+  const updated = { ...other, usage: 10 };
+  const input = inventory([updated, next]);
+  const preview = review([original, other], input.headers, input.records.map((r, i) => record(r, 6+i)));
+  assert.deepEqual(preview.updates, [updated]);
+  assert.deepEqual(apply(preview), [original, updated]);
+  assert.deepEqual(preview.conflicts.map(c => c.field), ["region", "sku", "meterId", "scope"]);
+  assert.throws(() => apply(preview, choose(preview, "scope", "meterId")), /Row 7.*Region, SKU/);
+  const [changed] = apply(preview, preview.conflicts.keys());
+  for (const field of ["region", "sku", "meterId", "scope"]) assert.equal(changed[field], next[field]);
+  assert.equal(changed.rate, null);
+  assert.equal(changed.previousRate.checkedAt, original.checkedAt);
+});
+
+test("10,000 reversed CSV rows keep declined amounts tied to their own IDs after a meter change", () => {
+  const model = require("./docs/plan-model.js");
+  const rows = Array.from({length:10000}, (_, i) => ({
+    ...vm, id:"local-"+i, service:"Azure Local", region:"Global", sku:"", unit:"physical core-month",
+    usage:null, quantity:null, rate:null, source:"missing"
+  }));
+  const daily = rows.map((row, i) => ({
+    ...row, unit:"physical core-day", sku:"L1 Standard after trial",
+    quantity:1+i%7, usage:30, rate:0.4, source:"manual"
+  }));
+  const sheet = inventory(daily, true);
+  const [head, ...data] = importer.csv(files.csvTable(sheet.headers, sheet.records.reverse()));
+  const first = review(rows, head.cells, data);
+  assert.equal(first.conflicts.length, 50000);
+  const meters = first.conflicts.flatMap((c, i) => c.linkedMeter ? [i] : []);
+  const saved = files.save({name:"Core inventory", budget:null, rows:apply(first, meters)});
+  const pending = files.open(saved).project;
+  assert.equal(model.calculate(pending).total, null);
+  const repeated = review(pending.rows, head.cells, data);
+  assert.equal(repeated.conflicts.length, 30000);
+  assert.equal(repeated.updates.length, 0);
+  const approved = apply(repeated, repeated.conflicts.keys());
+  assert.deepEqual(approved, daily);
+  assert.equal(model.calculate({...pending, rows:approved}).total,
+    daily.reduce((total, row) => total+row.quantity*1200, 0));
+});
+
 test("a name edit preserves an expired quote for review, and accepting a new price clears it", () => {
   const row = { ...vm, rate: null, source: "missing",
     previousRate: { rate: vm.rate, source: "lookup", reason: "expired", checkedAt: dated.checkedAt } };
@@ -398,7 +472,7 @@ test("manual entry dates survive explicit quotes without assigning a new date to
   const changed = view([previous]);
   assert.deepEqual(apply(changed, choose(changed, "rate")), [{ ...newer, rate: 0 }]);
   cells[9] = "";
-  assert.equal(apply(view([]))[0].checkedAt, undefined);
+  assert.deepEqual(apply(view([])), [{ ...newer, rate: 0 }]);
   cells[9] = "manual";
   cells[11] = "not a date";
   assert.throws(() => view([]), /UTC/);

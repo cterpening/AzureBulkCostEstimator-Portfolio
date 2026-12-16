@@ -4,6 +4,8 @@
 
 [**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the total until every row has a billing unit, quantity, monthly usage and a unit rate, and each pricing group has consistent terms.
 
+[**Build a list from examples**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#examples) to try one charge or combine services across all 135 guides. Search by service or category, select the rows you want and choose **Preview**. Check the counts before applying fictional usage. Download the editable Excel sheet or add the rows to your plan. Replace example groups, counts and usage with your own. Editing the pasted text clears the example readings. A starting charge can leave out disks, traffic, licenses or other required costs.
+
 For a large example, [try 10,000 rows across five regions](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet/fleet). Apply the fictional usage to link 5,000 VMs to their disks, then download Excel or add the inventory to the plan.
 
 In **Paste a list**, choose an **Example inventory** to explore mixed services, DNS zones, policy and account hours, NetApp Files, Cassandra, DocumentDB, container jobs, monitoring, Notification Hubs or 10,000 Service Bus lines. Select **Try an example list**. Where offered, **Apply fictional usage** fills in example readings. Download Excel or review the rows before adding them to your plan. Examples start without prices.
@@ -14,6 +16,10 @@ In **Paste a list**, choose an **Example inventory** to explore mixed services, 
 2. Use **Set regions** and **Bulk edit** across filtered rows. Check the usage basis. Use **Find retail rates** for eligible offers. For other meters, enter verified USD rates in the browser or on the editable sheet.
 3. Use **Review charges** to connect shared costs, add missing meters or record exclusions. **View costs** under Regions opens monthly subtotals. Choose a location to filter the inventory.
 4. Download the input sheet for further edits. Save the plan for private use. Export a report for a snapshot of prices, usage, open checks and costs.
+
+When transferring answers between sheets, keep **Planner row ID** with the row. If the returned service or billing unit changes, review the proposed quantity, usage and rate together. Declined values stay on hold on subsequent imports. A new SKU or region paired with a conflicting meter needs explicit approval. Unrelated rows can still update.
+
+Use **Review charges** to check for repeated license counts across Power BI and Entra guides. A change to a linked license count, quote, term or coverage reopens the check. For Container Apps Consumption, split the eligible monthly CPU and memory grants across active and idle rows for the same subscription. Flat retail prices leave that allocation to you. The planner flags excess deductions across those schedules. Use separate plans for different months.
 
 Try a [16-row example with fictional quotes](QUOTE-SCENARIOS.md) for Power BI Pro, Entra ID, Entra Workload ID, Azure Migrate, DDoS Protection and Communication Services. It includes the CSV, expected costs, row links and licensing checks.
 
@@ -564,6 +570,8 @@ After installing the browser dependencies below, run `python check_focus_sample.
 The optional live checks below read public Microsoft pages and prices in memory. They use synthetic quantities. Run one check at a time and wait before retrying a rate-limited request.
 
 ```text
+python check_guide_prices.py --live
+python check_guide_prices.py --live --candidates
 python check_apim_prices.py --live
 python check_endpoint_prices.py --live
 python check_external_access_prices.py --live
@@ -572,6 +580,8 @@ python check_operations_prices.py --live
 python check_sentinel_prices.py --live
 python check_vpn_transfer_prices.py --live
 ```
+
+The [guide check](check_guide_prices.py) uses Node.js and the [Microsoft Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) for one pinned offer and billing location per retail example. It spaces requests and retries a throttled call once. Use `--batch 3` with `--live` to repeat only the third request. It checks individual and bulk pricing, calculates USD cents separately with decimal arithmetic and verifies CSV returns, saves and expiry. The separate `--candidates` search lists meter names and units for review without importing rates. It cannot establish that every possible offer was searched.
 
 To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
 
@@ -585,7 +595,7 @@ With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from th
 
 ```sh
 node --test
-python -m unittest -q test_setup_prices
+python -m unittest -q test_setup_prices test_guide_prices
 ```
 
 For a separate 10,000-row calculation and file check per guide, run `node check_inventories.js` for all 135 or `node check_inventories.js "Cosmos DB"` for one. These offline checks use fictional quotes and include expiry, saved plans and reordered CSV returns.

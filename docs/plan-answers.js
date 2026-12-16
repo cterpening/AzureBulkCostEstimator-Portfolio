@@ -19,6 +19,7 @@
     quoteRef:"Quote reference", quoteUntil:"Quote expires UTC", checks: "Related decisions"
   };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
+  const confirmations = {quantity:"confirmQuantity", usage:"confirmUsage", rate:"confirmRate"};
   const billing = new Set(["service", "region", "sku", "unit", "meterId", "scope"]);
   const normalize = cell => String(cell ?? "").trim().toLowerCase();
   const monthlyUsage = "Monthly usage", usageBasis = "Usage basis";
@@ -133,7 +134,7 @@
       throw Error("Quote terms need a manual USD rate with no copied lookup details.");
     }
     if (bands && values.rate === undefined) throw Error("Include the first USD rate with additional tiers.");
-    return { values, basis, source, inventorySource, parentService, checks, quoteRef, quoteUntil, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" || quoteRef || quoteUntil ? manualAt : undefined };
+    return { values, basis, source, inventorySource, parentService, checks, quoteRef, quoteUntil, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: values.source === "manual" ? manualAt : undefined };
   }
 
   function decisions(text) {
@@ -171,6 +172,7 @@
   function replaceRate(row, rate, source, checkedAt, bands, quoteRef, quoteUntil) {
     row.rate = rate;
     row.source = source;
+    if (rate !== null) delete row.confirmRate;
     delete row.previousRate;
     delete row.checkedAt;
     delete row.validUntil;
@@ -307,8 +309,11 @@
         // A FOCUS review label is a question, never a known billing service.
         const blank=field=>!row[field] || (field==="service" && row.inventorySource && row.service===focus.pending && !row.unit && row.usage===null && row.rate===null);
         const differentMeter = confirmScope || confirmUnit || meterChanges.some(field => !blank(field));
-        const filledMeter = meterChanges.some(field => blank(field) && !(field === "unit" && confirmUnit) &&
-          !(field === "scope" && confirmScope));
+        // Blank billing fields can belong to a proposed change of meter.
+        // Filling just the new SKU would attach it to the retained unit and
+        // invalidate a good price even when every replacement was declined.
+        const linkedMeter = differentMeter && meterChanges.some(blank);
+        const filledMeter = !differentMeter && meterChanges.length > 0;
         const resetUsage = meterChanges.includes("service") || meterChanges.includes("unit");
         const hadPrice = row.rate !== null;
         if ((copiedLookup || heldQuotes.has(id)) && !hadPrice && !row.previousRate && !differentMeter) {
@@ -329,11 +334,13 @@
             if (field !== "rate" || (!meterChanges.length && sameSource && incoming.bands === row.bands &&
                 incoming.priceUnits === row.priceUnits && incoming.quoteRef === row.quoteRef && incoming.quoteUntil === row.quoteUntil)) continue;
           }
-          const billingConflict = differentMeter && numbers.has(field);
+          const linkedField = linkedMeter && billing.has(field);
+          const billingConflict = linkedField || (differentMeter && numbers.has(field));
           // Reimporting a sheet must not silently reinstate a held price.
           const pendingRate = field === "rate" && row.previousRate;
-          const pendingUsage = field === "usage" && row.confirmUsage;
-          if (!billingConflict && !pendingRate && !pendingUsage && !(field === "unit" && confirmUnit) && !(field === "scope" && confirmScope) &&
+          const confirmation = confirmations[field];
+          const pending = confirmation && row[confirmation];
+          if (!billingConflict && !pendingRate && !pending &&
               (before == null || before === "" || (field==="service" && blank(field)))) {
             if (field === "rate") replaceRate(row, after, incoming.source, incoming.checkedAt, incoming.bands, incoming.quoteRef, incoming.quoteUntil);
             else if (field === "usage") replaceUsage(row, after, basisOf(incoming));
@@ -342,7 +349,8 @@
           } else {
             const conflict = { id, name: row.name, field, before, after };
             if (billingConflict) conflict.billingConflict = true;
-            if (pendingUsage) conflict.confirmUsage = true;
+            if (linkedField) conflict.linkedMeter = true;
+            if (pending) conflict[confirmation] = true;
             if (field === "usage") {
               conflict.beforeBasis = basisOf(row);
               conflict.afterBasis = basisOf(incoming);
@@ -383,10 +391,11 @@
     const byId = new Map(preview.rows.map(row => [row.id, { ...row }]));
     // Process meter choices first, independent of checkbox order.
     const choices = new Set(selected);
-    const skipped = new Map();
+    const skipped = new Map(), changedMeters = new Set();
     for (const [index, { id, field, after }] of preview.conflicts.entries()) {
       if (!billing.has(field)) continue;
       if (choices.has(index)) {
+        changedMeters.add(id);
         const row = holdForMeter(byId.get(id), field === "scope");
         row[field] = after;
         if (field === "scope" && row.included) row.included = 0;
@@ -403,6 +412,19 @@
         skipped.get(id).push(headings[field]);
       }
     }
+    // A blank field may have been deliberately left blank while accepting
+    // a different meter. A repeat return now matches that meter, so retain
+    // the need for consent only for the answers the user skipped.
+    for (const [index, {id, field, billingConflict, linkedMeter}] of preview.conflicts.entries()) {
+      if (!billingConflict || choices.has(index) || !changedMeters.has(id)) continue;
+      if (linkedMeter) {
+        throw new Error(`Row ${preview.locations.get(id)} (${id}). Select the matching ${skipped.get(id).join(", ")} or uncheck the other meter changes on this row.`);
+      }
+      const row = byId.get(id);
+      if (confirmations[field] && row[field] === null && !(field === "rate" && row.previousRate)) {
+        row[confirmations[field]] = true;
+      }
+    }
     for (const index of choices) {
       const { id, field, after, afterSource, checkedAt, afterBands, afterBasis, quoteRef, quoteUntil } = preview.conflicts[index];
       if (billing.has(field)) continue;
@@ -413,7 +435,10 @@
       const row = byId.get(id);
       if (field === "rate") replaceRate(row, after, afterSource, checkedAt, afterBands, quoteRef, quoteUntil);
       else if (field === "usage") replaceUsage(row, after, afterBasis);
-      else row[field] = after;
+      else {
+        row[field] = after;
+        if (field === "quantity") delete row.confirmQuantity;
+      }
     }
     // A mix of old and new answers can exceed the safe cost limits even
     // when both complete versions were individually valid.

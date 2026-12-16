@@ -77,7 +77,12 @@
         if (pending && item.state!=='open' || service && item.row.service!==service) return false;
         if (!query.length) return true;
         const haystack=[describe(item.row),item.row.service,item.row.origin,item.row.scope,item.label,item.service,item.unit,...(item.allowance?.scopes||[]),...api.linkIds(item)].join(' ').toLowerCase();
-        return query.every(word=>haystack.includes(word));
+        if (query.every(word=>haystack.includes(word))) return true;
+        return item.licenseIds?.some(key=>{
+          const member=byID.get(key);
+          const details=(describe(member)+' '+(member.parentService||'')).toLowerCase();
+          return query.every(word=>haystack.includes(word) || details.includes(word));
+        });
       });
       const index=anchor && filtered.findIndex(i=>i.row.id===anchor.row.id && i.label===anchor.label);
       move(index>=0?index:0,!!anchor);
@@ -126,6 +131,7 @@
           <strong id="review-label">${esc(label)}</strong>
           ${selected.retired?'':`<small>${esc(service)} · ${esc(unit)}</small>`}
           <p>${esc(hint)}</p>
+          ${selected.licenseIds?'<details id="license-members"><summary>Review license rows</summary></details>':''}
           ${source?`<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">Microsoft pricing guidance ↗</a>`:''}
         </div>
         <div id="review-current" class="${state==='open' && hasDecision(selected)?'issues':''}">
@@ -178,7 +184,50 @@
       $('review-target').onchange=()=>{$('review-share').checked=false;validate();};
       $('review-duplicate').onchange=$('review-batch').onchange=$('review-share').onchange=$('review-many').onchange=validate;
       $('review-reason').oninput=()=>{$('review-batch').checked=false;validate();};
+      if (selected.licenseIds) showLicenses(selected.licenseIds);
       refreshPrices();
+    }
+
+    // Review the entire family, including rows outside the current filter.
+    // Page only the visible entries, retaining planner IDs through sorting.
+    function showLicenses(ids) {
+      $('license-members').insertAdjacentHTML('beforeend',`
+        <label>Find a license row<input type="search" id="license-search" placeholder="Name, SKU, guide or planner ID"></label>
+        <div class="bar">
+          <button type="button" class="btn" id="license-prev">Previous</button>
+          <small id="license-range" role="status"></small>
+          <button type="button" class="btn" id="license-next">Next</button>
+        </div>
+        <div id="license-rows"></div>
+        <small>Confirmation covers all ${qty(ids.length)} rows, including hidden matches.</small>`);
+      const size=5;
+      let offset=0, matches=ids;
+      function render() {
+        const end=Math.min(matches.length,offset+size);
+        text('license-range',end?qty(offset+1)+'–'+qty(end)+' of '+qty(matches.length):'No matches');
+        $('license-prev').disabled=!offset;
+        $('license-next').disabled=end===matches.length;
+        $('license-rows').innerHTML=matches.slice(offset,end).map(id=>{
+          const row=byID.get(id);
+          const reading=row.usageBasis==='combined'?qty(row.usage)+' combined':
+            (row.quantity==null?'?':qty(row.quantity))+' × '+qty(row.usage);
+          return `<p><strong>${esc(describe(row))}</strong><small>${esc(row.parentService||row.service)} · ${reading} ${esc(row.unit)}${row.included?' · '+qty(row.included)+' included':''}${row.quoteRef?' · '+esc(row.quoteRef):''}</small></p>`;
+        }).join('');
+      }
+      $('license-search').onkeydown=e=>{if (e.key==='Enter') e.preventDefault();};
+      $('license-search').oninput=()=>{
+        const query=terms('license-search');
+        matches=ids.filter(key=>{
+          const row=byID.get(key);
+          const entry=[describe(row),row.parentService,row.service,row.quoteRef].join(' ').toLowerCase();
+          return query.every(word=>entry.includes(word));
+        });
+        offset=0;
+        render();
+      };
+      $('license-prev').onclick=()=>{offset-=size;render();};
+      $('license-next').onclick=()=>{offset+=size;render();};
+      render();
     }
 
     function showGrant() {
@@ -191,7 +240,7 @@
       const memberIds=new Set(individuals);
       const entries=allowance.scopes.map(name=>({name})).concat(
         plan.rows.filter(r=>memberIds.has(r.id)).map(row=>({name:row.name,row})));
-      const canPool=individuals.length && !allowance.scopes.length && entries.every(e=>e.row.source==='manual');
+      const canPool=!allowance.assigned && individuals.length && !allowance.scopes.length && entries.every(e=>e.row.source==='manual');
       const nouns=individuals.length?'entries':'groups';
       const examples=new Map(plan.rows.filter(r=>r.scope).map(r=>[r.scope.toLowerCase(),r]));
       $('review-detail').innerHTML=`
@@ -211,7 +260,7 @@
         <label>Decision<select id="review-action">
           <option value="">Choose an action…</option>
           ${canPool?'<option value="pool">Share one allowance across these rows</option>':
-            !individuals.length?'<option value="merge">Combine two pricing groups</option>':''}
+            !allowance.assigned && !individuals.length?'<option value="merge">Combine two pricing groups</option>':''}
           <option value="exclude">Confirm independent allowances</option>
           ${reason?'<option value="reset">Clear this decision</option>':''}
         </select></label>

@@ -15,7 +15,32 @@
   click('open',()=>choose(true));
   click('drop',()=>choose());
   click('import',()=>choose());
-  function paste() {
+  function guideList(names) {
+    const guides=names.map(name=>PlanExamples[name]);
+    const [first]=guides;
+    const lines=guides.map(r=>[r.quantity+' '+r.service,r.region,r.sku,r.unit,
+      ...(r.scope?['',r.scope]:[])].join(' | ')).join('\n');
+    const advice={
+      'Container Apps':'The CPU grant is assumed to be used elsewhere. Deduct eligible seconds only once per subscription.',
+      'Red Hat OpenShift':'Three 8-vCPU workers for 100 hours use 600 blocks of 4 vCPU-hours. Price the infrastructure separately.',
+      'Managed Grafana':'One X1 workspace uses two standard units. Check active users separately.',
+      'Load Balancer':'This example prices one additional rule above the first five. Include the base bundle separately.'
+    };
+    const limit='Check related charges, eligibility and shared grants before using a total.';
+    let hint;
+    if(guides.length===1) {
+      const rule=PlanRetail.pricingRule(first);
+      const path=rule||PlanRetail.linux(first)?'Use Find retail rates after adding the row.':'Use a verified quote or exact meter ID.';
+      const note=advice[first.service]||rule?.usageNote||PlanServices.services[first.service][3];
+      hint=`${qty(first.quantity)} × ${qty(first.usage)} ${first.unit} each. ${note} ${path} ${limit}`;
+    } else {
+      const retail=guides.filter(r=>PlanRetail.linux(r)||PlanRetail.pricingRule(r)).length;
+      hint=`${qty(guides.length)} separate starting charges. Retail lookup · ${retail}. Quote or meter ID · ${guides.length-retail}. Replace example groups and readings with your own. ${limit}`;
+    }
+    return {guides,lines,readings:guides.map(r=>r.usage),hint};
+  }
+  function paste(selection) {
+    const custom=Array.isArray(selection)?selection:null;
     let draft, page=0, choices=new Map();
     const size=12, groups=new Map(), selected=new Map();
     dialog('Build an import sheet',`<label>Start with<select id="paste-kind"><option value="list">A list of services and counts</option><option value="table">Spreadsheet rows with a header</option></select></label>
@@ -51,6 +76,10 @@
             <option value="desktop">Virtual Desktop and external access</option>
             <option value="fleet">5,000 VMs and disks across five regions</option>
             <option value="bulk">10,000 Service Bus rows</option>
+            ${custom?'<option value="selection">Selected examples</option>':''}
+            <optgroup label="One starting charge">
+              ${Object.keys(PlanExamples).sort().map(name=>`<option value="guide/${esc(name)}">${esc(name)}</option>`).join('')}
+            </optgroup>
           </select>
         </label>
         <button type="button" class="btn" id="try-list">Try an example list</button>
@@ -832,14 +861,17 @@
     }
     click('try-list',()=>{
       if ($('pasted').value.trim() || $('paste-kind').value!=='list') return;
-      const item=examples[$('example-kind').value];
+      const key=$('example-kind').value;
+      const name=key.slice(6);
+      const item=key==='selection' && custom?guideList(custom):
+        key.startsWith('guide/') && Object.hasOwn(PlanExamples,name)?guideList([name]):examples[key];
       if (!item) return;
       const lines=typeof item.lines==='function'?item.lines():item.lines;
       example={...item,lines};
       if (item.extras) selected.set(item.extras[0],new Set(item.extras.slice(1)));
       $('pasted').value=lines;
       text('example-hint',item.hint);
-      text('example-usage',item.confirmHosts?`Confirm ${item.confirmHosts} VMs, apply usage and link charges`:item.confirmRecovery?'Confirm 1 group, apply usage and link charges':
+      text('example-usage',item.guides?'Confirm counts and apply fictional usage':item.confirmHosts?`Confirm ${item.confirmHosts} VMs, apply usage and link charges`:item.confirmRecovery?'Confirm 1 group, apply usage and link charges':
         item.links?'Apply fictional usage and link charges':item.confirmPolicies?'Confirm 3 policies and apply fictional usage':'Apply fictional usage');
       review();
       $('pasted').focus();
@@ -851,6 +883,17 @@
         // of an example in the user's inventory.
         const next={...draft,matches:draft.matches.map(m=>({...m}))};
         let count=0;
+        if (example.guides) {
+          if ($('pasted').value!==example.lines || next.matches.length!==example.guides.length) throw Error('Review the changed list.');
+          for(const [i,source] of example.guides.entries()) {
+            const {row,check,inputCount,confirmedCount}=resolved(i);
+            if(inputCount!==source.quantity || !next.matches[i].example ||
+              ['service','sku','region','unit','scope'].some(k=>row[k]!==source[k])) {
+              throw Error('Line '+(i+1)+' changed. Enter your own usage or clear and reload the example.');
+            }
+            if(check && !confirmedCount) PlanSheet.confirmCounts(next,choices,fallbackRegion,i);
+          }
+        }
         if (example.confirmHosts) {
           const {row,inputCount,confirmedCount}=resolved(0);
           if (!['Machine Learning','Virtual Desktop'].includes(row.service) || inputCount!==example.confirmHosts) throw Error('Check the VM count before setting usage.');
@@ -874,7 +917,7 @@
         example.applied=true;
         showMatches();
         const note=example.links?' Related charges link only on the unchanged example.':'';
-        text('list-offer-note','Fictional usage applied to '+qty(count)+' lines.'+note+' Review before pricing.');
+        text('list-offer-note','Fictional usage applied to '+qty(count)+(count===1?' line.':' lines.')+note+' Review before pricing.');
         $('list-excel').focus();
       } catch(e) { error(e.message); }
     });
@@ -944,8 +987,8 @@
   text('type-count',qty(PlanSheet.typeCount));
   click('paste',paste);
   click('paste-more',paste);
-  function openExample(name) {
-    paste();
+  function openExample(name,selection) {
+    paste(selection);
     const menu=$('example-kind');
     // A link can select a bundled example only. Applying usage and
     // importing the draft remain explicit choices in the dialog.
@@ -955,9 +998,19 @@
     $('example-guide').scrollIntoView({block:'center'});
     ($('example-usage').hidden?$('list-excel'):$('example-usage')).focus({preventScroll:true});
   }
+  globalThis.PlanGuideLists=Object.freeze({open(names){
+    if(!names.length || names.some(n=>!Object.hasOwn(PlanExamples,n))) return;
+    if(names.length===1) openExample('guide/'+names[0]);
+    else openExample('selection',names);
+  }});
   click('try-fleet',()=>openExample('fleet'));
   const shortcut=/^#sheet\/([a-z]+)$/.exec(location.hash);
   if(shortcut) openExample(shortcut[1]);
+  else if(location.hash.startsWith('#sheet/guide/')) {
+    const name=Object.keys(PlanExamples).find(n=>'#sheet/guide/'+encodeURIComponent(n)===location.hash);
+    if(name) openExample('guide/'+name);
+    else paste();
+  }
   else if(location.hash==='#sheet') paste();
   const drop=$('drop');
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('dragging');};
@@ -1248,7 +1301,7 @@
         const name=`<strong>${esc(row.name)}</strong> ${result.sampleInputs.has(row.id)?'<span class="tag sample">Sample inputs</span>':''}<small>${esc(row.id)}</small>`;
         if (conflict) return `<div class="answer-line">${name}<label class="inline">
           <input type="checkbox" data-choice="${index}" ${selected.has(index)?'checked':''}>
-          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis,row.beforePriceUnits)} ${esc(row.beforeSource)} ${esc(row.beforeBands)}${terms(row.beforeQuoteRef,row.beforeQuoteUntil)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}${terms(row.quoteRef,row.quoteUntil)}</strong>${row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
+          <span>Replace ${label(row.field)} · ${reading(row.field,row.before,row.beforeBasis,row.beforePriceUnits)} ${esc(row.beforeSource)} ${esc(row.beforeBands)}${terms(row.beforeQuoteRef,row.beforeQuoteUntil)} → <strong>${reading(row.field,row.after,row.afterBasis)} ${esc(row.afterSource)} ${esc(row.afterBands)}${terms(row.quoteRef,row.quoteUntil)}</strong>${row.confirmQuantity?'<small>Confirm this count applies to the selected meter.</small>':row.confirmRate?'<small>Confirm the quote applies to the selected meter.</small>':row.confirmUsage?'<small>Confirm the usage is in the new billing unit before restoring this value.</small>':row.billingConflict?'<small>Billing details differ. Confirm the selected service, region, SKU and unit match this answer.</small>':''}</span></label></div>`;
         const old=before.get(row.id);
         const detail=group==='updates'?
           (row.previousRate?.reason==='imported'?'Imported lookup held for review<br>':'')+

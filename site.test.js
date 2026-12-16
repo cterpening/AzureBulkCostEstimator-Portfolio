@@ -46,7 +46,7 @@ test('the website contains just the reviewed static files', () => {
   const expected = [
     '.nojekyll','NOTICE.txt','app.js','azure-names.js','catalog-apps.js','catalog-compute.js','catalog-data.js','catalog-network.js',
     'charges-apps.js','charges-data.js','charges-network.js','csv.js','fleet.html','fleet.svg','index.html','model.js',
-    'plan-answers.js','plan-components.js','plan-entry.js','plan-files.js','plan-focus.js','plan-guide.js','plan-import.js','plan-loader.js',
+    'plan-answers.js','plan-components.js','plan-entry.js','plan-examples.js','plan-files.js','plan-focus.js','plan-guide.js','plan-import.js','plan-loader.js',
     'plan-model.js','plan-regions.js','plan-retail.js','plan-review.js','plan-services.js','plan-sheet.js','plan-workbook.js','planner.css','planner.js',
     'read-xlsx.js','region-ui.js','retail-allowances.js','retail-analytics.js','retail-apps.js','retail-bands.js','retail-clusters.js',
     'retail-compute.js','retail-connectivity.js','retail-data.js','retail-databases.js','retail-edge.js','retail-extras.js',

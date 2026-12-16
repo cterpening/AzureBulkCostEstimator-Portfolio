@@ -102,7 +102,15 @@
     const original=editId?project.rows.find(r=>r.id===editId):null;
     if ((!original||copy) && project.rows.length>=10000) return toast('The maximum is 10,000 rows per plan.');
     const row=original?{...original}:{id:id(),name:'',service,unit:o(service,0),region:'',sku:'',quantity:1,usage:null,included:0,rate:null,source:'missing'};
-    if (copy) { delete row.inventorySource;delete row.checks; row.id=id(); row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy'; }
+    if (copy) {
+      delete row.inventorySource;
+      delete row.checks;
+      delete row.confirmQuantity;
+      delete row.confirmUsage;
+      delete row.confirmRate;
+      row.id=id();
+      row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy';
+    }
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
@@ -236,7 +244,8 @@
         priceUnits:rate!==null && source==='lookup'?priceUnits:undefined,
         primaryRegion:rate!==null && source==='lookup'?primaryRegion:undefined,name:key('resource')||charge,
         region:row.region===key('region')?row.region:PlanRegions.canonical(key('region')),sku:key('sku'),
-        quantity:numeric('quantity'),usage:numeric('usage'),usageBasis:key('usage-basis'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
+        confirmQuantity:row.confirmQuantity,confirmUsage,confirmRate:row.confirmRate,
+        quantity:numeric('quantity'),usage:numeric('usage'),usageBasis:key('usage-basis'),unit:key('unit'),included:numeric('included')??0,
         rate,source:rate===null?'missing':source==='missing'?'manual':source,
         checkedAt:rate===null?undefined:checkedAt,validUntil:rate===null?undefined:validUntil,
         ...quoteInput(''),previousRate:rate===null?previousRate:undefined};
@@ -656,7 +665,10 @@
             hasQuote(terms) && !sameQuote(terms,r));
           if (r[field]!==n || basisChange || rateChange) {
             next={...next,[field]:n};
-            if (field==='quantity') example??=r.id;
+            if (field==='quantity') {
+              delete next.confirmQuantity;
+              example??=r.id;
+            }
             if (field==='usage') {
               if (basis==='combined') next.usageBasis=basis;
               else delete next.usageBasis;
@@ -672,6 +684,7 @@
               const prior=r.previousRate||r;
               if (hasQuote(prior) || prior.priceUnits) quoteChanges++;
               if (prior.priceUnits) converted++;
+              delete next.confirmRate;
               delete next.priceUnits;
               next.source='manual';next.checkedAt=now;
               delete next.validUntil;delete next.previousRate;delete next.matchedMeter;delete next.primaryRegion;

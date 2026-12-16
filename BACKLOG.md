@@ -12,6 +12,18 @@ private inventories, credentials and price data outside the repository.
 
 ## Paste, pricing and accuracy
 
+- [x] [Preview starting charges](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#examples)
+  for a single service or a custom mix of the 135 guides. Keep prices blank.
+  [Mobile checks](check_guide_examples.py) cover all 135 individually and a
+  sorted Excel return. [Bulk checks](guide-examples.test.js) price 10,000
+  synthetic rows, hold missing quotes and expire the whole batch.
+- [x] Keep declined meter changes on hold across [reordered returns](plan-answers.test.js).
+  Verify pricing timestamps, alternate billing quantities and linked license
+  reviews through [Excel and CSV](check_return_consent.py).
+- [x] Match ten East US ExpressRoute Gateway, Public IP and Firewall meters
+  to Global primary records. Verify both records agree on the named offer,
+  price, unit, dates and meter ID in [network tests](retail-network.test.js).
+
 - [x] Search and preserve all 2,082 distinct resource types in Microsoft FinOps
   v15. Accept unlisted names, region, SKU and unit. Allow a direct Excel
   download with unresolved items. [Tests](plan-sheet.test.js) cover 6,280
@@ -213,8 +225,12 @@ private inventories, credentials and price data outside the repository.
   Price [Network Protection](check_protection_prices.py) and [Communication
   Services](check_communication_prices.py) with verified billing regions.
   All 131 guides with built-in offers now have a starting-unit lookup.
-- [ ] Investigate published meters for Azure Migrate, Entra ID, Entra Workload ID
-  and Power BI Pro. Keep unverified commitments on quotes. Prioritize grant and tier calculations,
+- [x] Check current service and product names for Azure Migrate, Entra ID,
+  Entra Workload ID and Power BI Pro. The [candidate search](check_guide_prices.py)
+  on 16 December returned only unrelated Entra External ID and provisioning
+  meters. Keep these starting charges on quotes or exact IDs.
+- [ ] Revisit subscription and migration offers if Microsoft publishes matching
+  consumption meters. Prioritize grant and tier calculations,
   deployment-specific AI prices and explicit capacity sizing. Keep quotes
   available for negotiated, restricted and unverified prices.
 - [x] Add 187 mappings for AI, IoT, platform services and shared allowances.
@@ -224,6 +240,10 @@ private inventories, credentials and price data outside the repository.
 - [x] Confirm new live API meter examples for Automation, API Management,
   Event Grid, Logic Apps, Log Analytics and OpenAI. Validate all 187 new
   identifiers and unit schedules against primary consumption metadata.
+- [x] Verify all 131 [retail starting examples](check_guide_prices.py)
+  against the API on 16 December 2026. Test single and bulk price selection,
+  native tiers, monthly conversions, CSV returns, saved plans and expiry.
+  See the exact examples in the [guide inventory](SERVICE-COVERAGE.md#guide-inventory).
 - [ ] Verify more live combinations by service and region, including
   databases and AI deployments. Collect explicit pricing evidence for each
   profile. Keep ambiguous, throttled and unsupported requests unpriced.
@@ -384,8 +404,12 @@ Blob Storage
   per-row grants, including mixed manual and retail prices. [Pool compatible
   rows](check_row_grants.py) only after preview and confirmation. [Hold
   incomplete schedules](check_schedule_return.py) on a changed meter when
-  the original plan is available. Explicit month boundaries, partial grants
-  and detecting equivalent allowances on different quoted meters remain open. Use separate plans for different months. Check
+  the original plan is available. [Cross-schedule checks](container-apps-grants.test.js)
+  cover Container Apps active and idle seconds and partial deductions against
+  known caps. [License checks](check_license_overlap.py) flag overlapping
+  user or identity charges and reopen when the terms change.
+  Explicit month boundaries and equivalent allowances on unrelated custom
+  quotes remain open. Use separate plans for different months. Check
   cross-route and cross-region allowances against an authorized quote.
 
 ## Later · Local scripts and optional chat

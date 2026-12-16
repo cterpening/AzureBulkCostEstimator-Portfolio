@@ -156,13 +156,26 @@
     Object.entries({...capacityGuides,...unitGuides}).map(([service,alt])=>[
       service,Object.freeze([...new Set([...(parts[service]||[]),...alt.extras])])
     ]))});
-  const alternative = ({service,unit}) =>
-    unitGuides[service] && unit===unitGuides[service].unit ? unitGuides[service] :
-    capacityGuides[service] && unit===capacityGuides[service].unit ? capacityGuides[service] :
-    otherUnits[service] && unit===otherUnits[service].unit ? otherUnits[service] :
-    service==="Cosmos DB" && unit==="million RUs" ? serverless :
-    service==="IoT Central" && unit==="device-hour" ? hourlyDevices :
-    service==="Relay" && unit==="listener-hour" ? hourlyRelay : null;
+  const alternateGuide = (service,matches) =>
+    unitGuides[service] && matches(unitGuides[service].unit) ? unitGuides[service] :
+    capacityGuides[service] && matches(capacityGuides[service].unit) ? capacityGuides[service] :
+    otherUnits[service] && matches(otherUnits[service].unit) ? otherUnits[service] :
+    service==="Cosmos DB" && matches("million RUs") ? serverless :
+    service==="IoT Central" && matches("device-hour") ? hourlyDevices :
+    service==="Relay" && matches("listener-hour") ? hourlyRelay : null;
+  const alternative = ({service,unit}) => alternateGuide(service,name=>name===unit);
+
+  // A source resource count can differ from the guide's billing quantity.
+  // Check spelling variants here without changing the submitted unit or
+  // weakening the exact match required for price and companion selection.
+  function countCheck({service,unit}) {
+    const checks=globalThis.PlanCountChecks;
+    if (!unit || !Object.hasOwn(checks,service)) return "";
+    const matches=name=>name.toLowerCase()===unit.toLowerCase();
+    if (matches(services[service][0])) return checks[service];
+    const guide=alternateGuide(service,matches);
+    return guide ? "Check the number of "+guide.quantity.toLowerCase()+". "+guide.hint : "";
+  }
   function gatewayTier(row) {
     if (row.service!=="API Management" || row.meterId || !row.sku) return;
     const retail=globalThis.PlanRetail || require("./plan-retail.js");
@@ -198,11 +211,26 @@
     return Object.hasOwn(parts,row.service) && (services[row.service][0]===row.unit || alt) ? parts[row.service] : [];
   }
 
+  // Paid user and workload counts can span several billing guides. Keep
+  // people and app identities distinct even within one tenant.
+  function license(row) {
+    return row.unit==="user-month" && ["Power BI Pro","Entra ID"].includes(row.service) ||
+      row.service==="Entra Workload ID" && row.unit==="identity-month";
+  }
+  function coveredLicense(row) {
+    if (row.rate===0 && !row.bands || row.usage===0) return true;
+    if (row.usage==null || row.quantity==null) return false;
+    const count=row.usageBasis==="combined"?1:row.quantity;
+    return Math.round(row.usage*1e6)*count<=Math.round(row.included*1e6);
+  }
   // Compact change detector for a local review, not proof of authenticity.
-  // Prices, readings and display names can change without changing coverage.
+  // A tenant's seat count can be a combined reading on one row. Bind
+  // paid coverage to that reading and its terms, even if quantity is fixed.
   function stamp(row, label) {
-    return fingerprint(JSON.stringify([row.id, label, row.service, row.unit, row.region, row.sku,
-      row.meterId, row.quantity, row.scope]));
+    const fields=[row.id,label,row.service,row.unit,row.region,row.sku,row.meterId,row.quantity,row.scope];
+    if (license(row)) fields.push(row.usage,row.usageBasis||"each",row.included,row.parentService,
+      row.source,row.quoteRef,row.quoteUntil,row.checkedAt,row.matchedMeter,row.rate,row.bands);
+    return fingerprint(JSON.stringify(fields));
   }
   function fingerprint(text) {
     let a = 2166136261, b = 5381;
@@ -571,6 +599,9 @@
          item.row.sku==="Public zones (full month)" && row.sku==="Private queries")) return false;
     if (item.service==="Container Instances" && row.sku==="Standard Windows software" &&
         (item.row.region!==row.region || ["Standard Spot","Confidential containers ACI"].includes(item.row.sku))) return false;
+    // An unpriced draft can still be linked. For a confirmed entitlement
+    // record the reason instead of claiming a linked row buys more seats.
+    if (license(row) && coveredLicense(row)) return false;
     if (reviewerLicense(item.row,item.service,item.unit)) return /^(?:(?:Microsoft )?Entra ID )?P2$/i.test(row.sku);
     if (["DocumentDB","Cosmos DB"].includes(item.row.service) && item.row.service===row.service &&
         item.row.region!==row.region) return false;
@@ -603,7 +634,8 @@
         return;
       }
       if (!matches(item,row) || target!==stamp(row,item.label)) {
-        item.detail="The meter or quantity for linked row " + link + " changed. Check the coverage again.";
+        item.detail=license(row) ? "Review the license count and terms for row "+link+". For covered seats, exclude this charge with a reason." :
+          "The meter or quantity for linked row " + link + " changed. Check the coverage again.";
         return;
       }
       name=row.name;
@@ -765,6 +797,7 @@
       hint:"This summary combines different historical charges. Check the resource and price ID view for missing meters. Include separate forecast rows where needed, then explain which charges this estimate covers."};
   }
   const accessOverlap="Potential duplicate external users";
+  const licenseOverlap="Potential duplicate licenses";
   const domainOverlap="Potential duplicate load balancing";
   const dnsScope="DNS volume bands";
   const periodOverlap="Potential duplicate time";
@@ -789,7 +822,7 @@
         !(offer.apiService==="Log Analytics" && offer.meter==="Analytics Logs Data Retention")) return;
     return [row.region,offer.apiService,offer.product,offer.apiSku,offer.meter,offer.apiUnit];
   }
-  const overlapLabels=new Set([accessOverlap,meterOverlap,languageOverlap,firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap,domainOverlap]);
+  const overlapLabels=new Set([accessOverlap,licenseOverlap,meterOverlap,languageOverlap,firewallOverlap,"Potential duplicate telemetry","Potential duplicate pushes",dnsScope,periodOverlap,domainOverlap]);
   // Both units can describe the same consumption. Keep distinct charges
   // (e.g. hot and cool capacity) in separate comparisons.
   const timeUnits=new Map([
@@ -829,6 +862,9 @@
         // serve the same users, including at different monthly price tiers.
         label=accessOverlap;
         kind=row.id;
+      } else if (license(row) && !coveredLicense(row)) {
+        label=licenseOverlap;
+        kind=row.id;
       } else if (row.service==="AI Language" && linkedOffer(row)?.sharedVolume) {
         label=languageOverlap;
         kind=JSON.stringify([!!linkedOffer(row).pooled,row.scope?.toLowerCase()||row.id]);
@@ -857,7 +893,8 @@
         label=periodOverlap;
         kind=row.unit;
       } else continue;
-      const key=meter ? JSON.stringify([label,...meter]) : label===accessOverlap ? label : label===firewallOverlap ?
+      const key=meter ? JSON.stringify([label,...meter]) : label===accessOverlap ? label :
+        label===licenseOverlap ? JSON.stringify([label,row.service]) : label===firewallOverlap ?
         JSON.stringify([label,row.region,row.unit.startsWith("GB")?"traffic":"deployment"]) :
         label===periodOverlap ?
         JSON.stringify([label,row.service,row.region,timeUnits.get(row.service).findIndex(pair=>pair.includes(row.unit))]) :
@@ -875,6 +912,17 @@
       const first=members[0];
       const token=fingerprint(JSON.stringify(members.map(row=>[stamp(row,label),row.usage,row.usageBasis])));
       const count=members.length.toLocaleString("en-US");
+      if (label===licenseOverlap) {
+        const guidance=first.service==="Power BI Pro" ?
+          "Count each paid Pro user once across Fabric, Embedded and standalone plans. Check bundled licenses." :
+          first.service==="Entra ID" ?
+          "Check that P1 and P2 groups do not count the same people. Include only uncovered P2 reviewers and check existing entitlements." :
+          "Count each eligible workload identity once across Premium features. Keep human reviewers on a separate Entra ID row.";
+        owners.set(first.id,{label,unit:first.unit,overlap:true,token,licenseIds:members.map(r=>r.id),
+          hint:"These "+count+" "+first.service+" rows may overlap. "+guidance+
+            " Confirm separate tenants, distinct groups or different periods without naming individuals."});
+        continue;
+      }
       const hint=label===accessOverlap ?
         "These "+count+" rows may count the same users. Keep each connected user once per tenant and billing month across all pools, regions and subscriptions. Use the first subscription accessed. Any desktop use replaces apps-only access. Confirm the counts are distinct." :
         label===meterOverlap ?
@@ -921,7 +969,11 @@
           row.source,row.bands,row.checkedAt,row.validUntil,row.quoteRef,row.quoteUntil,row.included,row.rate];
       })]));
       const perRow=allowance.individualIds?.length;
-      const hint=perRow ? perRow+" individual deductions and "+allowance.scopes.length+" pricing groups may share one allowance of "+
+      const hint=allowance.assigned ? "These entries assign "+allowance.assigned+" "+allowance.unit+
+        " to free usage. The monthly allowance for "+allowance.scopeLabel+" is "+
+        allowance.units.toLocaleString("en-US",{maximumFractionDigits:6})+" "+allowance.unit+
+        ". Keep each price separate. Check the split and correct included units or free tiers in the inventory. Confirm separate allowances only if each qualifies." :
+        perRow ? perRow+" individual deductions and "+allowance.scopes.length+" pricing groups may share one allowance of "+
         allowance.units.toLocaleString("en-US",{maximumFractionDigits:6})+" "+allowance.unit+
         ". Pool compatible manual rows or correct overlapping deductions in the inventory. Confirm separate allowances only if each qualifies." :
         allowance.scopes.length+" pricing groups each start a free tier of "+
@@ -1029,6 +1081,7 @@
           state:"open", detail:"Confirm whether this charge applies."};
         if (meter.overlap) {
           item.overlap=true;
+          if (meter.licenseIds) item.licenseIds=meter.licenseIds;
           item.detail=label===sourceScope?"Check the charges combined in this summary.":label===dnsScope?"Verify independent DNS billing scopes.":"Remove duplicate usage or confirm distinct readings.";
         }
         if (meter.allowance) {
@@ -1136,6 +1189,6 @@
     return rows.map(r=>changed.get(r.id)||r).concat(added);
   }
 
-  globalThis.PlanReview=Object.freeze({inspect,apply,mergeAllowance,poolIncluded,grantReview,matches,validate,linkIds,choices,alternative,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
+  globalThis.PlanReview=Object.freeze({inspect,apply,mergeAllowance,poolIncluded,grantReview,matches,validate,linkIds,choices,alternative,countCheck,variantKey,companionSku,companionDefaults,allComponents,capacityGuides,unitGuides});
   if (typeof module!=="undefined" && module.exports) module.exports=globalThis.PlanReview;
 })();

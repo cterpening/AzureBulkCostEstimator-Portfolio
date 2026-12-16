@@ -236,8 +236,7 @@
     const countsResources = ["instancecount","resourcecount","vmcount","count","instances"].includes(names[mapping.quantity]);
     // Components load after this file in the browser. A rough list has
     // its own match and count review in PlanSheet before any rows are added.
-    if (!list && !globalThis.PlanCountChecks && typeof require === "function") require("./plan-components.js");
-    const countChecks = globalThis.PlanCountChecks;
+    const review = !list && (globalThis.PlanReview || require("./plan-review.js"));
     const onePerRow = options.onePerRow === true && (mapping.quantity ?? -1) === -1;
     const fallbackService = options.service || "Custom meter";
     if (typeof fallbackService !== "string") throw new TypeError("Choose a default service name.");
@@ -321,10 +320,11 @@
       if (!notUSD && rate !== null && hourlyMismatch) {
         issue("rate", "An hourly price requires an hourly billing unit. Check the quoted rate.");
       }
-      if (!list && quantity !== null && countChecks && Object.hasOwn(countChecks, service)
-          && unit.toLowerCase() === defaultUnit.toLowerCase() && (onePerRow || countsResources || !values.unit)) {
+      const countCheck = review && quantity !== null && (onePerRow || countsResources || !values.unit)
+        && review.countCheck({service, unit});
+      if (countCheck) {
         const origin = onePerRow ? "One per row may not apply." : "Review source count " + quantity + ".";
-        issue("quantity", origin + " " + countChecks[service]);
+        issue("quantity", origin + " " + countCheck);
         quantity = null;
       }
       // A sheet-wide answer applies only to readings that lack their own basis.
