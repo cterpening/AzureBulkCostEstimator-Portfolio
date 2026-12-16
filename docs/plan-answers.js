@@ -11,7 +11,8 @@
   };
   const evidenceFields = {
     matchedMeter: "Matched meter ID", checkedAt: "Lookup checked UTC",
-    validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers"
+    validUntil: "Offer ends UTC", manualAt: "Manual entry UTC", parentService: "Parent service", bands: "Additional tiers",
+    checks: "Related decisions"
   };
   const numbers = new Set(["quantity", "usage", "included", "rate"]);
   const billing = new Set(["service", "region", "sku", "unit", "meterId", "scope"]);
@@ -33,7 +34,7 @@
   function recognizes(headerCells) {
     const names = new Set(headerCells.map(normalize));
     // A removed ID column must not silently turn a return into an append.
-    return names.has(normalize(headings.id)) ||
+    return names.has(normalize(headings.id)) || names.has(normalize(evidenceFields.checks)) ||
       Object.entries(headings).every(([field, heading]) => field === "id" || field === "meterId" ||
         field === "scope" || names.has(normalize(heading)) ||
         (field === "usage" && (names.has(normalize(monthlyUsage)) || names.has(normalize(usageBasis)))));
@@ -97,9 +98,34 @@
       if (source === "missing") throw new Error("Use manual for a new price or leave USD per unit blank.");
       values.source = source === "sample" ? "sample" : "manual";
     }
-    const { manualAt, parentService, bands, ...lookupEvidence } = evidence;
+    const { manualAt, parentService, bands, checks, ...lookupEvidence } = evidence;
     if (bands && values.rate === undefined) throw Error("Include the first USD rate with additional tiers.");
-    return { values, basis, source, parentService, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
+    return { values, basis, source, parentService, checks, bands: bands ? model.tierText(bands) : undefined, lookupEvidence, manualAt: source === "manual" ? manualAt : undefined };
+  }
+
+  function decisions(text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error("Related decisions must be valid JSON. Keep the downloaded cell or leave it blank.");
+    }
+    if (!Array.isArray(parsed) || !parsed.length) {
+      throw new Error("Related decisions need a nonempty array. Leave this cell blank to keep decisions or review related charges in the app.");
+    }
+    return parsed;
+  }
+
+  // Compare validated records by label. Sorting the sheet or reordering
+  // decisions does not change the set of links and exclusions.
+  function sameDecisions(current = [], returned = []) {
+    if (current.length !== returned.length) return false;
+    const byLabel = new Map(current.map(check => [check.label, check]));
+    return returned.every(check => {
+      const existing = byLabel.get(check.label);
+      return existing && Object.keys(existing).length === Object.keys(check).length &&
+        Object.keys(check).every(key => existing[key] === check[key]);
+    });
   }
 
   function replaceRate(row, rate, source, checkedAt, bands) {
@@ -125,12 +151,15 @@
 
     for (const { number, cells } of records) {
       try {
-        const { values, basis, source, parentService, bands, lookupEvidence, manualAt } = answers(cells, mapping);
+        const { values, basis, source, parentService, checks, bands, lookupEvidence, manualAt } = answers(cells, mapping);
         const { id } = values;
         if (locations.has(id)) throw new Error(`Duplicate Planner row ID “${id}”, also on row ${locations.get(id)}. Each ID must be unique.`);
         locations.set(id, number);
         if (source === "sample") sampleInputs.add(id);
         const row = current.get(id);
+        if (values.region && row?.region!==values.region) {
+          values.region=(globalThis.PlanRegions || require("./plan-regions.js")).canonical(values.region);
+        }
         // Validate proposed values together without pricing a different meter
         // at a withheld rate or attaching an old lookup date to a new price.
         let candidate = { ...(row || draft), ...values };
@@ -139,6 +168,7 @@
         if (basis && (values.usage !== undefined || candidate.usage === null)) setBasis(candidate, basis);
         // Do not let a name edit or a blank cell remove overlap checks.
         if (!row && parentService) candidate.parentService = parentService;
+        if (checks !== undefined) candidate.checks = decisions(checks);
         const meterChanges = row ? [...billing].filter(field => row[field] !== candidate[field]) : [];
         // A copied lookup cannot become an active manual quote by clearing
         // its source cell, editing its meter or accepting all conflicts.
@@ -154,6 +184,9 @@
         } else if (values.rate !== undefined) replaceRate(candidate, values.rate, values.source, manualAt, bands || (meterChanges.length || row?.source!=="manual" ? undefined : row?.bands));
         else if (meterChanges.length) candidate = model.holdPrice(candidate, "meter");
         const incoming = model.validateRow(candidate);
+        if (row && checks !== undefined && !sameDecisions(row.checks, incoming.checks)) {
+          throw new Error("Related decisions differ from the plan. Leave this cell blank to keep the current decisions and review related charges in the app.");
+        }
         if (!row) {
           additions.push(incoming);
           continue;

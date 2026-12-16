@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="planner.css">
   <script defer src="plan-model.js"></script>
+  <script defer src="plan-regions.js"></script>
   <script defer src="plan-files.js"></script>
   <script defer src="plan-workbook.js"></script>
   <script defer src="catalog-compute.js"></script>
@@ -25,6 +26,7 @@
   <script defer src="charges-data.js"></script>
   <script defer src="charges-network.js"></script>
   <script defer src="plan-components.js"></script>
+  <script defer src="plan-review.js"></script>
   <script defer src="retail-compute.js"></script>
   <script defer src="retail-network.js"></script>
   <script defer src="retail-apps.js"></script>
@@ -36,6 +38,8 @@
   <script defer src="read-xlsx.js"></script>
   <script defer src="planner.js"></script>
   <script defer src="plan-entry.js"></script>
+  <script defer src="review-ui.js"></script>
+  <script defer src="region-ui.js"></script>
   <script defer src="retail-ui.js"></script>
   <script defer src="service-picker.js"></script>
   <script defer src="plan-loader.js"></script>
@@ -63,7 +67,7 @@
     <div>
       <p class="kicker">Cloud engineering <span>/</span> Cost planning</p>
       <h1 id="title">Azure Bulk Cost Estimator</h1>
-      <p class="lead">Turn a rough list into an Excel input sheet, price one resource, or review an inventory of up to 10,000 rows.</p>
+      <p class="lead">Estimate up to 10,000 rows at once. Paste your Azure inventory, build an Excel sheet and compare monthly costs by service and region.</p>
     </div>
     <img class="art" src="fleet.svg" alt="" width="318" height="168">
   </section>
@@ -147,9 +151,28 @@
     </div>
     <details id="differences"><summary id="difference-count"></summary><div id="changes"></div></details>
   </section>
+  <div id="inventory-tools" hidden>
+  <section class="panel bar" id="region-card" aria-labelledby="region-title">
+    <div><h2 id="region-title">Regions</h2>
+      <p id="region-summary"></p>
+      <small id="region-note"></small></div>
+    <div class="region-actions">
+      <button class="btn" id="set-regions">Set regions</button>
+      <button class="text-button" id="view-regions">View costs</button>
+    </div>
+  </section>
+  <section class="panel bar" id="coverage" aria-labelledby="coverage-title" hidden>
+    <div><h2 id="coverage-title">Related charges</h2>
+      <p id="coverage-summary" aria-live="polite"></p>
+      <small id="coverage-note"></small></div>
+    <button class="btn" id="review-charges">Review charges</button>
+  </section>
+  </div>
   <section class="panel" id="inventory-card" aria-labelledby="inventory-title">
     <div class="bar toolbar">
-      <h2 id="inventory-title">Resources <span id="count"></span></h2>
+      <div><h2 id="inventory-title">Resources <span id="count"></span></h2>
+        <button class="text-button" id="clear-region" aria-label="Clear region filter" hidden></button>
+      </div>
       <div class="row">
         <input type="search" placeholder="Find a resource or SKU" aria-label="Search charges" id="search">
         <select aria-label="Filter charges" id="filter"><option value="all">All charges</option><option value="missing">Needs input</option><option value="unit">No unit</option><option value="quantity">No quantity</option><option value="usage">No usage</option><option value="rate">No rate</option><option value="sample">Sample rates</option><option value="manual">Manual rates</option><option value="lookup">Lookups</option></select>
@@ -193,6 +216,14 @@
     <details><summary>What if I only know the service names and quantities?</summary>
       <p>Leave uncertain usage and rates blank. Save each row as a draft, then choose <strong>Needs input</strong> to work through the gaps. The subtotal includes only priced rows. An incomplete estimate has no final total. The suggested quantities are planning examples. Replace them with your own measurements.</p>
       <p>In a file, one row can represent a resource or a group of matching resources. Keep the actual quantity. Set <strong>Usage basis</strong> to <strong>each</strong> for one resource or <strong>combined</strong> for the whole row. Four VMs at 176 hours each use 704 hours combined. Review the column mapping before importing. Formulas are never executed. Use a values-only workbook.</p>
+    </details>
+    <details><summary>How do I apply a region to many rows?</summary>
+      <p>Set a default for missing entries when you paste a list. In an existing plan, filter the inventory and use <strong>Set regions</strong>. You can update a service across all filtered pages. Review changed prices and linked charges after a move.</p>
+      <p><strong>View costs</strong> under Regions groups the whole plan by billing location. Choose a location to see its rows. Excel lists region codes and access notes on <strong>Regions</strong>. Check service availability and your subscription before using a region.</p>
+    </details>
+    <details><summary>How do I avoid counting shared charges twice?</summary>
+      <p>Choose <strong>Review charges</strong>. Link an existing meter, add an unpriced draft, or explain why the charge does not apply. Several resources can link to the same charge. Its cost appears once. A changed quantity or region can reopen the check.</p>
+      <p>Keep <strong>Related decisions</strong> unchanged on input sheets. This field includes linked row IDs and exclusion reasons even when prices are hidden. The displayed subtotal covers entered rows while related checks are open.</p>
     </details>
     <details><summary>How do I build an estimate?</summary>
       <p>Choose <strong>New plan</strong> for a blank plan or a sample architecture. Each line represents one billable meter. Enter its unit price, monthly usage and usage basis. Choose the correct region and SKU. Add separate charges for companion services such as disks, backups and traffic.</p>

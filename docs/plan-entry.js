@@ -52,7 +52,7 @@
     const original=editId?project.rows.find(r=>r.id===editId):null;
     if ((!original||copy) && project.rows.length>=10000) return toast('The maximum is 10,000 rows per plan.');
     const row=original?{...original}:{id:id(),name:'',service,unit:o(service,0),region:'',sku:'',quantity:1,usage:null,included:0,rate:null,source:'missing'};
-    if (copy) { row.id=id(); row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy'; }
+    if (copy) { delete row.checks; row.id=id(); row.name=row.name.slice(0,123).replace(/[\uD800-\uDBFF]$/u,'')+' copy'; }
     const list=Object.keys(services);
     const selected=list.includes(row.service)?row.service:'Custom meter';
     const custom=selected==='Custom meter';
@@ -65,7 +65,8 @@
         <label id="custom-wrap" class="full" ${custom?'':'hidden'}>Service label<input id="custom" maxlength="64" value="${custom?esc(row.service):''}" placeholder="Custom meter"></label>
         <label>Region<input id="region" maxlength="80" value="${esc(row.region)}" list="regions" placeholder="e.g. eastus"></label>
         <label>SKU or tier<input id="sku" maxlength="80" value="${esc(row.sku)}"></label>
-        <datalist id="regions">${options(['eastus','eastus2','westus2','centralus','northeurope','westeurope','uksouth','canadacentral','australiaeast','southeastasia','Global','Zone 1','Nonregional'])}</datalist>
+        <datalist id="regions">${PlanRegions.options()}</datalist>
+        <small id="location-help" class="full" role="status"></small>
       </div>
       <label id="offer-wrap" hidden>Microsoft retail offer
         <select id="offer"></select>
@@ -122,16 +123,11 @@
       original&&!copy?'Save changes':'Add to estimate',()=>{
         const updated=PlanModel.validateRow(get());
         if (original?.origin && !copy) updated.origin=original.origin;
-        const rows=original&&!copy?project.rows.map(item=>item.id===updated.id?updated:item):[...project.rows,updated];
-        for(const choice of $('companion-options').querySelectorAll('input:checked')) {
-          const charge=PlanComponents[updated.service][Number(choice.value)];
-          const label=charge.label+' · '+updated.name;
-          rows.push(PlanModel.validateRow({
-            id:id(),name:label.slice(0,128).replace(/[\uD800-\uDBFF]$/u,''),parentService:updated.service,
-            service:charge.service||updated.service,unit:charge.unit,region:charge.service?'':updated.region,
-            sku:'',quantity:null,usage:null,included:0,rate:null,source:'missing'
-          }));
-        }
+        let rows=original&&!copy?project.rows.map(item=>item.id===updated.id?updated:item):[...project.rows,updated];
+        const changes=Array.from($('companion-options').querySelectorAll('input:checked'),choice=>({
+          id:updated.id,label:PlanComponents[updated.service][Number(choice.value)].label,add:id()
+        }));
+        if (changes.length) rows=PlanReview.apply(rows,changes);
         const again=$('again').checked;
         commitRows(rows,!original||copy);
         if (again) {
@@ -144,8 +140,9 @@
     function get() {
       const charge=key('service')==='Custom meter'?key('custom')||'Custom meter':key('service');
       const rate=numeric('rate');
-      return {id:row.id,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,parentService:row.parentService,meterId:key('meter-id')||undefined,
-        matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,name:key('resource')||charge,region:key('region'),sku:key('sku'),
+      return {id:row.id,scope:key('scope')||undefined,bands:key('bands')||undefined,service:charge,checks:row.checks,parentService:row.parentService,meterId:key('meter-id')||undefined,
+        matchedMeter:rate!==null && source==='lookup'?matchedMeter:undefined,name:key('resource')||charge,
+        region:row.region===key('region')?row.region:PlanRegions.canonical(key('region')),sku:key('sku'),
         quantity:numeric('quantity'),usage:numeric('usage'),usageBasis:key('usage-basis'),confirmUsage,unit:key('unit'),included:numeric('included')??0,
         rate,source:rate===null?'missing':source==='missing'?'manual':source,
         checkedAt:rate===null?undefined:checkedAt,validUntil:rate===null?undefined:validUntil,
@@ -273,6 +270,8 @@
       text('companion-count','Add related charges · '+extras.length+' to check');
       const existing=new Set(project.rows.filter(r=>r.id!==row.id).map(r=>JSON.stringify([r.service,r.unit])));
       $('companion-options').innerHTML=extras.map((extra,i)=>{
+        const decision=row.checks?.find(c=>c.label===extra.label);
+        if (decision) return `<div><b>${esc(extra.label)}</b><small>Decision recorded. Use Review charges to check or change it.</small></div>`;
         const conflict=existing.has(JSON.stringify([extra.service||service,extra.unit]));
         return `<label class="inline"><input type="checkbox" value="${i}"><span>${esc(extra.label)} · ${esc(extra.unit)}
           ${conflict?'<strong>Check for overlap with an existing row.</strong>':''}
@@ -303,6 +302,7 @@
       invalidateRate();guidance();
     };
     function updateLookup() {
+      text('location-help',PlanRegions.note(key('region')));
       const row=get(),vm=PlanRetail.linux(row)&&!row.meterId;
       const offers=PlanRetail.options(row.service);
       const idx=offers.findIndex(r=>r.sku===row.sku && r.unit===row.unit);
@@ -355,6 +355,7 @@
         preview();
       };
     }
+    $('region').onchange=()=>{ if (key('region')!==row.region) $('region').value=PlanRegions.canonical(key('region')); };
     click('vm-url',()=>{
       try { error();window.open(PlanRetail.url(PlanRetail.request(get())),'_blank','noopener,noreferrer'); }
       catch(e) {error(e.message);}

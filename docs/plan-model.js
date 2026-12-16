@@ -246,6 +246,9 @@
       row.bands = tierText(input.bands);
     }
     if (input.parentService) row.parentService = label(input.parentService, "Parent service", 64);
+    if (input.checks !== undefined) {
+      row.checks = (globalThis.PlanReview || require("./plan-review.js")).validate(input.checks, id);
+    }
     if (input.confirmUsage === true && usage === null) row.confirmUsage = true;
     if (input.meterId !== undefined && input.meterId !== "") row.meterId = meterId(input.meterId);
     if (input.matchedMeter !== undefined) {
@@ -391,7 +394,7 @@
     };
   }
 
-  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText });
+  const api = Object.freeze({ calculate, compare, validateRow, holdPrice, reviewPrices, expiry, meterId, decimalText, numericSyntax, tierText, safeText:label });
   globalThis.PlanModel = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -62,7 +62,8 @@
     total: format(4, 4, 164, "right"), count: format(0, 0, 3, "right"),
     warning: format(5, 5, 164, "right"), empty: format(2, 0, 0, "right"),
     label: format(0, 0, 0, "left", 0, 1),
-    text: format(0, 0, 49, "left", 0, 1) // Excel text format preserves leading zeros on edit
+    text: format(0, 0, 49, "left", 0, 1), // Excel text format preserves leading zeros on edit
+    attention: format(5, 5, 0, "left", 0, 1)
   };
   const styleIds = Object.fromEntries(Object.keys(formats).map((key, i) => [key, i]));
   const styles = `<styleSheet xmlns="${main}">
@@ -106,7 +107,9 @@
     const body = data.map((row, i) => {
       const lines = Math.max(1, ...row.map((entry, j) => {
         const v = Array.isArray(entry) && entry[1] === "text" ? entry[0] : entry;
-        return typeof v === "string" ? Math.ceil(v.length / (widths[j] - 3)) : 1;
+        if (typeof v !== "string") return 1;
+        const wrap = line => Math.ceil(line.length / (widths[j] - 3));
+        return v.includes("\n") ? v.split("\n").reduce((n,line) => n + wrap(line), 0) : wrap(v);
       }));
       // Preserve the original list text even when it exceeds Excel's maximum display height.
       const height = Math.min(lines * 14, 409);
@@ -124,15 +127,15 @@
 
   const headings = (labels, style = "header") => labels.map(label => [label, style]);
   const money = (cents, style = "amount") => cents == null ? ["Incomplete", "warning"] : [cents / 100, style];
-  function summary(plan, comparison) {
+  function summary(plan, comparison, review, previous) {
     const noBudget = ["Not set", "empty"];
     const rows = [
-      headings(["Monthly cost", "Annual cost", "Monthly budget", "Monthly headroom"]),
+      headings(["Entered monthly USD", "Entered annual USD", "Monthly budget USD", "Budget less entered USD"]),
       [money(plan.total, "total"), money(plan.annual, "total"),
         plan.budget == null ? noBudget : [plan.budget, "total"],
         plan.budget == null ? noBudget : money(plan.budgetDelta, plan.budgetDelta < 0 ? "warning" : "total")],
       [],
-      headings(["Charges", "Sample rates", "Incomplete charges", "Known monthly cost"], "subhead"),
+      headings(["Entered charges", "Sample rates", "Incomplete charges", "Priced subtotal USD"], "subhead"),
       [plan.rows.length, plan.samples, plan.missing, money(plan.known)]
     ];
     if (plan.missing) rows.push([["Check unfinished pricing groups and missing quantities, usage or rates.", "note"]]);
@@ -143,9 +146,19 @@
       rows.push([], headings(["Baseline monthly cost", "Monthly change", "Baseline annual cost", "Annual change"]),
         [money(comparison.before.total), money(comparison.delta), money(comparison.before.annual), money(comparison.annualDelta)]);
     }
-    rows.push([], headings(["Service", "Known monthly cost", "Incomplete charges", "Annual cost"], "subhead"));
+    function coverage(result, prefix) {
+      const status = result.open ? "Review pending" : result.total ? "All checks decided" : "No listed checks";
+      return [[prefix + status, result.open ? "attention" : "label"], result.open, result.linked, result.excluded];
+    }
+    rows.push([], headings(["Related charge review", "Open checks", "Linked checks", "Excluded checks"], "subhead"),
+      coverage(review, comparison ? "Current · " : ""));
+    if (previous) rows.push(coverage(previous, "Baseline · "));
+    if (review.total || previous?.total) rows.push([["See Related charges for decisions. Linked charges count only on their own rows.", "note"]]);
+    rows.push([], headings(["Service", "Priced subtotal USD", "Incomplete charges", "Entered annual USD"], "subhead"));
     for (const s of plan.services) rows.push([s.service, money(s.known), s.missing, money(s.missing ? null : s.known * 12)]);
-    return sheet("Summary", plan.name, "USD snapshot. Update the plan and export again to recalculate.", [36, 24, 24, 24], rows);
+    const note = review.open ? "Entered charges only. Open checks on Related charges may change costs." :
+      "Entered charges only. Update the plan and export again to recalculate.";
+    return sheet("Summary", plan.name, note, [36, 24, 24, 28], rows);
   }
   function charges(plan) {
     const scoped=plan.rows.some(r=>r.scope);
@@ -198,12 +211,73 @@
       [30,45,11,30,14,28,20,24,21,34,21,21,25],rows,true);
   }
 
+  // Uncompressed ZIP entries can exceed the reader's size limit if five
+  // separate checks repeat the same owner across a 10,000-resource report.
+  function compactChecks(rows, items, snapshot) {
+    const owners = new Map();
+    for (const {row,label,state,service,unit,link,reason,detail} of items) {
+      if (!owners.has(row.id)) owners.set(row.id, {row,open:[],linked:[],excluded:[]});
+      const meter = service === row.service ? unit : [service,unit].filter(Boolean).join(" · ");
+      const charge = label + (meter ? " (" + meter + ")" : "");
+      const reference = link ? " → " + link : "";
+      // Reopened decisions retain both the original reason and why it needs review.
+      const explanation = [reason, detail === reason ? null : detail].filter(Boolean);
+      owners.get(row.id)[state].push([charge + reference,...explanation].join(" · "));
+    }
+    for (const {row,open,linked,excluded} of owners.values()) {
+      rows.push([row.name, row.id, row.service, open.length,
+        open.join("\n") || null, linked.join("\n") || null, excluded.join("\n") || null, ...snapshot]);
+    }
+  }
+
+  function relatedCharges(review, previous) {
+    const compact = review.total + (previous?.total || 0) > 10000;
+    const columns = compact ?
+      ["Resource", "Planner row ID", "Service", "Open checks", "Open charges and meters",
+        "Linked charges and row IDs", "Excluded charges and reasons"] :
+      ["Resource", "Planner row ID", "Related charge", "State", "Expected service",
+        "Billing unit", "Linked row ID", "Exclusion reason", "Details", "When to include"];
+    const widths = compact ? [34,42,30,16,80,80,80] : [34,42,36,18,32,30,42,56,53,65];
+    if (previous) { columns.push("Plan"); widths.push(18); }
+    const rows = [headings(columns)];
+    const states = {open:["Open","attention"], linked:"Linked", excluded:"Excluded"};
+    function include({items}, snapshot) {
+      if (compact) return compactChecks(rows, items, snapshot);
+      for (const item of items) {
+        rows.push([item.row.name, item.row.id, item.label, states[item.state], item.service, item.unit,
+          item.link || null, item.reason || null, item.detail === item.reason ? null : item.detail, item.hint, ...snapshot]);
+      }
+    }
+    include(review, previous ? ["Current"] : []);
+    if (previous) include(previous, ["Baseline"]);
+    const note = compact ? "Each line is one check. Filter Open checks above zero for unresolved charges. Edit decisions in the planner." :
+      "Filter State for open checks. Match current IDs with Charge ID on Charges. Edit decisions in the planner.";
+    return sheet("Related charges", "Related charge decisions", note, widths, rows, true);
+  }
+
+  function regionalCosts(groups) {
+    const rows = [headings(["Region", "Entered rows", "Incomplete rows", "Open checks", "Sample rates", "Monthly subtotal USD"])];
+    for (const {region, count, missing, open, samples, known} of groups) {
+      rows.push([region || ["Unassigned", "attention"], [count, "count"], [missing, "count"],
+        [open, "count"], [samples, "count"], money(known, missing || open || samples ? "warning" : "amount")]);
+    }
+    return sheet("Regional costs", "Current plan by region",
+      "Subtotals omit incomplete rows. Open checks may add costs. Sample rates are fictional.",
+      [32, 18, 21, 17, 18, 26], rows, true);
+  }
+
   function build(project, baseline = null) {
     const comparison = baseline == null ? null : model.compare(baseline, project);
     const plan = comparison ? comparison.after : model.calculate(project);
-    const sheets = { Summary: summary(plan, comparison), Charges: charges(plan) };
+    const {inspect} = globalThis.PlanReview || require("./plan-review.js");
+    const review = inspect(plan.rows);
+    const previous = comparison && inspect(comparison.before.rows);
+    const sheets = { Summary: summary(plan, comparison, review, previous), Charges: charges(plan) };
     if (plan.pricingGroups) sheets["Pricing groups"]=pricingGroups(plan.pricingGroups);
     if (comparison) sheets.Comparison = changes(comparison);
+    if (review.total || previous?.total) sheets["Related charges"] = relatedCharges(review, previous);
+    const groups = locations().breakdown(plan, review);
+    if (groups.length > 1) sheets["Regional costs"] = regionalCosts(groups);
     return assemble(sheets);
   }
 
@@ -244,6 +318,23 @@
       [32,36,32,30,72,48],rows,true);
   }
 
+  const locations = () => globalThis.PlanRegions || require("./plan-regions.js");
+  function regionSheet(sheets) {
+    const {entries,billing}=locations();
+    const rows=[headings(["Region code","Display name","Cloud","Access","What to verify"])];
+    for (const r of entries) rows.push([r.code,r.name,r.cloud,r.status||"Check offer",
+      r.cloud==="Public" ? "Confirm service availability, billing region and SKU." : "Verify the quote and subscription for this cloud."]);
+    for (const code of billing) rows.push([code,code,"Billing only","Offer-specific","Use only for a meter requiring this billing location."]);
+    sheets.Regions=sheet("Regions","Azure region codes",
+      "Choose an ARM region in Inventory. Availability depends on service, subscription and offer. The last entries are billing locations.",
+      [28,30,24,20,64],rows,true);
+  }
+
+  function regionValidation() {
+    return `<dataValidation type="list" allowBlank="1" showErrorMessage="0" showInputMessage="1" promptTitle="Azure region" prompt="Select a code or type another location. Check the offer and subscription." sqref="D6:D10005">
+      <formula1>RegionCodes</formula1></dataValidation>`;
+  }
+
   function basisValidation(letter, last) {
     return `<dataValidation type="list" allowBlank="0" showErrorMessage="1" errorTitle="Usage basis" error="Select each or combined." sqref="${letter}6:${letter}${last}">
       <formula1>"each,combined"</formula1></dataValidation>`;
@@ -260,16 +351,16 @@
     const sheets = {
       Inventory: sheet("Inventory", "Monthly inventory", "Copy a row for each SKU. Delete unused rows. See Guidance for help.",
         [33, 29, 18, 26, 14, 24, 18, 18, 18, ...(retail?[42,30,48,20]:[])], input, true,
-        retail && names.length ? `<dataValidations count="1">${basisValidation(column(input[0].length-1),names.length+5)}</dataValidations>` : ""),
+        retail && names.length ? `<dataValidations count="2">${regionValidation()}${basisValidation(column(input[0].length-1),names.length+5)}</dataValidations>` : ""),
       Guidance: sheet("Guidance", "How to fill in your inventory", retail?"Choose each for usage per resource or combined for a total across the row. Keep the full quantity. Leave unknowns blank.":"Use monthly usage for one resource. Leave unknown amounts or rates blank.",
         [29, 26, 30, 56, 55], help, true)
     };
     offerSheet(sheets,names,retail);
-    if (retail) chargeSheet(sheets,names);
+    if (retail) { chargeSheet(sheets,names); regionSheet(sheets); }
     return assemble(sheets);
   }
 
-  function inventoryRules(count, basisIndex) {
+  function inventoryRules(count, basisIndex, withRegions) {
     if (!count) return "";
     const last = count + 5;
     const required = ["B", "C", "F", "G", "H", "J", "L"].map(c => `${c}6:${c}${last}`).join(" ");
@@ -280,7 +371,8 @@
       <conditionalFormatting sqref="B6:L${last}">
         <cfRule type="expression" dxfId="1" priority="2"><formula>$K6="sample"</formula></cfRule>
       </conditionalFormatting>
-      <dataValidations count="${basisIndex >= 0 ? 4 : 3}">
+      <dataValidations count="${3 + Number(basisIndex >= 0) + Number(withRegions)}">
+        ${withRegions ? regionValidation() : ""}
         <dataValidation type="whole" operator="between" allowBlank="1" showErrorMessage="1" sqref="F6:F${last}">
           <formula1>1</formula1><formula2>1000000</formula2></dataValidation>
         <dataValidation type="decimal" operator="between" allowBlank="1" showErrorMessage="1" sqref="H6:I${last}">
@@ -330,7 +422,7 @@
     const fields = [
       ["Name the resource or group.", "Group only resources with the same billing details."],
       ["Enter the service that incurs the charge.", "See the counting and usage prompts below."],
-      ["Enter the Azure region if known.", "Check the region on the quote."],
+      ["Enter the Azure region if known.", "Check the billing location on the quote. A known region does not guarantee access to a SKU."],
       ["Enter the size, tier or product code if known.", "Use a separate row for each SKU."],
       ["Count matching resources.", "Enter a whole number from 1 to 1,000,000."],
       ["Copy the billing unit from the quote.", "Use the same unit for usage, allowance and price."],
@@ -356,6 +448,8 @@
       ["Optional. Use start=price for later bands, separated by |.", "Enter the first price in USD per unit. A zero first price with 100=0.1 | 500=0.08 covers 100 free units across the group."]);
     if (basisIndex >= 0) fields.push(
       ["Use each or combined. Keep the original quantity.", "Four VMs at 176 hours each and four VMs at 704 combined hours both use 704 hours."]);
+    if (headers.includes("Related decisions")) fields.push(
+      ["Keep the JSON text unchanged. Edit decisions in the planner.", "Includes linked row IDs and the reasons you entered for exclusions. Check those details before sharing."]);
     const help = [
       headings(["Field", "What to enter", "Checks"]),
       ...fields.map((details, i) => [headers[i], ...details]),
@@ -371,7 +465,7 @@
       : "Edit Inventory only. See Review for hints. Confirm services, quantities, usage and prices. Fill in blank billing units and verify existing ones.";
     const sheets = {
       Inventory: sheet("Inventory", "Monthly plan inputs", note,
-        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length, basisIndex)),
+        [34, 29, 22, 28, 16, 24, 21, 21, 21, 18, 42, ...headers.slice(11).map(field=>field==="Additional tiers"?48:field.includes("meter ID")?42:32)], input, true, inventoryRules(records.length, basisIndex, !!retail)),
       Guidance: sheet("Guidance", "How to update the plan",
         "Edit Inventory using values only. Blanks preserve existing answers on reimport. Use up to six decimals for usage and nine for rates.",
         [32, 56, 70], help)
@@ -381,6 +475,7 @@
       const servicesInPlan=records.map(record=>record[1]);
       offerSheet(sheets,servicesInPlan,retail);
       chargeSheet(sheets,servicesInPlan);
+      regionSheet(sheets);
     }
     return assemble(sheets);
   }
@@ -400,7 +495,8 @@
       tabs.push(`<sheet name="${name}" sheetId="${number}" r:id="${id}"/>`);
     }
     part("styles.xml", "styles", styles);
-    parts["xl/workbook.xml"] = `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets>${tabs.join("")}</sheets></workbook>`;
+    const names=sheets.Regions ? `<definedNames><definedName name="RegionCodes">Regions!$B$6:$B$${5+locations().entries.length+locations().billing.length}</definedName></definedNames>` : "";
+    parts["xl/workbook.xml"] = `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets>${tabs.join("")}</sheets>${names}</workbook>`;
     parts["xl/_rels/workbook.xml.rels"] = `<Relationships xmlns="${pkg}/relationships">${relationships.join("")}</Relationships>`;
     parts["_rels/.rels"] = `<Relationships xmlns="${pkg}/relationships">
       <Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`;

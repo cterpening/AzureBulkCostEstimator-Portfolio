@@ -25,7 +25,7 @@ test("imports the public CSV template with its units, allowances and sample prov
 
 test("standalone browser scripts and CommonJS expose the same mapping API", () => {
   const context = vm.createContext({ TextEncoder });
-  for (const file of ["plan-model", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps", "plan-services",
+  for (const file of ["plan-model", "plan-regions", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps", "plan-services",
     "plan-import", "retail-extras", "charges-apps", "charges-data", "charges-network", "plan-components"]) {
     vm.runInContext(fs.readFileSync(require.resolve("./docs/" + file + ".js"), "utf8"), context);
   }
@@ -194,7 +194,7 @@ test("ARM imports preserve SKU and region but do not apply hours to accounts or 
     id: "row-2", name: "worker", service: "Virtual Machines", region: "eastus", sku: "Standard_D2s_v5",
     unit: "hour", quantity: 1, usage: 730, included: 0, rate: 0.125, source: "manual"
   });
-  assert.equal(rows[2].region, "East US");
+  assert.equal(rows[2].region, "eastus");
   assert.equal(rows[1].previousRate.rate, 0.02);
   assert.equal(rows[3].previousRate.rate, 0);
   assert.equal(model.calculate({name:"Review", budget:null, rows}).total,null);

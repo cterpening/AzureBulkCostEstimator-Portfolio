@@ -30,6 +30,7 @@
   let project = blank(), baseline = null, active = false, dirty = false;
   let result, comparison, matched = [], page=0, sort='', direction=1, timer;
   let priceTimer, refreshDialog;
+  let regionFilter=null;
   const limit=25;
   const colors=['#254cd5','#16a692','#f5a629','#9272de','#569ed4','#d5637e','#70859b'];
   const color = index => colors[index % colors.length];
@@ -76,6 +77,7 @@
   }
   function clearSearch() {
     page=0; sort=''; direction=1;
+    regionFilter=null;
     $('filter').value='all';
     $('search').value='';
   }
@@ -126,18 +128,24 @@
     text('plan-name',result.name);
     text('source',samples ? `${samples} sample ${samples===1?'rate':'rates'}` : rows.length ? 'USD' : 'New plan');
     $('source').classList.toggle('sample',samples>0);
-    text('sum-label',missing?'Priced subtotal':'Monthly estimate');
+    const review=PlanReview.inspect(rows);
+    $('inventory-tools').hidden=!rows.length;
+    $('coverage').hidden=!review.total;
+    text('coverage-summary',qty(review.open)+' open · '+qty(review.linked)+' linked · '+qty(review.excluded)+' excluded');
+    text('coverage-note',review.open?'Totals and budget cover entered rows only. Link a matching row, add a draft or explain an exclusion.':
+      'All listed checks have decisions. Confirm pricing, shared use and any costs outside these guides.');
+    text('sum-label',missing||review.open?'Priced subtotal':'Monthly estimate');
     text('monthly',money(missing===rows.length?null:missing?known:total));
     $('monthly').classList.toggle('compact',known>=10000000);
     text('annual',missing ? `${qty(rows.length-missing)} of ${qty(rows.length)} priced` : total==null?'Add your first charge':money(annual)+' per year');
-    text('daily',total==null?'Final totals pending':money(Math.round(annual/365))+' per average day');
+    text('daily',total==null?'Final totals pending':money(Math.round(annual/365))+' per average day'+(review.open?' · entered rows only':''));
     text('budget-amount',budget==null?'No limit set':money(Math.round(budget*100)));
     const percent=budget ? known/budget : 0;
     text('budget-percent',budget?qty(Math.round(percent))+'%':'');
     $('budget-fill').style.width=(budget===0 && known>0?100:Math.min(percent,100))+'%';
     $('budget-card').classList.toggle('over',budget!==null && known>Math.round(budget*100));
     text('headroom',budget===null?'Set a target to track spending.':budgetDelta===null?'Complete all charges to check the budget.':
-      money(Math.abs(budgetDelta))+(budgetDelta<0?' over budget':' remaining'));
+      money(Math.abs(budgetDelta))+(budgetDelta<0?' over budget':' remaining')+(review.open?' on entered rows':''));
     text('edit-budget',budget==null?'Set budget':'Edit');
     const slices=services.slice(0,services.length>3?2:3);
     if (services.length>3) slices.push({service:'Other',known:known-slices.reduce((n,s)=>n+s.known,0),
@@ -196,15 +204,25 @@
   };
   function table() {
     const term=$('search').value.toLowerCase().trim(), filter=$('filter').value;
+    $('clear-region').hidden=regionFilter===null;
+    text('clear-region',(regionFilter||'Unassigned')+' ×');
     matched=result.rows.filter(r=>{
+      if (regionFilter!==null && regionFilter!==r.region) return false;
       if (filter==='missing' && r.cost!==null) return false;
       if (fields.includes(filter) && !blankField(r,filter)) return false;
       if (['lookup','manual','sample'].includes(filter) && filter!==r.source) return false;
-      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,r.unit,r.id,r.meterId||'',r.matchedMeter||''].some(s=>s.toLowerCase().includes(term));
+      return !term || [r.name,r.scope||'',r.sku,r.service,r.region,PlanRegions.find(r.region)?.name||'',r.unit,r.id,r.meterId||'',r.matchedMeter||''].some(s=>s.toLowerCase().includes(term));
     });
     if (sort) matched.sort((a,b)=>direction*(sort==='cost'?(a.cost??-1)-(b.cost??-1):a[sort].localeCompare(b[sort])));
     document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',sort===b.dataset.sort?(direction===1?'ascending':'descending'):'none'));
     const count=matched.length;
+    const names=new Set(matched.map(r=>r.region).filter(Boolean));
+    const blanks=matched.reduce((n,r)=>n+Number(!r.region),0);
+    const other=Array.from(names).filter(s=>!PlanRegions.find(s)&&!PlanRegions.billing.includes(s));
+    $('set-regions').disabled=!count;
+    text('region-summary',qty(names.size)+' locations · '+qty(blanks)+' blank'+(other.length?' · '+qty(other.length)+' unlisted':''));
+    text('region-note',count===result.rows.length?'Set a region across services or narrow the list with a filter.':
+      'Applies to the '+qty(count)+' rows in this filter, across all pages.');
     page=Math.max(0,Math.min(page,Math.ceil(count/limit)-1));
     const offset=page*limit;
     const ordering=order();
@@ -227,6 +245,66 @@
     $('prev').disabled=page===0; $('next').disabled=offset+limit>=count;
     text('range',count?`${qty(offset+1)}–${qty(Math.min(offset+limit,count))} of ${qty(count)}`:'0 rows');
     text('total-note',count===result.rows.length?'All rows included in summary':'Filtered view · summary covers the whole plan');
+  }
+  function regionalCosts() {
+    let offset=0, breakdown=[], visible=[];
+    const size=12;
+    dialog('Regional costs',`<p>Monthly USD for the whole plan. Locations are grouped by the billing region on each row. A dash means no rows in that group have a price.</p>
+      <div class="form-grid">
+        <label>Find a region<input type="search" id="regional-search" placeholder="Region name or code"></label>
+        <label>Show<select id="regional-filter">
+          <option value="all">All locations</option>
+          <option value="missing">Missing inputs</option>
+          <option value="open">Unresolved related charges</option>
+          <option value="samples">Sample prices</option>
+        </select></label>
+      </div>
+      <div class="preview-box" id="regional-subtotal" role="status"></div>
+      <small>Choose a location to filter the inventory. Open checks may identify additional costs.</small>
+      <div id="regional-list"></div>
+      <div class="bar table-end" id="regional-pages"><span id="regional-range"></span>
+        <div class="row"><button type="button" id="regional-prev" aria-label="Previous regions">‹</button>
+        <button type="button" id="regional-next" aria-label="Next regions">›</button></div>
+      </div>`,null,null,true,refresh);
+    function renderRegions() {
+      let known=0,count=0,missing=0,open=0,samples=0;
+      for(const g of visible) {
+        known+=g.known;count+=g.count;missing+=g.missing;open+=g.open;samples+=g.samples;
+      }
+      text('regional-subtotal',`${money(missing===count?null:known)} priced subtotal · ${qty(count)} rows · ${qty(missing)} incomplete · ${qty(open)} open checks${samples?' · '+qty(samples)+' sample rates':''}`);
+      $('regional-list').innerHTML=visible.slice(offset,offset+size).map((g,i)=>{
+        const loc=PlanRegions.find(g.region);
+        const amount=money(g.missing===g.count?null:g.known);
+        const width=known?100*g.known/known:0;
+        return `<button type="button" data-region="${offset+i}" class="region-cost">
+          <span><strong>${esc(loc?.name||g.region||'Unassigned')}</strong>
+          <small>${loc?esc(loc.code)+' · ':''}${qty(g.count)} ${g.count===1?'row':'rows'} · ${qty(g.missing)} incomplete · ${qty(g.open)} open checks${g.samples?' · sample':''}</small></span>
+          <span><b>${amount}</b><progress aria-label="Share of priced subtotal" max="100" value="${width}"></progress></span></button>`;
+      }).join('')||'<p>No matching locations.</p>';
+      $('regional-pages').hidden=visible.length<=size;
+      text('regional-range',qty(offset+1)+'–'+qty(Math.min(offset+size,visible.length))+' of '+qty(visible.length));
+      $('regional-prev').disabled=offset===0;
+      $('regional-next').disabled=offset+size>=visible.length;
+    }
+    function filter() {
+      const term=$('regional-search').value.toLowerCase().trim(), field=$('regional-filter').value;
+      visible=breakdown.filter(g=>(field==='all'||g[field]) && [g.region||'Unassigned',PlanRegions.find(g.region)?.name||'']
+        .some(value=>value.toLowerCase().includes(term)));
+      offset=0;
+      renderRegions();
+    }
+    function refresh(){breakdown=PlanRegions.breakdown(result);filter();}
+    $('regional-search').oninput=$('regional-filter').onchange=filter;
+    click('regional-prev',()=>{offset-=size;renderRegions();});
+    click('regional-next',()=>{offset+=size;renderRegions();});
+    $('regional-list').onclick=e=>{
+      const b=e.target.closest('button[data-region]');
+      if (!b) return;
+      clearSearch();
+      regionFilter=visible[Number(b.dataset.region)].region;
+      modal.close();table();$('clear-region').focus();
+    };
+    refresh();
   }
   function budgetEditor() {
     dialog('Plan settings',`<label>Plan name<input maxlength="80" required id="p-name" value="${esc(project.name)}"></label>
@@ -332,7 +410,7 @@
   }
   function inputSheet() {
     checkPrices();
-    dialog('Download input sheet',`<p>Fill in missing values in Excel or send the sheet to a teammate. Keep each row ID intact. Use <strong>Import file</strong> to review returned answers.</p>
+    dialog('Download input sheet',`<p>Fill in missing values in Excel or send the sheet to a teammate. Keep each row ID intact. ${project.rows.some(r=>r.checks)?'Linked row IDs and exclusion reasons are included even when prices are hidden. Keep Related decisions unchanged. ':''}Use <strong>Import file</strong> to review returned answers.</p>
       <label>File format<select id="input-format"><option value="xlsx">Excel with field instructions (.xlsx)</option><option value="csv">CSV (.csv)</option></select></label>
       <label class="inline"><input type="checkbox" id="share-rates"><span id="share-count"></span></label>
       ${result.samples?`<div class="issues">${qty(result.samples)} sample rows contain example inputs. Fictional prices are always removed.</div>`:''}
@@ -388,7 +466,7 @@
   function exportPlan() {
     checkPrices();
     function refresh() {
-      text('report-note',`${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}Keep reports private.`);
+      text('report-note',`${result.missing?'Some rows need input. This report shows a subtotal and leaves the final total blank. ':''}${result.samples?'Sample rates are fictional. ':''}${PlanReview.inspect(result.rows).open?'Related charges still need review. Amounts cover entered rows only. ':''}Keep reports private.`);
     }
     dialog('Export estimate',`<p id="report-note" role="status"></p>
       <label>Report format<select id="format"><option value="excel">Excel workbook (.xlsx)</option><option value="csv">CSV report</option></select></label>
@@ -438,6 +516,10 @@
   click('first-add',()=>PlanEntry.show(null,false,$('first-service').value));
   click('add',()=>PlanEntry.show());
   click('bulk',()=>PlanEntry.bulk(matched));
+  click('review-charges',()=>ReviewUI.show());
+  click('set-regions',()=>RegionUI.show(matched));
+  click('view-regions',regionalCosts);
+  click('clear-region',()=>{regionFilter=null;page=0;table();$('search').focus();});
   window.addEventListener('beforeunload',e=>{if (dirty) {e.preventDefault();e.returnValue=true;}});
   globalThis.PlannerUI={$,esc,qty,money,text,click,options,serviceOptions,id,modal,dialog,error,toast,download,commitRows,setPlan,issues,
     current:()=>project,active:()=>active};

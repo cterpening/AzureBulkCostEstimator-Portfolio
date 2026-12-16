@@ -46,11 +46,11 @@ def _mobile(new, download, submit):
     pg.click("#cancel")
     pg.click(f'#lines tr[data-id="{base["id"]}"] button[data-do="edit"]')
     pg.click("#companion-count")
-    assert "overlap" in disks.locator("strong").inner_text()
-    assert pg.locator("#companion-options strong").count() == 1
-    assert not disks.locator("input").is_checked()
+    assert base["checks"][0]["link"] == disk["id"]
+    assert "Decision recorded" in pg.inner_text("#companion-options")
+    assert not disks.count()  # A linked meter cannot accidentally be added a second time.
     # A different unit or service must not submit the old hidden choices.
-    disks.locator("input").check()
+    pg.locator("#companion-options label", has_text="Outbound bandwidth").locator("input").check()
     pg.fill("#unit", "fictional unit")
     assert pg.is_hidden("#companions")
     assert not pg.locator("#companion-options input:checked").count()
@@ -185,7 +185,9 @@ def run_companions(new, upload, download, submit):
             expected = {"updates": updates, "unchanged": len(rows) - updates}.get(group, 0)
             assert pg.inner_text(f'[data-group="{group}"] strong') == str(expected), group
         submit(pg)
-        assert pg.inner_text("#sum-label") == "Monthly estimate"
+        assert pg.inner_text("#sum-label") == "Priced subtotal"
+        assert "entered rows only" in pg.inner_text("#daily")
+        assert not pg.inner_text("#coverage-summary").startswith("0 open")
         assert pg.inner_text("#monthly") == f"${cents / 100:,.2f}"
         assert pg.inner_text("#annual") == f"${cents * 12 / 100:,.2f} per year"
         returned = _saved(pg, download)

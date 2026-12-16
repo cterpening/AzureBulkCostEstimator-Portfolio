@@ -29,7 +29,7 @@
       name, budget,
       rows: rows.map((row, index) => {
         const saved = Object.fromEntries(KEYS.map(key => [key, row[key]]));
-        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands", "usageBasis"]) {
+        for (const key of ["checkedAt", "validUntil", "previousRate", "meterId", "matchedMeter", "confirmUsage", "parentService", "scope", "bands", "usageBasis", "checks"]) {
           if (row[key] !== undefined) saved[key] = row[key];
         }
         const origin = project.rows[index].origin;
@@ -217,9 +217,38 @@
     return cents === null ? null : BigInt(cents) * 12n;
   }
 
+  // Inspect current and baseline links independently. A target removed in
+  // the current inventory can still satisfy a check in the original plan.
+  function coverage(rows) {
+    const review = globalThis.PlanReview || require("./plan-review.js");
+    const { items, ...summary } = review.inspect(rows);
+    const byId = new Map();
+    for (const item of items) {
+      const id = item.row.id;
+      if (!byId.has(id)) byId.set(id, { open: 0, linked: 0, excluded: 0, details: [] });
+      const entry = byId.get(id);
+      entry[item.state]++;
+      const explanation = item.state === "linked" ? "linked to " + item.link
+        : item.state === "excluded" ? "excluded because " + item.reason
+        : "open" + (item.detail ? " (" + item.detail + ")" : "") +
+          (item.link ? " · prior link " + item.link : "") + (item.reason ? " · prior reason " + item.reason : "");
+      entry.details.push(item.label + " — " + explanation);
+    }
+    return { summary, byId };
+  }
+
+  function relatedFields(record, counts, prefix = "") {
+    record[prefix + "OpenRelated"] = counts?.open ?? 0;
+    record[prefix + "LinkedRelated"] = counts?.linked ?? 0;
+    record[prefix + "ExcludedRelated"] = counts?.excluded ?? 0;
+    record[prefix + "RelatedDetails"] = counts?.details?.join(" | ");
+  }
+
   function exportCSV(project, baseline = null) {
     const comparison = baseline === null ? null : model.compare(baseline, project);
     const current = comparison ? comparison.after : model.calculate(project);
+    const active = coverage(current.rows);
+    const previous = comparison && coverage(comparison.before.rows);
     const columns = [
       "Project", "Record", "ID", ...COLUMNS, "GrossUnits", "BilledUnits", "Status",
       "IncompleteRows", "MissingRates", "SampleRates"
@@ -230,6 +259,11 @@
     if (current.rows.some(r=>r.parentService) || comparison?.before.rows.some(r=>r.parentService)) columns.push("ParentService");
     if (current.rows.some(r=>r.scope) || comparison?.before.rows.some(r=>r.scope)) columns.push("PricingGroup","AdditionalTiers");
     if (current.rows.some(r=>r.usageBasis) || comparison?.before.rows.some(r=>r.usageBasis)) columns.push("UsageBasis");
+    if (active.summary.total || previous?.summary.total) {
+      const related = ["OpenRelated", "LinkedRelated", "ExcludedRelated", "RelatedDetails"];
+      columns.push(...related);
+      if (comparison) columns.push(...related.map(column => "Baseline" + column));
+    }
     const amounts = ["MonthlyUSD", "AnnualUSD", "KnownMonthlyUSD", "BudgetUSD", "BudgetRemainingUSD"];
     if (comparison) {
       columns.push("CostChange");
@@ -256,7 +290,9 @@
         MonthlyUSD: monthly, AnnualUSD: annual(monthly)
       };
       for (const column of COLUMNS) record[column] = row[INPUTS[column]];
+      if (kind !== "Removed") relatedFields(record, active.byId.get(row.id));
       if (change) {
+        if (kind !== "Added") relatedFields(record, previous.byId.get(row.id), "Baseline");
         record.CostChange = kind;
         record.BaselineMonthlyUSD = change.before;
         record.MonthlyDeltaUSD = change.delta;
@@ -265,16 +301,20 @@
       append(record);
     }
 
-    function total(plan, record, deltas) {
-      append({
-        Project: plan.name, Record: record, Status: !plan.rows.length ? "Empty" : plan.missing ? "Incomplete" : "Complete",
+    function total(plan, record, checks, deltas) {
+      const summary = {
+        Project: plan.name, Record: record, Status: !plan.rows.length ? "Empty" : plan.missing ? "Incomplete"
+          : checks.open ? "Priced subtotal" : "Complete",
         IncompleteRows: plan.missing, MissingRates: plan.rows.filter(row => row.rate === null).length,
         SampleRates: plan.samples,
         MonthlyUSD: plan.total, AnnualUSD: plan.annual, KnownMonthlyUSD: plan.known,
         BudgetUSD: budgetCents(plan.budget),
         BudgetRemainingUSD: plan.budgetDelta, BaselineMonthlyUSD: deltas?.before.total,
         MonthlyDeltaUSD: deltas?.delta, AnnualDeltaUSD: deltas?.annualDelta
-      });
+      };
+      relatedFields(summary, checks);
+      if (deltas) relatedFields(summary, previous.summary, "Baseline");
+      append(summary);
     }
 
     if (comparison) {
@@ -289,11 +329,11 @@
       }
       // A removed item's inputs are from the baseline. Its current cost is zero.
       for (const row of prior.values()) item(comparison.before, row, changes.get(row.id), "Removed");
-      total(comparison.before, "Baseline total");
+      total(comparison.before, "Baseline total", previous.summary);
     } else {
       for (const row of current.rows) item(current, row);
     }
-    total(current, "Total", comparison);
+    total(current, "Total", active.summary, comparison);
     return "\uFEFF" + lines.join("\r\n") + "\r\n";
   }
 
@@ -318,6 +358,8 @@
       headers[6] = "Monthly usage";
       headers.push("Usage basis");
     }
+    const withDecisions = rows.some(row => row.checks?.length);
+    if (withDecisions) headers.push("Related decisions");
     const records = rows.map(row => {
       const sample = row.source === "sample";
       const rate = includeRates === true && !sample ? row.rate : null;
@@ -330,6 +372,7 @@
       if (related) record.push(row.parentService || "");
       if (scoped) record.push(row.scope || "",rate !== null ? row.bands || "" : "");
       if (withBasis) record.push(row.usageBasis || "each");
+      if (withDecisions) record.push(row.checks?.length ? JSON.stringify(row.checks) : "");
       return record;
     });
     return { headers, records };

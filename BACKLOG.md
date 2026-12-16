@@ -51,6 +51,14 @@ private inventories, credentials and price data outside the repository.
   both directions, Traffic Manager Azure Endpoint and DNS public queries.
 - [ ] Verify further graduated offers. Keep daily-prorated hosted zone
   fees and offers missing expected bands out of automatic tier matching.
+- [x] Check 71 location names and codes against [Microsoft sources](check_regions.py).
+  [Region tests](plan-regions.test.js) cover the 10,000-row move, tier groups,
+  a separate request per region and rejection of wrong-region responses.
+  [Mobile browser tests](check_bulk_regions.py) check Excel selection, costs,
+  assignment, filters, overwrite confirmation and prices on hold.
+- [ ] Verify service and SKU availability, billing locations and pricing evidence
+  by region and cloud. A region in the picker makes no claim of availability.
+- [ ] Support reviewing a charge spread across multiple existing meter rows.
 - [ ] Reconcile the name index with new Microsoft releases. Keep unlisted
   services and source text editable when mappings change.
 
@@ -147,12 +155,19 @@ Blob Storage
   A missing or unconfirmed count also requires a choice for ambiguous readings.
   The [mixed inventory](check_catalog.py) exercises both bases for all 496 meters.
 
-- [ ] **WEB-06 · Review related charges once.**
+- [x] **WEB-06 · Review related charges once.**
   Start with VM disks, licenses, backups and outbound traffic. Allow each
   related cost to link to an existing row, be added as a draft, or be marked
   inapplicable with a reason. Keep unresolved items visible in exports.
   Linking the four existing disks above must add no charge rows. Show the
   priced subtotal separately from the status of the dependency review.
+
+  Verified all 361 decisions in [model tests](plan-review.test.js), including
+  changed or missing targets. [Browser tests](check_reviews.py) cover shared
+  links, bulk exclusions, per-row drafts, reports and repeated imports.
+  The [10,000-row review workbook](review-workbook.test.js) includes 50,000
+  related checks. One link covers a single charge per review. A cost that
+  spans several SKUs still requires manual reconciliation across its rows.
 
 - [x] **WEB-07 · Recheck a price when its billing details change.**
   Keep the source and date of a rate with the saved plan. Mark a manual or

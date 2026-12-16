@@ -103,12 +103,10 @@ test("rates are opt-in, sample prices never leave in editable files, zero and co
   assert.equal(rows[1].rate, 55.99);
 });
 
-// Reports used with this helper contain no commas in input labels.
-// Quoted values are checked separately against the raw CSV.
-function report(project, baseline) {
-  const text = files.exportCSV(project, baseline);
+function report(project, baseline, api = files) {
+  const text = api.exportCSV(project, baseline);
   assert.ok(text.startsWith("\uFEFF") && text.endsWith("\r\n"));
-  const [columns, ...lines] = text.slice(1, -2).split("\r\n").map(line => line.split(","));
+  const [columns, ...lines] = require("./docs/plan-import.js").csv(text).map(row => row.cells);
   assert.equal(new Set(columns).size, columns.length);
   return lines.map(values => {
     assert.equal(values.length, columns.length);
@@ -119,7 +117,10 @@ function report(project, baseline) {
 test("the Node and browser APIs load the same sample project", () => {
   assert.equal(globalThis.PlanFiles, files);
   const browser = { TextEncoder };
-  for (const file of ["plan-model", "plan-files"]) {
+  for (const file of [
+    "plan-model", "plan-files", "catalog-compute", "catalog-data", "catalog-network", "catalog-apps",
+    "plan-services", "retail-extras", "charges-apps", "charges-data", "charges-network", "plan-components", "plan-review"
+  ]) {
     vm.runInNewContext(readFileSync("./docs/" + file + ".js", "utf8"), browser);
   }
   for (const api of [files, browser.PlanFiles]) {
@@ -131,7 +132,11 @@ test("the Node and browser APIs load the same sample project", () => {
     const result = model.calculate({ ...plan, rows });
     assert.equal(result.total, 57085);
     assert.equal(result.annual, 685020);
-    assert.match(api.exportCSV(result), /Complete,0,0,3,570\.85,6850\.20/);
+    const total = report(result, null, api).at(-1);
+    assert.equal(total.Status, "Priced subtotal");
+    assert.ok(Number(total.OpenRelated) > 0);
+    assert.deepEqual([total.IncompleteRows, total.MissingRates, total.SampleRates, total.MonthlyUSD, total.AnnualUSD],
+      ["0", "0", "3", "570.85", "6850.20"]);
     assert.equal(api.open(api.save(result)).project.rows.length, 3);
   }
 });

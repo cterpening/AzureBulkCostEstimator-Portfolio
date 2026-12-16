@@ -9,6 +9,7 @@ from pathlib import Path
 import openpyxl
 from playwright.sync_api import sync_playwright
 
+from check_bulk_regions import run_regions
 from check_catalog import run_catalog, run_mixed_inventory
 from check_companions import run_companions
 from check_evidence import run_evidence, run_repricing
@@ -16,6 +17,7 @@ from check_expiry import run_expiry
 from check_groups import run_groups
 from check_overlap import run_overlap
 from check_retail import run_retail
+from check_reviews import run_reviews
 from check_sheet import run_sheet
 from check_usage import run_usage
 
@@ -61,6 +63,8 @@ with sync_playwright() as p:
 
     run_repricing(new, upload, download, submit)
     run_usage(new, upload, download, submit)
+    run_reviews(new, upload, download, submit)
+    run_regions(new, upload, download, submit)
     run_groups(new, upload, download, submit)
     run_companions(new, upload, download, submit)
     run_overlap(new)
@@ -134,7 +138,7 @@ with sync_playwright() as p:
     saved = download(pg, "#save")
     pg.click("#export")
     book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")), read_only=True)
-    assert book.sheetnames == ["Summary", "Charges", "Comparison"]
+    assert book.sheetnames == ["Summary", "Charges", "Comparison", "Related charges", "Regional costs"]
     assert book["Summary"]["B6"].value == 170
     book.close()
     pg.click("#export")
@@ -265,7 +269,7 @@ with sync_playwright() as p:
     pg.click("#excel-template")
     pg.click("#check-all")
     book = openpyxl.load_workbook(BytesIO(download(pg, "#submit")))
-    assert book.sheetnames == ["Inventory", "Guidance", "Retail offers", "Cost checks"]
+    assert book.sheetnames == ["Inventory", "Guidance", "Retail offers", "Cost checks", "Regions"]
     offers = list(book["Retail offers"].iter_rows(min_row=6, min_col=2, values_only=True))
     assert len(offers) == pg.evaluate(
         "PlanRetail.rules.length + Object.keys(PlanRetail.linuxUnits).length"

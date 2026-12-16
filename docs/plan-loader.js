@@ -28,6 +28,11 @@
         <div id="type-results"></div>
         <button type="button" class="text-button" id="more-types" hidden>More results</button>
       </details>
+      <label id="list-region-wrap">Default region for blank entries (optional)
+        <input id="list-region" list="list-regions" placeholder="Search by region name or ARM code" maxlength="80" autocomplete="off">
+        <datalist id="list-regions">${PlanRegions.options(false)}</datalist>
+        <small id="list-region-note" role="status">Regions in your list take priority. Check billing locations on related charges separately.</small>
+      </label>
       <div id="paste-preview" hidden>
         <details id="extras"><summary id="extras-summary"></summary>
           <p>Add one blank row per matching line. Skip charges already in the list. Count shared resources and allowances only once.</p>
@@ -54,20 +59,28 @@
           return mapSheet({sheets:['Clipboard'],read:async()=>records},'Clipboard',++serial);
         }
         const plan=current();
-        const {rows}=PlanSheet.build(draft,choices,selected,id);
+        const {rows}=PlanSheet.build(draft,choices,selected,id,$('list-region').value.trim());
         setPlan({...plan,rows:plan.rows.concat(rows)},undefined,true);
       },true);
     click('list-excel',()=>{
       try {
         error();
-        const sheet=PlanSheet.inventory(PlanSheet.build(draft,choices,selected,id));
+        const sheet=PlanSheet.inventory(PlanSheet.build(draft,choices,selected,id,$('list-region').value.trim()));
         const data=PlanWorkbook.inventory(sheet,PlanServices.services,PlanGuide.guides,PlanRetail);
         if(data.length>25*1024*1024) throw Error('This workbook exceeds 25 MiB. Split your list to keep each workbook importable.');
         download('azure-import.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         text('sheet-info','Edit Inventory, then import it here. Keep the row IDs to avoid duplicates.');
       } catch(e) {error(e.message);}
     });
-    const resolved=i=>PlanSheet.resolve(draft,i,choices.get(draft.matches[i].number)?.service);
+    let fallbackRegion='';
+    const resolved=i=>PlanSheet.resolve(draft,i,choices.get(draft.matches[i].number)?.service,fallbackRegion);
+    $('list-region').oninput=()=>{
+      const value=$('list-region').value.trim();
+      fallbackRegion=PlanRegions.canonical(value);
+      text('list-region-note',value?PlanRegions.note(value)+' Existing regions stay unchanged.':
+        'Regions in your list take priority. Check billing locations on related charges separately.');
+      if(draft && !$('paste-preview').hidden) showMatches();
+    };
     const matchKey=i=>draft.matches[i].label.toLowerCase();
     // Generated charges may not have a SKU or region yet. Compare the
     // service and billing unit, but never merge rows on that evidence.
@@ -205,7 +218,7 @@
           indexed?'Azure resource identified. Check the meter for '+(candidates||type)+'.':
           'Kept as entered in Excel. Add the billing unit from your quote.';
         return `<div class="match-line${pending(i)?' needs-choice':''}">
-          <div><small>Line ${number}</small>${esc(original)}</div>
+          <div><small>Line ${number}${row.region?' · '+esc(row.region):''}</small>${esc(original)}</div>
           <select data-index="${i}" aria-label="Service for line ${number}"><option value="" disabled ${pending(i)?'selected':''}>Choose service…</option>${options(choicesForRow,pending(i)?'':row.service)}</select>
           <div><small>Count</small>${qty(row.quantity)}</div><div><small>Unit</small>${needsUnit?'—':esc(row.unit)}</div>
           ${pending(i)||check?`<small class="${workspace?'workspace-help':'meter-help'}">${esc(pending(i)?detail:check)}</small>`:''}
@@ -239,6 +252,7 @@
       $('pasted').placeholder=table?'Name,Service,Quantity\nFront end,VMs,4':'4 VMs | eastus | Standard_D2s_v5 | hour\n4 managed disks\nAzure OpenAI\nMicrosoft.Web/sites';
       $('paste-preview').hidden=true;
       $('find-types').hidden=table;
+      $('list-region-wrap').hidden=table;
       $('try-list').hidden=table || !!$('pasted').value.trim();
       if(!$('pasted').value.trim()) {choices.clear();selected.clear();draft=null;}
       if(table || $('submit').disabled) return;

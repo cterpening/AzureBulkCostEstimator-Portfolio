@@ -4,6 +4,13 @@
 
 [**Paste a list and download Excel**](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) for any Azure service. This prototype also supports estimating one resource or importing up to 10,000 rows. Enter only what you know. The planner keeps missing usage and prices visible and withholds the total until every row has a billing unit, quantity, monthly usage and a unit rate, and each pricing group has consistent terms.
 
+## Calculate a bulk inventory
+
+1. [Paste your list](https://cterpening.github.io/AzureBulkCostEstimator-Portfolio/#sheet) or import Excel or CSV. Pick a default region for blanks if appropriate. Leave unknown quantities or prices empty.
+2. Use **Set regions** and **Bulk edit** across filtered rows. Check the usage basis. Use **Find retail rates** for eligible offers. For other meters, enter verified USD rates in the browser or on the editable sheet.
+3. Use **Review charges** to connect shared costs, add missing meters or record exclusions. **View costs** under Regions opens monthly subtotals. Choose a location to filter the inventory.
+4. Download the input sheet for further edits. Save the plan for private use. Export a report for a snapshot of prices, usage, open checks and costs.
+
 ## Find services
 
 The [service coverage tracker](SERVICE-COVERAGE.md) lists the starting meter,
@@ -59,10 +66,33 @@ For example, suppose four identical VMs run eight hours a day for 22 days. Choos
 
 Service guides and the custom meter share a per-unit calculation. Service names and suggested units alone cannot establish which charges, tiers or offers apply. Verify the inputs against your actual deployment and terms.
 
+## Set regions across an inventory
+
+The picker accepts region names and ARM codes. For example, `East US 2` becomes `eastus2`. Original pasted lines remain on **Review**. The Excel **Regions** tab lists 71 locations and flags preview, restricted and reserved entries. Choose a code from the dropdown in **Inventory** or enter a different location from your quote.
+
+- The [public cloud list](https://learn.microsoft.com/en-us/azure/reliability/regions-list) contains 60 entries, including eight restricted and two preview locations in this snapshot.
+- There are also three [US Government](https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-welcome), two [US DoD](https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-overview-dod) and six [China](https://learn.microsoft.com/en-us/azure/china/overview-regions) entries. The [Azure SDK](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/AzureLocation.cs) supplies codes missing from those tables.
+- Listings do not establish subscription access, feature support or price availability. Verify the offer in the correct cloud. Keep a missing or mismatched rate open until you have a matching response or an authorized USD quote. Global, Zone 1 and Nonregional identify billing scopes separately.
+
+The paste default fills blank regions on starting rows. Same-service add-ons inherit the parent region. Check other services separately. In an existing plan, **Set regions** starts with missing regions only. A change covers every page of the current inventory filter. Select a service or source region to narrow the selection. Confirm before overwriting assigned regions. The planner protects fixed billing locations and blocks changes that split a pricing group. It holds previous prices on affected rows until you confirm new ones.
+
+**View costs** always starts with the whole plan. Search by display name or code. Choose a location to show only its rows, including unassigned rows. Costs reflect the billing location on the charge. They can differ from the resource's deployment location. Multi-region Excel reports include **Regional costs**.
+
+## Review related charges
+
+Use **Review charges** to resolve open checks. For example, four VMs and four managed disks can be two rows. Link the VM disk check to the existing disk row. Linking never adds its cost a second time. If one charge covers several rows, explicitly confirm that shared scope for the filtered matches. Check quantities and eligibility first.
+
+- **Link an existing row** lists rows with a compatible service and unit. Check the region, SKU and usage. A link can point to an unpriced row, which still needs input.
+- **Add a linked draft** creates a separate unpriced charge. Add one per matching row only for genuinely separate usage. Link and draft batches cover pending matches in the same region with no prior decision. Existing charges stay in the plan when a decision changes.
+- **Exclude with a reason** records why this meter does not apply. The optional batch action covers matching undecided checks across the review filters. Keep private details out of reasons.
+- **Clear this decision** returns the check to pending. A deleted target, changed quantity, new pricing group or changed meter details can also reopen a review. Confirm links after filling a draft quantity. Renames, readings and rate edits preserve decisions.
+
+The dashboard keeps priced subtotals separate from the review count. While checks remain open, the amounts and budget comparison cover only entered charges. Reports list unresolved and linked charges and reasons. Clearing the checklist cannot verify unlisted dependencies or contractual terms.
+
 ## Complete a sheet with a teammate
 
 1. **Save plan** downloads the original JSON file with your budget and baseline. Keep it private and reopen it before importing answers if you close the tab.
-2. Choose **Download input sheet**. Preview the whole plan, including rows hidden by a filter. Unit prices stay blank unless you opt in. Sample prices are always omitted and those rows are labeled **sample**. Check names, SKUs and usage for sensitive data before sharing.
+2. Choose **Download input sheet**. Preview the whole plan, including rows hidden by a filter. Unit prices stay blank unless you opt in. Sample prices are always omitted and those rows are labeled **sample**. Check names, SKUs and usage for sensitive data before sharing. **Related decisions** contains linked IDs and user-entered reasons even when rates are hidden. Leave this column unchanged. Use **Review charges** to change decisions.
 3. In Excel, fill in the amber cells on **Inventory**. **Guidance** explains the fields and relevant services. The CSV has the same editable columns. Use values only. Leave unknowns blank. For the example, enter 2 for SQL Database quantity.
 4. Keep **Planner row ID** unchanged, including when you sort. Give each new resource a unique ID of 1–64 letters, digits, underscores or hyphens. Keep the header. When working in a spreadsheet editor, use XLSX to preserve text such as a SKU with leading zeroes.
 5. Choose **Import file** in the original plan. Review new answers, additions, absent rows and conflicting fields. Check only the replacements you accept. Blank cells preserve existing answers, and absent rows stay in the plan. Use the row editor to clear a value. Apply the answers. The example updates one row the first time and none the second time.
@@ -203,6 +233,8 @@ The price query links and the optional local helpers send pricing filters to Mic
 Microsoft and Azure are trademarks of the Microsoft group of companies. This independent project has no Microsoft affiliation, sponsorship or endorsement. Report security issues privately through the repository's **Security** tab. Use fictional examples for bug reports.
 
 ## Run the checks
+
+To compare the location list against Microsoft Learn and the Azure SDK, run `python check_regions.py --live`. This optional network check reads only public reference pages. It does not send inventory or fetch rates.
 
 With Node.js 22 or newer and Python 3.11 or newer, run the offline tests from the repository root.
 

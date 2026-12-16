@@ -8,6 +8,7 @@
   const files = globalThis.PlanFiles || require('./plan-files.js');
   const model = globalThis.PlanModel || require('./plan-model.js');
   const countChecks = globalThis.PlanCountChecks;
+  const locations = globalThis.PlanRegions || require('./plan-regions.js');
   const key = value => value.trim().toLowerCase().replace(/\s+/g,' ');
   const types = new Map(), labels = new Map();
   const products = new Map(catalog.services.map(name=>[key(name),name]));
@@ -89,6 +90,7 @@
     const draft = importer.roughList(text,true);
     for (const [i,m] of draft.matches.entries()) {
       const row=draft.rows[i];
+      row.region=locations.canonical(row.region);
       const info=identify(m.label);
       Object.assign(m,info);
       m.unresolved=!info.guide && !m.suppliedUnit;
@@ -106,12 +108,13 @@
     return draft;
   }
 
-  function resolve(draft,i,choice) {
+  function resolve(draft,i,choice,region="") {
     const base=draft.rows[i], m=draft.matches[i];
     const row=choice ? importer.resolveMatch(base,choice) : {...base};
     // Preserve a product without a guide as its own custom label when it fits.
     if (choice==='Custom meter' && !m.guide) row.service=base.service;
     if (m.suppliedUnit) row.unit=m.suppliedUnit;
+    if (region && !row.region && !locations.fixedLocation(row)) row.region=region;
     const standard=Object.hasOwn(services,row.service) && row.unit===services[row.service][0];
     const check=standard && Object.hasOwn(countChecks,row.service) ? countChecks[row.service] : '';
     const needsUnit=!m.suppliedUnit && row.unit==='unit';
@@ -126,8 +129,9 @@
 
   // IDs persist for as long as the same input line stays in the paste
   // dialog. Both 'Download Excel' and 'Add to plan' use these same IDs.
-  function build(draft,choices,selected,id) {
-    const rows=[], review=[];
+  function build(draft,choices,selected,id,defaultRegion="") {
+    const region=defaultRegion?locations.destination(defaultRegion):"";
+    const rows=[], review=[], links=[];
     function add(m,row,meter,hint,needsUnit=false) {
       if (rows.length>=10000) throw Error('Keep the list and extra charges within 10,000 rows. Deselect some charges or split the list.');
       m.ids ??= new Map();
@@ -137,24 +141,27 @@
       rows.push({...valid,origin:`List line ${m.number}`});
       review.push({line:m.number,original:m.original,type:m.type,candidates:m.candidates,
         meter:meter || (needsUnit?'Confirm meter':row.unit),hint,needsUnit});
+      return valid.id;
     }
     for (const [i,m] of draft.matches.entries()) {
-      const {row,standard,check,needsUnit}=resolve(draft,i,choices.get(m.number)?.service);
+      const {row,standard,check,needsUnit}=resolve(draft,i,choices.get(m.number)?.service,region);
       const hint=standard && row.service!=='Custom meter' ? globalThis.PlanChargeGuides[row.service]?.scope || services[row.service][3] :
         'Confirm the billable service and unit on the offer. Some resources have no separate charge.';
-      add(m,row,'',[check,hint].filter(Boolean).join(' '),needsUnit);
+      const owner=add(m,row,'',[check,hint].filter(Boolean).join(' '),needsUnit);
       if (!standard || !Object.hasOwn(components,row.service)) continue;
       for (const meter of components[row.service]) {
         if (!selected.get(row.service)?.has(meter.label)) continue;
         const service=meter.service || row.service;
-        add(m,{
+        const target=add(m,{
           name:`${meter.label} · ${row.service} · line ${m.number}`,service,
           parentService:row.service,region:meter.service?'':row.region,sku:'',unit:meter.unit,quantity:null,
           usage:null,included:0,rate:null,source:'missing'
         },meter.label,meter.hint);
+        links.push({id:owner,label:meter.label,link:target});
       }
     }
-    return {rows,review};
+    const reviewApi=globalThis.PlanReview || require("./plan-review.js");
+    return {rows:links.length?reviewApi.apply(rows,links):rows,review};
   }
 
   function inventory({rows,review}) {

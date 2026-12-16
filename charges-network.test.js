@@ -71,7 +71,9 @@ test("pasting each guide adds only selected charges with fresh quantities and st
   let i = 0;
   for (const [index, name] of names.entries()) {
     const {count, extras} = charges[name];
-    assert.deepEqual(rows[i], base.rows[index]);
+    const {checks = [], ...original} = rows[i];
+    assert.deepEqual(original, base.rows[index]);
+    assert.deepEqual(checks.map(c=>[c.label,c.link]), extras.map((extra,j)=>[extra.label,rows[i+1+j].id]));
     if (count) {
       assert.equal(rows[i].quantity, null);
       assert.ok(expanded.review[i].hint.includes(count));

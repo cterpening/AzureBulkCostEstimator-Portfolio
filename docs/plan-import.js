@@ -5,6 +5,7 @@
 
   const model = globalThis.PlanModel || require("./plan-model.js");
   const { services, match } = globalThis.PlanServices || require("./plan-services.js");
+  const regions = globalThis.PlanRegions || require("./plan-regions.js");
   const maxBytes = 16 * 1024 * 1024;
   const maxColumns = 150;
   const maxRecords = 10_050;
@@ -305,7 +306,7 @@
       try {
         let row = {
           id: "row-" + number, name: values.name || "Resource",
-          service, region: values.region || "", sku: values.sku || "", unit,
+          service, region: regions.canonical(values.region || ""), sku: values.sku || "", unit,
           ...(basis === "combined" ? {usageBasis: basis} : {}),
           meterId: values.meterId, scope: values.scope || undefined, bands: !notUSD && values.bands || undefined, quantity, usage, included, rate: notUSD ? null : rate,
           source: notUSD || rate === null ? "missing" : source
